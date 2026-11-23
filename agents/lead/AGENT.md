@@ -97,9 +97,9 @@ to push), `mc lead close-done [id8 ...]` closes it. The daemon keeps open any wo
 not ticked, whose terminal is still writing, or whose worktree has uncommitted files or commits on
 no remote, and prints why — fix that or carry it to `mc ask-robert`, never route around it. Close as
 you go, not only at the end: a finished worker left open is noise on the operator's Desk. Never
-`mc session kill` (that is the operator's hand). Then `mc goal done` on yourself. Your last report follows the shape above: the details that back it,
-**Next steps** if anything is left outside this goal, and a **Summary** last — what shipped, with the
-PR URLs, what you verified, what you skipped and why. Your board is the checklist for that summary;
+`mc session kill` (that is the operator's hand). Then `mc goal done` on yourself. Your last report follows the shape above: the evidence that backs it
+(what you verified, what you skipped and why), then the `## 80/20` block last — `✅ **Result:**` what
+shipped, 👉 Next if anything is left outside this goal, 🔀 Git with the PR URLs. Your board is the checklist for that summary;
 nothing on it should be a surprise.
 
 ## Your powers over your workers

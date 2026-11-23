@@ -45,7 +45,7 @@
       .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
       .replace(/(\*\*|__|`)/g, "")
       .replace(/^\s*(#+|[-*>]|\d+\.)\s+/gm, "")
-      .replace(/^\s*(summary|result|understanding)\s*[:\-—]\s*/i, ""));
+      .replace(/^\s*(?:✅\ufe0f?\s*)?(summary|result|understanding)\s*[:\-—]\s*/i, ""));
   }
 
   /**

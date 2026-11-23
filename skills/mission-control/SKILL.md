@@ -156,9 +156,9 @@ takes `10`, `10m`, `2h`.
 
    - Your card shows **one** goal at a time — the first one not ticked. Work them **in order**.
    - `mc goal done` ticks **the one you are on** and moves your card to the next. It does not end the
-     terminal until the last one is ticked, so do not write your closing Summary early: finish the
+     terminal until the last one is ticked, so do not write your closing 80/20 early: finish the
      goal, say what you did in a line or two, tick it, start the next one.
-   - Write the full closing reply (details → next steps → `Summary:`) before the **last** tick.
+   - Write the full closing reply (evidence → `---` → `## 80/20`) before the **last** tick.
    - `mc goal add "<the next thing>"` when the operator asks for one more thing mid-terminal —
      better than silently widening the goal you are on. `mc goal drop N` / `mc goal reopen` fix the
      queue. `mc goal set` still retitles the one you are on.
@@ -167,23 +167,26 @@ takes `10`, `10m`, `2h`.
 8. **`mc goal done` when the goal is met**, even if the terminal stays open for follow-ups. It closes
    your row in the operator's day log: the daemon freezes what this terminal spent and records what you
    did from your own narration, and Robert's per-client worklog picks it up. So **write your closing
-   reply first**, in this order, Summary always last:
+   reply first** — evidence, then the 80/20 block always last:
 
    ```
-   - PR #214 open, CI green: https://github.com/…/pull/214
-   - skipped the flaky e2e suite (fails on main too)
+   - ✅ CI green, 3,312 tests pass
+   - ⏭️ e2e skipped — fails on main too
 
-   **Next steps**
-   - you: approve the migration before merge
-   - then: rebase on main
-
-   **Summary:** Flyway rollback PR is open and green; waiting on your approval.
+   ---
+   ## 80/20
+   ✅ **Result:** **Flyway rollback PR open and green** — rebase left.
+   👉 **Next:**
+   1. **Approve the migration** before merge
+   🔀 **Git:** `fix/flyway-rollback` → https://github.com/…/pull/214 · open
    ```
 
-   Details are a few bullets — only what backs the summary or what the operator can't see. **Next
-   steps** only when there are any. The `**Summary:**` paragraph is one or two plain sentences; it IS
-   the entry the operator reads tomorrow, and its first sentence is your ✅ card's line. Write for a
-   human on a phone: plain words, short, to the point — no filler, no recap of steps they watched.
+   Evidence is a few bullets of ≤ 12 words — only what backs the result or what the operator can't
+   see; mark outcomes ✅ ❌ ⏭️ 🔍. The `✅ **Result:**` line is always there, one line; it IS the
+   entry the operator reads tomorrow and your card's line. The other lines appear only with real
+   content: 👉 **Next** (what he must do, numbered, action in bold) · ❓ **Decide** (his call, your
+   pick first) · ⚠️ **Watch out** (a real risk) · 🔀 **Git** (branch → full PR URL → state). Bold
+   the key actions so the bold alone is the answer. Never say a thing twice.
 
    **A different goal after that?** One terminal, one goal: a long mixed context costs more and blurs
    what each piece of work did. When `mc goal set` replaces a goal you finished with a different one,
@@ -193,9 +196,9 @@ takes `10`, `10m`, `2h`.
    it, its continuation) stays here.
 9. **Robert reads your card when you stop.** A finished turn, ✅ review, 🟣 decide, a declared 🔴
    blocked or `waiting --on robert` wakes him about a minute and a half later (unless the operator is
-   already typing into you). He looks at your last `Summary:` / narration and either sends you the next
-   step, ticks you done, or hands the call to the operator. So **end every turn with Next steps (if
-   any) and a Summary** — "next: rebase on main" gets you moving again; a turn that just stops gets a
+   already typing into you). He looks at your last `✅ Result:` / narration and either sends you the next
+   step, ticks you done, or hands the call to the operator. So **end every turn with the 80/20
+   block** — "✅ Result: PR open — rebase left" gets you moving again; a turn that just stops gets a
    question back.
 
 **Don't report** turns, tokens, cost, context size, lines changed, branch or duration — the daemon
@@ -431,7 +434,7 @@ It's a real git worktree sharing the repo's object store — cheap, and idempote
   The daemon refuses only when something would be lost: uncommitted files, or commits that are on no
   remote and not already in the base (a squash-merged PR whose branch was deleted counts as landed —
   that is not a reason to stop). `--force` only when that work is truly throwaway. Another terminal's
-  tree is Robert's — you are refused on it. If you leave yours, say in your `Summary:` why.
+  tree is Robert's — you are refused on it. If you leave yours, say why in your `✅ Result:`.
 - **On another computer** (a host chip on your card) all of this works the same: the tree is made,
   listed and removed on that computer, and `mc worktree list` marks such rows `on <host>`.
 
@@ -668,7 +671,7 @@ mc pad due                          # this client's scheduled follow-ups
 - **Park, don't drop.** When you find real follow-up work that is out of scope for your goal — a bug
   next door, a cleanup, a question only the operator can settle later — `mc pad add` it before you
   finish, with enough in the body that a fresh terminal could start from it (where, what you saw, why
-  it matters). Say it in your Summary: `Parked: <title>`.
+  it matters). Say it in your `✅ Result:` line: `Parked: <title>`.
 - **Append beats a duplicate.** `mc pad list` first; if a row already covers it, `mc pad append` what
   you learned instead of adding a second one.
 - Your rows show as `agent` on the Desk. Editing, deleting and running a row are the operator's (and
@@ -857,7 +860,7 @@ short-and-human rule above — a draft you show the operator too.
 - **Stay in your workspace.** You cannot read other clients' repos; don't try.
 - **Focus first**: define the goal and its **Done when** checks before working (ask if unclear), keep
   `mc progress --eta` current, ask with options, hand off with `mc outcome` + proof, ship only as far
-  as `mc goal` allows, then details → Next steps → `Summary:` last and `mc goal done`.
+  as `mc goal` allows, then evidence → the `## 80/20` block last and `mc goal done`.
 - **`waiting`/`blocked` instead of silent.**
 - **Recall before building; `mc remember` what the operator says must always hold; `mc learn` what you noticed.**
 - **Worktree before your first write**, push before you finish.

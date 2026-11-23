@@ -2932,9 +2932,13 @@ function renderStage() {
 // ── the story ────────────────────────────────────────────────────────────────────────────────
 // A curated, plain-English feed of the terminal — what it understood, what it did, what it asks —
 // from the daemon's parse of the CLI's own transcript (src/focus.ts), not the raw bytes.
-const md = (t) => (window.DOMPurify && window.marked) ? DOMPurify.sanitize(marked.parse(t || "")) : esc(t);
+const md = (t, o) => (window.DOMPurify && window.marked) ? DOMPurify.sanitize(marked.parse(t || "", o)) : esc(t);
+// An agent's reply keeps its line breaks: the closing "## 80/20" block is one line per item.
+const mdSay = (t) => md(t, { breaks: true });
 const clip = (t, n) => (t.length > n ? t.slice(0, n) + "…" : t);
 const stripLead = (t, w) => t.replace(new RegExp("^[*_#\\s]*" + w + "\\s*[*_]*\\s*[:\\-—–]?\\s*[*_]*\\s*", "i"), "").trim();
+// A headline already wears a "Result" label, so the reply's own "✅ **Result:**" comes off too.
+const stripResult = (t) => stripLead(String(t || "").replace(/^[*_#\s]*✅\ufe0f?\s*/, ""), "result");
 const norm = (t) => String(t || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 function openStory(id) {
   F.id = id; F.events = []; F.seen = new Set(); F.loaded = false; F.all = false; F.open = new Set(); F.arm = 0;
@@ -2991,7 +2995,7 @@ function storyItems(evs, s) {
 const storyLine = (it, all) => it.kind === "acts"
   ? (all ? it.acts.filter((a) => !isNoiseAct(a)).map((a) => `<div class="fl act mono">${esc(a)}</div>`).join("") : `<div class="fl acts">${esc(foldActs(it.acts))}</div>`)
   : it.kind === "you" ? `<div class="fl you">${esc(clip(it.text, 240))}</div>`
-  : `<div class="fl say">${md(stripLead(stripLead(it.text, "understanding"), "result"))}</div>`;
+  : `<div class="fl say">${mdSay(stripLead(stripLead(it.text, "understanding"), "result"))}</div>`;
 function headTail(t) {
   const paras = t.split(/\n\s*\n/).filter((p) => p.trim());
   if (paras.length <= 5) return t;
@@ -3453,7 +3457,7 @@ function focusTalk(s) {
   const when = (at) => (at ? `<time>${esc(TermCompanion.hhmm(at))}</time>` : `<time></time>`);
   const rows = shown.map((x, i) => {
     if (x.k === "you") return `<div class="tk you${x.seed ? " seed" : ""}">${x.seed ? `<div class="cap">the goal you opened it with</div>` : ""}<div class="b">${esc(clip(x.text, x.seed ? 1200 : 4000))}</div>${when(x.at)}</div>`;
-    if (x.k === "say") return `<div class="tk say">${when(x.at)}<div class="b fx-sum">${md(x.text)}</div></div>`;
+    if (x.k === "say") return `<div class="tk say">${when(x.at)}<div class="b fx-sum">${mdSay(x.text)}</div></div>`;
     if (x.k === "show") return `<div class="tk show">${showsHtml([x.sh])}</div>`;
     // Its tool calls between two messages: one line, the list on a click. The trailing group of a
     // terminal still working is the "now" line below instead.
@@ -3738,7 +3742,7 @@ function focusOutcome(s) {
   const n = h.earlier.length + 1;
   const body = o ? outcomeBody(o, prs) + diff
     : inTalk ? `<div class="fx-wait">No hand-off filed — its last answer is open in Talk.</div>` + prHtml
-    : `<div class="fx-sum">${md(stripLead(h.fallback, "summary"))}</div>` + prHtml;
+    : `<div class="fx-sum">${mdSay(stripLead(h.fallback, "summary"))}</div>` + prHtml;
   // The earlier hand-offs, newest first, each a line you can open.
   const prev = h.earlier.length
     ? `<div class="fx-prev"><div class="fx-sub" style="margin-top:2px">Earlier hand-off${h.earlier.length === 1 ? "" : "s"}</div>` + h.earlier.map((x, i) => ({ x, i })).reverse().map(({ x, i }) => {
@@ -3844,7 +3848,7 @@ function renderStory() {
   const evs = F.events;
   let res = null;
   for (let i = evs.length - 1; i >= 0; i--) if (evs[i].kind === "result") { res = evs[i]; break; }
-  F.headline = res ? stripLead(res.text, "result") : "";
+  F.headline = res ? stripResult(res.text) : "";
   const body = qs("#story");
   const act = document.activeElement;
   const typing = act?.matches?.("#story input[data-atext]") ? { sel: `input[data-atext="${CSS.escape(act.dataset.atext)}"]`, pos: act.selectionStart }
