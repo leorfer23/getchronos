@@ -65,26 +65,44 @@ export function focusEfficiencySnapshot() {
 
 // ──────────────────────── shared block helpers ────────────────────────
 
-// The agent works under a contract (FOCUS_CONTRACT): lead a turn with "Understanding:" and close with
-// "Summary:" (older sessions: "Result:"). Tag those so the UI can pin them; everything else is plain narration.
+// The agent works under a contract (FOCUS_CONTRACT): lead a turn with "Understanding:" and close with a
+// "## 80/20" block whose first line is "✅ **Result:**" (older sessions: "Summary:" / "Result:"). Tag
+// those so the UI can pin them; everything else is plain narration.
 function phaseOf(text: string): FocusKind {
   const head = text.slice(0, 24).toLowerCase();
   if (/^\*{0,2}understanding\*{0,2}\s*[:\-]/.test(head)) return "understanding";
-  if (/^\*{0,2}(summary|result)\*{0,2}\s*[:\-]/.test(head)) return "result";
+  if (/^(✅\ufe0f?\s*)?\*{0,2}(summary|result)\*{0,2}\s*[:\-]/.test(head)) return "result";
   return "say";
 }
 
-// The summary closes the reply, after the details and Next steps, so it usually shares a text block with
-// them. Split the last "Summary:" paragraph off that block so it still pins as the result.
-const CLOSER = /(^|\n)[ \t]*(#+[ \t]*)?\*{0,2}(summary|result)\*{0,2}[ \t]*[:\-—]/gi;
+// The closing block ends the reply, after the evidence, so it usually shares a text block with it.
+// Split it off so it still pins as the result: the last "## 80/20" heading (and the `---` above it,
+// which only draws the line), else the last "Summary:" / "Result:" paragraph.
+const BLOCK = /(^|\n)[ \t]*(?:[-*_]{3,}[ \t]*\n\s*)?#{1,6}[ \t]*\*{0,2}80\/20\*{0,2}[ \t]*(?=\n|$)/g;
+const CLOSER = /(^|\n)[ \t]*(#+[ \t]*)?(✅\ufe0f?[ \t]*)?\*{0,2}(summary|result)\*{0,2}[ \t]*[:\-—]/gi;
 export function phased(text: string, seq: number, ts?: number): FocusEvent[] {
   const t = (text ?? "").trim();
+  let block: RegExpMatchArray | null = null;
+  for (const m of t.matchAll(BLOCK)) block = m;
+  if (block) {
+    const before = t.slice(0, block.index! + block[1].length).trim();
+    const closing = t.slice(block.index! + block[0].length).trim();
+    if (closing) return [...(before ? phased(before, seq, ts) : []), ...mkEvents("result", closing, seq + 500, ts)];
+  }
   const kind = phaseOf(t);
   if (kind !== "say") return mkEvents(kind, t, seq, ts);
   let at = -1;
   for (const m of t.matchAll(CLOSER)) at = m.index! + m[1].length;
   if (at <= 0) return mkEvents("say", t, seq, ts);
   return [...mkEvents("say", t.slice(0, at), seq, ts), ...mkEvents("result", t.slice(at), seq + 500, ts)];
+}
+
+/** "✅ **Result:** Shipped it.\n👉 **Next:** …" → "Shipped it." — the closing block's own line, label off. */
+export function resultLine(text: string): string {
+  const t = String(text ?? "").trim();
+  const lead = /^(?:✅\ufe0f?\s*)?[*_]*(?:summary|result)[*_]*\s*[:\-—]\s*[*_]*\s*/i;
+  const first = t.split("\n")[0].replace(lead, "").trim();
+  return first || t.replace(lead, "").trim();
 }
 
 const one = (s: any, n = 90) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, n);

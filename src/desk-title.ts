@@ -1,6 +1,6 @@
 import { bus, type BusEvent } from "./bus.js";
 import { sessions } from "./store/sessions.js";
-import type { FocusEvent } from "./focus.js";
+import { resultLine, type FocusEvent } from "./focus.js";
 import { indexSession } from "./session-search.js";
 
 // Keeping a card honest without asking the agent to remember anything.
@@ -70,11 +70,14 @@ export function applyDerivedTitle(sessionId: string, text: string): string | nul
   return title;
 }
 
-/** "**Summary:** PR opened and tests pass." → search/worklog-ready plain text, without an LLM. */
+/**
+ * "✅ **Result:** PR opened and tests pass.\n👉 **Next:** …" → search/worklog-ready plain text, without
+ * an LLM. The Result line leads; the 80/20 lines after it (Next, Decide, Watch out, Git) follow it.
+ */
 export function summaryFromResult(text: string): string | null {
-  let summary = String(text ?? "")
+  const [first = "", ...rest] = String(text ?? "").trim().split("\n");
+  let summary = [resultLine(first), ...rest].join(" ")
     .replace(/\*\*/g, "")
-    .replace(/^\s*(?:summary|result)\s*[:\-—]\s*/i, "")
     .replace(/\s+/g, " ")
     .trim();
   if (!summary) return null;

@@ -1490,6 +1490,8 @@ const F = { id: null, events: [], seen: new Set(), loaded: false, all: false, op
 const kTok = (n) => (n >= 1000 ? Math.round(n / 1000) + "k" : String(n));
 const clip = (t, n) => (t.length > n ? t.slice(0, n) + "…" : t);
 const stripLead = (t, w) => t.replace(new RegExp("^[*_#\\s]*" + w + "\\s*[*_]*\\s*[:\\-—–]?\\s*[*_]*\\s*", "i"), "").trim();
+// A headline already wears a "Result" label, so the reply's own "✅ **Result:**" comes off too.
+const stripResult = (t) => stripLead(String(t || "").replace(/^[*_#\s]*✅\ufe0f?\s*/, ""), "result");
 const norm = (t) => String(t || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 const isFocusUp = () => !qs("#v-focus").hidden;
 const goalTitle = (s) => s.goal || sTitle(s);
@@ -1658,9 +1660,9 @@ function renderFocus() {
   const says = evs.filter((e) => (e.kind === "say" || e.kind === "result" || e.kind === "understanding") && after(e));
   const latest = says.length ? says.reduce((a, b) => (b.text.length > a.text.length ? b : a)) : null;
   const freshRes = after(res) ? res : null;
-  const headline = freshRes ? { key: "res", cls: "result", lbl: "Result", text: stripLead(freshRes.text, "result"), ts: freshRes.ts }
-    : latest ? { key: "res", cls: "latest", lbl: "Latest", text: stripLead(stripLead(latest.text, "understanding"), "result"), ts: latest.ts }
-    : res ? { key: "res", cls: "prev", lbl: "Previous result", text: stripLead(res.text, "result"), ts: res.ts }
+  const headline = freshRes ? { key: "res", cls: "result", lbl: "Result", text: stripResult(freshRes.text), ts: freshRes.ts }
+    : latest ? { key: "res", cls: "latest", lbl: "Latest", text: stripResult(stripLead(latest.text, "understanding")), ts: latest.ts }
+    : res ? { key: "res", cls: "prev", lbl: "Previous result", text: stripResult(res.text), ts: res.ts }
     : s.summary ? { key: "res", cls: "prev", lbl: "Summary", text: s.summary } : null;
 
   const bits = [s.live ? fmtAgo(s.created_at) + " ago" : "ended " + fmtAgo(s.ended_at) + " ago"];
@@ -1690,7 +1692,7 @@ function renderFocus() {
   const clampBlock = (key, cls, lbl, text, ts) => {
     const open = F.open.has(key);
     const when = ts ? `<time>${esc(fmtWhenShort(ts))}</time>` : "";
-    return `<section class="fblock clamp${open ? " open" : ""} ${cls}" data-clamp="${key}"><span class="lbl">${lbl}${when}<button data-clamp-btn="${key}">${open ? "less" : "more"}</button></span><div class="t">${md(open ? text : headTail(text))}</div></section>`;
+    return `<section class="fblock clamp${open ? " open" : ""} ${cls}" data-clamp="${key}"><span class="lbl">${lbl}${when}<button data-clamp-btn="${key}">${open ? "less" : "more"}</button></span><div class="t">${mdSay(open ? text : headTail(text))}</div></section>`;
   };
   if (F.loaded && headline) out += clampBlock(headline.key, headline.cls, headline.lbl, headline.text, headline.ts);
 
@@ -1713,7 +1715,7 @@ function renderFocus() {
       if (it.kind === "err") return `<div class="frow err">${when}<div class="fl err mono">${esc(clip(it.text, 240))}</div></div>`;
       if (it.kind === "link") return `<div class="frow link">${when}<div class="fl link"><a href="${esc(it.text)}" target="_blank" rel="noopener">${esc(it.text)} ↗</a></div></div>`;
       const label = it.kind === "result" ? "result" : "said";
-      return `<div class="frow say">${when}<div class="fl say" data-kind="${label}">${md(stripLead(stripLead(it.text, "understanding"), "result"))}</div></div>`;
+      return `<div class="frow say">${when}<div class="fl say" data-kind="${label}">${mdSay(stripLead(stripLead(it.text, "understanding"), "result"))}</div></div>`;
     };
     out += `<section class="fblock factivity"><span class="lbl">Activity · newest first${items.length > shown.length || F.all ? `<button data-fa="all">${F.all ? "top " + N : "show all · " + items.length}</button>` : ""}</span>`
       + (shown.length ? shown.map(line).join("") : `<div class="fempty">${s.live ? "nothing reported yet" : "no transcript found"}</div>`) + `</section>`;
@@ -1840,7 +1842,9 @@ fcomposer.addEventListener("input", () => window.fitBox?.(fcomposer, 140)); // s
 // from /agent/history — and a line still in flight survives a reload (R.pending in storage).
 const R = { busy: false, mine: null, mineYou: null, pend: new Map(), seen: new Set(), lost: false, loaded: false, outbox: [], awaitTurn: null, awaitT: 0, sticky: null, rows: [], lastId: 0, pending: null, voiceTurn: null, pick: null };
 const ourThread = (ws) => !String(ws || "").startsWith("agent:");
-const md = (t) => (window.DOMPurify && window.marked) ? DOMPurify.sanitize(marked.parse(t || "")) : esc(t);
+const md = (t, o) => (window.DOMPurify && window.marked) ? DOMPurify.sanitize(marked.parse(t || "", o)) : esc(t);
+// An agent's reply keeps its line breaks: the closing "## 80/20" block is one line per item.
+const mdSay = (t) => md(t, { breaks: true });
 // An 8-char id in his text is a terminal he is talking about: a chip that opens its story.
 function mdRob(text) {
   const withChips = String(text ?? "").replace(/\b([0-9a-f]{8})\b/g, (m, id8) => { const s = byId(id8) || S.sessions.find((x) => x.id.startsWith(id8)); return s ? `[${sTitle(s).slice(0, 36).replace(/[\[\]]/g, "")}](#sel=${s.id})` : m; });

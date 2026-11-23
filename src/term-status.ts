@@ -22,6 +22,7 @@ import { db, asks, runAsks, sessions } from "./store.js";
 import { heldBy, holderAsks, isOperatorsAsk } from "./robert-asks.js";
 import { clearAgentOverlay, getAgent, reportAgentState } from "./agent-lifecycle.js";
 import { focusEvents, isLive, sessionActivity, sessionMenu, sessionPrompt, sessionScreen } from "./terminal.js";
+import { resultLine } from "./focus.js";
 import type { DeskPrompt, PromptOption } from "./desk-prompt.js";
 import { brainAwakeSince } from "./brain-awake.js";
 import { hostOnline } from "./hosts/index.js";
@@ -188,7 +189,7 @@ const clip = (s: string | null | undefined, n = 160) => String(s ?? "").replace(
 /** Markdown the agent wrote for its transcript reads as noise in a one-line card. */
 export const plain = (s: string) =>
   s.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/(\*\*|__|`)/g, "").replace(/^\s*(#+|[-*>]|\d+\.)\s+/gm, "")
-    .replace(/^\s*\*{0,2}(summary|result|understanding|verdict|receipts)\*{0,2}\s*[:\-—]\s*/i, "");
+    .replace(/^\s*(?:✅\ufe0f?\s*)?\*{0,2}(summary|result|understanding|verdict|receipts)\*{0,2}\s*[:\-—]\s*/i, "");
 const firstSentence = (s: string | null) => {
   const t = clip(plain(String(s ?? "")), 400);
   const m = /^(.{12,}?[.!?])(\s|$)/.exec(t);
@@ -361,7 +362,7 @@ function narrationOf(id: string): { say: string | null; result: string | null } 
 }
 function take(n: { say: string | null; result: string | null }, e: { kind?: string; text?: string }) {
   if (!e?.text) return false;
-  if (e.kind === "result") { n.result = e.text; n.say = firstSentence(e.text); return true; }
+  if (e.kind === "result") { n.result = e.text; n.say = firstSentence(resultLine(e.text)); return true; }
   if (e.kind === "say" || e.kind === "understanding") { n.say = firstSentence(e.text); return true; }
   if (e.kind === "user") { n.result = null; return true; }
   return false;
