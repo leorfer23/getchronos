@@ -14,7 +14,7 @@ import path from "node:path";
 import type { AddressInfo } from "node:net";
 import { CONFIG } from "./config.js";
 import { robertToken } from "./authz.js";
-import { db, kv, sessions, workspaces } from "./store.js";
+import { db, inbox, kv, sessions, workspaces } from "./store.js";
 import { drafts, DRAFTS_CAP } from "./store/drafts.js";
 import { executorStore } from "./store/executor.js";
 import { requests } from "./store/requests.js";
@@ -91,7 +91,7 @@ test("a draft is kept whole: where it goes, the words verbatim, its workspace an
   const v = r.json.drafts[0];
   assert.deepEqual(v.workspace, { id: A.id, slug: A.slug, name: A.name });
   assert.equal(v.origin, "reply to the partners");
-  assert.deepEqual(v.destination, { channel: "#partners", channel_id: "C0ACME0001", thread_ts: "1732300000.000200", to: null, subject: null });
+  assert.deepEqual(v.destination, { channel: "#partners", channel_id: "C0ACME0001", thread_ts: "1732300000.000200", to: null, subject: null, hint: null });
   assert.equal(v.text, "Hi team.\nSecond line.  ", "not even trimmed");
   assert.equal(v.state, "open");
   assert.equal(v.edited, false);
@@ -326,7 +326,7 @@ test("what cannot be sent from here says why, and is never handed to the sender"
     assert.equal(r.status, 409);
     assert.equal(r.json.code, "no_sender");
   }
-  assert.deepEqual(list.find((x: any) => x.id === email.id).destination, { channel: null, channel_id: null, thread_ts: null, to: "Ana@Example.test", subject: "Q3" });
+  assert.deepEqual(list.find((x: any) => x.id === email.id).destination, { channel: null, channel_id: null, thread_ts: null, to: "Ana@Example.test", subject: "Q3", hint: null });
   assert.equal(sent.length, 0);
   // He can still edit and discard them.
   assert.equal((await call("PATCH", `/outbox/${email.id}`, HAND, { text: "Numbers below." })).status, 200);
@@ -517,4 +517,17 @@ test("the source holds the line: only the send route carries out a yes, and no r
   assert.deepEqual(using(/\bsendSlackViaProfile\b/), ["draft-outbox.ts", "draft-sender.ts"]);
   const routes = fs.readFileSync(path.join(src, "draft-outbox-routes.ts"), "utf8");
   assert.doesNotMatch(routes, /approval_id|req\.(body|params|query)\.approval/);
+});
+
+test("a draft says what it answers from its own workspace's inbox — never another's", () => {
+  const key = "C0HINT0001:1794200000.000100";
+  inbox.add({ workspace_id: B.id, source: "slack", kind: "mention", external_key: key, title: "B's thread", actor: "Bob", thread_key: key } as any);
+  const d = O.keepDraft({ workspace_id: A.id, session_id: "s-hint", kind: "slack", channel: "C0HINT0001", channel_id: "C0HINT0001", thread_ts: "1794200000.000100", text: "hello" })!;
+  assert.equal(O.viewOf(d).destination.hint, null, "the same thread key in another workspace names nothing here");
+  inbox.add({ workspace_id: A.id, source: "slack", kind: "mention", external_key: key, title: "Can you check the dashboard?", actor: "Ana", url: "https://acme.slack.com/archives/C0HINT0001/p1794200000000100", thread_key: key } as any);
+  assert.deepEqual(O.viewOf(d).destination.hint, { title: "Can you check the dashboard?", actor: "Ana", kind: "mention", url: "https://acme.slack.com/archives/C0HINT0001/p1794200000000100" });
+  // No thread: the newest row of that conversation names it.
+  const top = O.keepDraft({ workspace_id: A.id, session_id: "s-hint2", kind: "slack", channel: "C0HINT0001", channel_id: "C0HINT0001", text: "hello" })!;
+  assert.equal(O.viewOf(top).destination.hint?.actor, "Ana");
+  assert.equal(O.viewOf(O.keepDraft({ workspace_id: A.id, session_id: "s-hint3", kind: "slack", channel: "C0NOBODY01", channel_id: "C0NOBODY01", text: "x" })!).destination.hint, null);
 });

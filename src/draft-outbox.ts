@@ -29,7 +29,7 @@ import { FINAL_DELIVERABLE } from "./ledger-model.js";
 import { outboxHash, SLACK_DEST_ID, SLACK_TS, slackDestId } from "./draft-outbox-model.js";
 import { sendSlackViaProfile, slackSendUnavailable, type SendGate, type SendOutcome, type SlackMessage } from "./draft-sender.js";
 import { setting, settingOn } from "./settings.js";
-import { workspaces } from "./store.js";
+import { inbox, workspaces } from "./store.js";
 import { drafts, type DraftRow, type OutboxApproval } from "./store/drafts.js";
 import { executorStore, type ApprovalHow } from "./store/executor.js";
 import { requests } from "./store/requests.js";
@@ -114,6 +114,21 @@ export function unsendable(d: DraftRow): string | null {
   return null;
 }
 
+/**
+ * What the draft answers, in words — agents draft to a Slack id, which says nothing to a person. Read
+ * from the draft's own workspace's inbox only (store/inbox.ts hintFor); null when nothing there names it.
+ * A hint is for reading: the send goes to the id, and the hash covers the id.
+ */
+export function hintOf(d: DraftRow): { title: string; actor: string | null; kind: string; url: string | null } | null {
+  if (d.kind !== "slack" || !d.workspace_id) return null;
+  try {
+    const row = inbox.hintFor(d.workspace_id, { session_id: d.session_id, channel_id: d.channel_id, thread_ts: d.thread_ts });
+    return row ? { title: row.title, actor: row.actor, kind: row.kind, url: row.url } : null;
+  } catch {
+    return null;
+  }
+}
+
 export type OutboxView = ReturnType<typeof viewOf>;
 /** `seen`: a list passes one map so each workspace's Slack is checked once, not once per draft. */
 export function viewOf(d: DraftRow, seen?: Map<string, string | null>) {
@@ -134,7 +149,7 @@ export function viewOf(d: DraftRow, seen?: Map<string, string | null>) {
     /** Where it came from: the terminal's goal, or the job's name. */
     origin: d.origin,
     label: d.label,
-    destination: { channel: d.channel, channel_id: d.channel_id, thread_ts: d.thread_ts, to: d.to_addr, subject: d.subject },
+    destination: { channel: d.channel, channel_id: d.channel_id, thread_ts: d.thread_ts, to: d.to_addr, subject: d.subject, hint: hintOf(d) },
     text: currentText(d),
     original_text: d.text,
     edited: d.edited_text != null,

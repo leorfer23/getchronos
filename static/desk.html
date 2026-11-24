@@ -1287,6 +1287,30 @@
   .ib-closed summary { cursor:pointer; }
   .ib-closed .ib-row .t { font-weight:500; }
   .ib-empty { padding:34px 0; text-align:center; color:var(--faint); }
+  /* The message itself, so reading it does not take opening Slack: one line, the rest on a click. */
+  .ib-row .b { grid-column:2 / -1; font-size:13.5px; color:var(--muted); margin-top:3px; }
+  .ib-row .b summary { cursor:pointer; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; list-style:none; }
+  .ib-row .b[open] summary { display:none; }
+  .ib-row .b div { white-space:pre-wrap; color:var(--ink); background:var(--surface-2); border-radius:8px; padding:8px 10px; }
+  /* The draft outbox (static/desk-outbox.js): what agents drafted, above what needs him. One card per draft. */
+  .ob-list:not(:empty) { margin-bottom:16px; padding-bottom:6px; border-bottom:1px solid var(--line); }
+  .ob-hd { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--faint); font-weight:600; margin-bottom:6px; }
+  .ob-card { padding:10px 0 12px 12px; box-shadow:inset 3px 0 0 var(--ws, var(--line)); margin-bottom:10px; }
+  .ob-card.busy { opacity:.6; }
+  .ob-who { font-size:14.5px; }
+  .ob-who code { font-size:11.5px; color:var(--faint); margin-left:4px; }
+  .ob-age { color:var(--faint); font-size:12.5px; margin-left:6px; }
+  .ob-sub { font-size:13.5px; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin-top:1px; }
+  .ob-sub a { color:inherit; text-decoration:none; }
+  .ob-sub a:hover { text-decoration:underline; }
+  .ob-text { width:100%; box-sizing:border-box; margin:8px 0 6px; padding:9px 10px; font:inherit; font-size:14.5px; line-height:1.45; color:var(--ink); background:var(--surface-2); border:1px solid var(--line); border-radius:8px; resize:vertical; }
+  .ob-text:focus { outline:none; border-color:var(--accent); }
+  .ob-note { font-size:12.5px; color:var(--faint); margin-bottom:6px; }
+  .ob-err { font-size:13px; color:var(--danger); margin-bottom:6px; }
+  .ob-warn { font-size:13px; color:var(--warn); background:var(--warn-soft); padding:6px 8px; border-radius:6px; margin-bottom:6px; }
+  .ob-acts { display:flex; align-items:center; gap:8px; }
+  .ob-acts .btn:disabled { opacity:.45; cursor:default; }
+  .ob-from { margin-left:auto; font-size:12px; color:var(--faint); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:46%; }
   /* Memory: the workspace's memory tree on the left (index → topic branches, inbox, other memos), one memo on the right. */
   #dlg-memory { width:min(1080px,96vw); }
   #dlg-memory .dlg { height:min(84vh, 880px); }
@@ -2248,6 +2272,7 @@
   <div class="dlg">
     <h3>Inbox <span class="hint" id="ib-hint"></span></h3>
     <div class="tabs" id="ib-ws"></div>
+    <div class="ob-list" id="ob-list"></div>
     <div class="ib-list" id="ib-list"></div>
     <details class="ib-closed" id="ib-closed" hidden><summary></summary><div id="ib-closed-list"></div></details>
     <div class="actions"><button class="btn" id="ib-close">Close</button></div>
@@ -2327,6 +2352,7 @@
 <script src="/voice-alerts.js"></script>
 <script src="/ask-card.js"></script>
 <script src="/run-ask.js"></script>
+<script src="/desk-outbox.js"></script>
 <script src="/artifact-view.js"></script>
 <script src="/desk-cockpit.js"></script>
 <script src="/desk-phone.js"></script>
@@ -2351,8 +2377,8 @@ const qsa = (s, r = document) => [...r.querySelectorAll(s)];
 const LOCK = DeskScope.get();
 const api = (p, opts) => {
   const headers = { "content-type": "application/json", ...(TOKEN ? { "x-mc-admin": TOKEN } : {}), ...(opts?.headers || {}) };
-  // Closing a terminal, a playbook run's OK and a run-ask's Run / Don't are operator-only: this header is the Desk's hand (src/authz.ts).
-  if (/\/(?:sessions\/[^/]+\/kill|desk\/close-done|playbook-runs\/[^/]+\/ok|run-asks\/[^/]+\/(?:run|decline))$/.test(String(p).split("?")[0])) headers["x-mc-operator"] = "1";
+  // Closing a terminal, a playbook run's OK, a run-ask's Run / Don't and a draft's edit / Send / Discard are operator-only: this header is the Desk's hand (src/authz.ts).
+  if (/\/(?:sessions\/[^/]+\/kill|desk\/close-done|playbook-runs\/[^/]+\/ok|run-asks\/[^/]+\/(?:run|decline)|outbox\/[^/]+(?:\/(?:send|discard))?)$/.test(String(p).split("?")[0])) headers["x-mc-operator"] = "1";
   return fetch("/api" + p, {
   ...opts,
   headers,
@@ -2575,6 +2601,8 @@ async function load() {
   const d = await api("/desk");
   S.workspaces = d.workspaces; S.backends = d.backends; S.sessions = d.sessions; S.jots = d.jots || []; S.launches = d.launches || [];
   IB.counts = d.inbox || {}; syncInboxBadge();
+  // The drafts count on the badge, before the Inbox page is ever opened (after that, outbox.updated keeps it).
+  if (!OB.loaded) { OB.loaded = true; loadOutbox().catch(() => {}); }
   // Locked, `d` is one client's rows: pruning the ✕ list or the open Leads against it would forget
   // every other client's, and unlocking would hand them all back.
   if (LOCK) return render();
@@ -8431,8 +8459,67 @@ const IB_ICON = { slack: "💬", jira: "🔷", clickup: "✅", trigger: "⚡" };
 const PRI_LABEL = { high: "High", normal: "Normal", low: "Low" };
 function syncInboxBadge() {
   const n = Object.values(IB.counts).reduce((a, b) => a + b, 0);
-  qs("#btn-inbox").textContent = n ? `📥 Inbox log · ${n}` : "📥 Inbox log";
+  const d = Outbox.actionable(OB.drafts).length;
+  qs("#btn-inbox").textContent = "📥 Inbox log" + (n ? ` · ${n}` : "") + (d ? ` · ✉ ${d}` : "");
 }
+// ── the draft outbox (static/desk-outbox.js, src/draft-outbox.ts) ──
+// What agents drafted, at the top of the Inbox page: read it, edit it in place, Send or Discard. Send is
+// two presses (it cannot be taken back) and carries the hash of exactly the words in the box: an edit is
+// saved first, and the daemon refuses a hash that is not the draft as it stands.
+const OB = { drafts: [], sending: null, text: new Map(), armed: null, armT: 0, err: {}, loaded: false };
+async function loadOutbox() {
+  const r = await api("/outbox").catch(() => null);
+  if (!r) return;
+  OB.drafts = r.drafts || []; OB.sending = r.sending || null;
+  const live = new Set(OB.drafts.map((d) => d.id));
+  for (const k of [...OB.text.keys()]) if (!live.has(k)) OB.text.delete(k);
+  syncInboxBadge();
+  if (qs("#dlg-inbox").open) renderOutbox();
+}
+function renderOutbox() {
+  const el = qs("#ob-list");
+  // Never repaint under his cursor: the box he is typing in keeps its caret; the next event repaints.
+  if (el.contains(document.activeElement) && document.activeElement.classList.contains("ob-text")) return;
+  const rows = Outbox.actionable(OB.drafts).filter((d) => !IB.ws || d.workspace?.id === IB.ws);
+  el.innerHTML = rows.length
+    ? `<div class="ob-hd">Drafts to send · ${rows.length}</div>` +
+      (OB.sending && !OB.sending.enabled ? `<div class="ob-note">Sending from here is off: ${esc(OB.sending.why || "")}. Copy still works.</div>` : "") + rows.map((d) => Outbox.cardHtml(d, OB.sending, {
+        text: OB.text.has(d.id) ? OB.text.get(d.id) : null, armed: OB.armed === d.id, err: OB.err[d.id],
+        ws: d.workspace?.name, color: d.workspace ? wsColor(d.workspace.id) : "", age: age(d.created_at),
+      })).join("")
+    : "";
+}
+qs("#ob-list").oninput = (e) => {
+  const t = e.target.closest("textarea[data-obtext]"); if (!t) return;
+  OB.text.set(t.dataset.obtext, t.value);
+  if (OB.armed === t.dataset.obtext) OB.armed = null; // the words changed: the first press no longer covers them
+};
+qs("#ob-list").addEventListener("focusout", () => setTimeout(renderOutbox, 0));
+qs("#ob-list").onclick = async (e) => {
+  const b = e.target.closest("button[data-oba]"); if (!b) return;
+  const id = b.closest("[data-ob]").dataset.ob, a = b.dataset.oba;
+  const d = OB.drafts.find((x) => x.id === id); if (!d) return;
+  const text = OB.text.has(id) ? OB.text.get(id) : d.text;
+  if (a === "copy") { try { await navigator.clipboard.writeText(text); toast("copied"); } catch { toast("could not copy"); } return; }
+  if (a === "send" && OB.armed !== id) {
+    OB.armed = id; clearTimeout(OB.armT);
+    OB.armT = setTimeout(() => { if (OB.armed === id) { OB.armed = null; renderOutbox(); } }, 4000);
+    return renderOutbox();
+  }
+  OB.armed = null; delete OB.err[id]; b.disabled = true;
+  try {
+    if (a === "discard") await api("/outbox/" + id + "/discard", { method: "POST", body: "{}" });
+    if (a === "send") {
+      // His words first, so the hash he sends is the hash of what is in the box.
+      let hash = d.hash;
+      if (text !== d.text) hash = (await api("/outbox/" + id, { method: "PATCH", body: JSON.stringify({ text }) })).draft.hash;
+      OB.text.delete(id);
+      const r = await api("/outbox/" + id + "/send", { method: "POST", body: JSON.stringify({ target_hash: hash, surface: "desk", by: "desk" }) });
+      if (r.sent) toast("Sent."); else if (!r.draft?.error) OB.err[id] = r.execution?.error || "not sent"; // a failed draft says why itself
+    }
+  } catch (err) { OB.err[id] = errMsg(err); }
+  await loadOutbox(); renderOutbox();
+};
 async function loadInbox() {
   // The closed list only matters with the page open; the badge refresh stays one request.
   const open = qs("#dlg-inbox").open;
@@ -8440,6 +8527,7 @@ async function loadInbox() {
   IB.items = r.items || []; IB.counts = r.counts || {};
   const since = Date.now() - 2 * 86_400_000;
   IB.closed = (c.items || []).filter((i) => Date.parse(i.updated_at) >= since);
+  await loadOutbox();
   syncInboxBadge();
   if (!qs("#dlg-inbox").open) return;
   renderInbox();
@@ -8455,6 +8543,7 @@ async function openInbox() {
 function renderInbox() {
   const total = Object.values(IB.counts).reduce((a, b) => a + b, 0);
   if (IB.ws && !IB.counts[IB.ws]) IB.ws = "";
+  renderOutbox();
   renderInboxClosed();
   const withItems = S.workspaces.filter((w) => IB.counts[w.id]);
   qs("#ib-hint").textContent = total ? `${total} need${total === 1 ? "s" : ""} you` : "";
@@ -8495,6 +8584,11 @@ function ibThread(i) {
     : "";
   return (asks ? `<div class="asks">${asks}</div>` : "") + thr;
 }
+// What was said, as the triage filed it (`body`): read here, not in Slack.
+function ibBody(i) {
+  const b = (i.body || "").trim();
+  return b ? `<details class="b"><summary>“${esc(b.replace(/\s+/g, " ").slice(0, 160))}”</summary><div>${esc(b)}</div></details>` : "";
+}
 function ibRow(i) {
   const title = i.url ? `<a href="${esc(i.url)}" target="_blank" rel="noopener noreferrer" title="Open in ${esc(i.source)}">${esc(i.title)} ↗</a>` : esc(i.title);
   const back = `<button class="icon" data-a="back" title="Back">‹</button>`;
@@ -8514,7 +8608,7 @@ function ibRow(i) {
   const rankTip = i.priority ? `${PRI_LABEL[i.priority] || i.priority}${i.rank_why ? " — " + i.rank_why : ""}` : "Not ranked yet — arrived after the last cleanup";
   return `<div class="ib-row${i.urgent ? " urgent" : ""}${pri}" data-id="${esc(i.id)}" title="${esc(rankTip)}"><span class="src" title="${esc(i.source)} · ${esc(i.kind)}">${IB_ICON[i.source] || "•"}</span>` +
     `<div class="t">${title}</div><div class="m">${i.actor ? esc(i.actor) + " · " : ""}${esc(age(i.created_at))}</div>` +
-    `<div class="w" title="${esc(i.why || "")}">${esc(i.why || "")}</div><div class="acts">${acts}</div>${ibThread(i)}${err}</div>`;
+    `<div class="w" title="${esc(i.why || "")}">${esc(i.why || "")}</div><div class="acts">${acts}</div>${ibBody(i)}${ibThread(i)}${err}</div>`;
 }
 // ✓ Done: POST /inbox/:id/done. A tracker refusal (a Done screen that wants hours, a status that does
 // not exist) stays on the row; a close that went through but whose comment/time entry did not says so.
@@ -9745,7 +9839,7 @@ const BUS_TOPICS = [
   "ask.created", "ask.answered",
   "artifact.created", "artifact.updated", "artifact.event",
   "service.changed", "service.alarm", "alert.raised", "playbook.run",
-  "inbox.updated", "settings.changed", "budget.warn",
+  "inbox.updated", "outbox.updated", "settings.changed", "budget.warn",
   "ws_trigger.updated", "ws_trigger.fired", "run_ask.updated", "autopick.updated", "continuation.updated", "continuation.fired",
 ].join(",");
 function connectBus() {
@@ -9774,6 +9868,7 @@ function connectBus() {
     }
     if (e.topic === "host.online" || e.topic === "host.offline" || e.topic === "host.updated" || e.topic === "host.inventory") return loadHostsSoon();
     if (e.topic === "inbox.updated") return loadInboxSoon();
+    if (e.topic === "outbox.updated") return loadOutbox().catch(() => {});
     // A terminal asked you to run a command, or a run you started moved on: its card follows.
     if (e.topic === "run_ask.updated") return raLoad(e.session_id);
     // Renamed from another page (the welcome in another tab, ⚙ Settings elsewhere): say the new name here too.
