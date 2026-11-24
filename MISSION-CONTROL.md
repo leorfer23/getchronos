@@ -743,7 +743,7 @@ before timed events.
 
 - **Deploy:** see the banner at the top — `npm run deploy` only.
 - **Backups:** nightly `db.backup()` at `digestHour` (default 08:00) → `~/chronos/backups/`, retain
-  `CHRONOS_BACKUP_RETAIN`=7 (oldest pruned), Telegram alert on failure.
+  `CHRONOS_BACKUP_RETAIN`=14 (oldest pruned), Telegram alert on failure.
 - **Heartbeat:** optional `CHRONOS_HEARTBEAT_URL` pinged every `heartbeatMin` (healthchecks.io style).
 - **Monitor sweep** (every 5 min): flags stuck runs (>2h `running`), idle live terminals (>8h), and
   budget breach (warn 80%, alarm 100%, once/day). Also runs the **stall detector**

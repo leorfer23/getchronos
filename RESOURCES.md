@@ -709,6 +709,35 @@ workspace and for the operator. So agents do not run the VPN client themselves; 
   reason); two VPNs whose routes conflict (the operator's call when setting them). The first
   Tunnelblick switch triggers macOS's Automation consent for the daemon — answered once.
 
+## Disk hygiene (built) — worktrees and backups
+
+Disk is the other thing that grows without a cap. `src/disk-hygiene.ts` holds the pure rules,
+`src/disk-hygiene-sweep.ts` runs them once a day from the monitor tick (`maybeDiskHygiene`, fire-and-forget,
+not in the first 10 minutes after a restart). One log line per sweep, and one Desk activity line
+(`disk.hygiene`) per workspace with its own numbers only.
+
+- **Worktrees** — every direct child of a local repo's worktree root (`worktreeRootFor`). Moved when it is
+  an *orphan* (its `.git` names a registration in `<repo>/.git/worktrees/` that is gone) or a worktree whose
+  PR (`session_prs`, by cwd) is merged/closed with no uncommitted changes and no unpushed commits. Never: a
+  link, a main checkout, a clone (`.git` directory), a folder with no `.git`, one a live session or one
+  active in the last 24 h uses (cwd or `worktree_path`) or an active/recent run sits in, one where anything
+  outside `node_modules`/`dist`/… changed in the last `CHRONOS_WORKTREE_QUIET_DAYS` (3), or one it could
+  not inspect. Stage 1 renames it to `<root>/.trash/<local date>/<name>` with a `manifest.json` line (from,
+  to, branch, last mtime, reason, bytes); stage 2 deletes that day `CHRONOS_WORKTREE_PURGE_DAYS` (7) later
+  with `fs.rm`. The trash sits inside the repo's worktree root, which every other workspace's sandbox already
+  denies. To restore: move the folder back (an orphan stays an orphan — `git worktree add` a fresh one and
+  copy what you need).
+- **Why orphans pile up** — `git worktree prune` drops a registration whenever git cannot stat the tree's
+  `.git` file, and a process whose sandbox denies reading sibling worktrees cannot. Chronos's own prunes go
+  through `pruneWorktrees` (worktree-core.ts): dry-run, and prune only when every candidate's folder is
+  really gone; otherwise keep all and log who asked.
+- **Backups** — `backups/` (+ `hourly/`): hourly keeps `CHRONOS_HOURLY_BACKUP_RETAIN` (24), nightly
+  `CHRONOS_BACKUP_RETAIN` (14), `predeploy-*` `CHRONOS_BACKUP_KEEP` (5), all newest by mtime; `-shm`/`-wal`
+  without their `.db` go; then while the dir is over `CHRONOS_BACKUP_CAP_GB` (30) the oldest tier file goes,
+  never the newest of a tier and never a file it does not recognise. Runs after every hourly backup too.
+  Hourly names are local date + local hour (they mixed the UTC date in before).
+- **Off switch** — `CHRONOS_DISK_HYGIENE=0`.
+
 ## Out of scope
 
 - Changing `~/.claude/bin/idle-reaper.py` (personal, not Chronos).
