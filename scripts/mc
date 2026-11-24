@@ -879,7 +879,10 @@ async function hook(backend, mode) {
       const slack = /slack_send_message_draft$/.test(tool);
       const str = (v) => (v == null ? "" : Array.isArray(v) ? v.join(", ") : String(v));
       ev.draft = slack
-        ? { kind: "slack", channel: str(input.channel_name || input.channel || input.channel_id || input.user_id).trim().slice(0, 200) || null, text: str(input.message ?? input.text).slice(0, 20000) || null, ...(input.thread_ts ? { thread: true } : {}) }
+        ? { kind: "slack", channel: str(input.channel_name || input.channel || input.channel_id || input.user_id).trim().slice(0, 200) || null, text: str(input.message ?? input.text).slice(0, 20000) || null, ...(input.thread_ts ? { thread: true } : {}),
+            // The ids the tool was given, when it was given ids: what a send from the outbox goes to (src/draft-outbox.ts).
+            channel_id: [input.channel_id, input.channel, input.user_id].map((v) => (typeof v === "string" ? v.trim() : "")).find((v) => /^[CGDUW][A-Z0-9]{6,}$/.test(v)) || null,
+            thread_ts: typeof input.thread_ts === "string" ? input.thread_ts.trim().slice(0, 40) || null : null }
         : { kind: "email", to: str(input.to || input.recipients).trim().slice(0, 400) || null, subject: str(input.subject).trim().slice(0, 400) || null, text: str(input.body ?? input.text ?? input.message).slice(0, 20000) || null };
     }
     for (const k of Object.keys(ev)) if (ev[k] == null || ev[k] === "") delete ev[k];
@@ -970,6 +973,58 @@ async function sendGateAllow(opt) {
     return [];
   }
 }
+/**
+ * The exact gate (`mc hook send-gate --exact <hash>`, src/draft-sender.ts): the hook of the ONE process the
+ * daemon spawns to send a draft the operator approved in the outbox. It matches every tool and lets through
+ * one call only: Slack's own send tool, to the approved conversation and thread, with the approved words —
+ * hashed here from the call itself (= outboxHash in src/draft-outbox-model.ts; a test keeps the two in step)
+ * — and only after the daemon spent that approval's single pass for this hook layer (POST /outbox/gate, as
+ * the workspace the process runs for, with the approval's secret from MC_OUTBOX_GATE). A second call, the
+ * same words included, finds the pass spent. Anything else is refused.
+ *
+ * A profile's own send-gate hook (no flag) sees the same call in that process: with MC_OUTBOX_GATE in its
+ * env it asks the same question for its own layer instead of the operator's-DM rule. The variable opens
+ * nothing by itself: the daemon answers yes only for an approval in flight, named with its secret.
+ */
+const OUTBOX_TOOL = "mcp__slack__slack_send_message"; // = SEND_TOOL in src/draft-sender.ts
+const GATE_EXACT_PASS = "chronos-send-gate: exact-pass"; // = EXACT_GATE_PASS in src/draft-sender.ts
+const outboxHash = (channel, thread, text) =>
+  "sha256:" + crypto.createHash("sha256").update(JSON.stringify(["outbox-v1", "slack", channel.trim(), thread || "", "", text])).digest("hex");
+/** { hash } of the call when it is a send this gate can read whole; otherwise { why }. Pure. */
+function exactCall(j) {
+  const tool = j && typeof j === "object" && typeof j.tool_name === "string" ? j.tool_name : "";
+  if (tool !== OUTBOX_TOOL) return { why: `Chronos blocked ${tool || "this call"}: this process may only make the one send the operator approved (${OUTBOX_TOOL}). Do not retry.` };
+  const input = j.tool_input;
+  if (!input || typeof input !== "object" || Array.isArray(input)) return { why: `Chronos blocked ${tool}: the send gate could not read its input. Do not retry.` };
+  // Where it goes, the thread, the words — each under one spelling. Any other field (a broadcast flag, a
+  // stored draft's id, blocks) could change what lands or where: refused.
+  const odd = Object.keys(input).filter((k) => !["channel_id", "channel", "message", "text", "thread_ts"].includes(k));
+  if (odd.length) return { why: `Chronos blocked ${tool}: it carries ${odd.join(", ")}, which the operator did not approve. Do not retry.` };
+  const one = (a, b) => (input[a] !== undefined && input[b] !== undefined ? null : input[a] !== undefined ? input[a] : input[b]);
+  const channel = one("channel_id", "channel");
+  const text = one("message", "text");
+  const thread = input.thread_ts === undefined ? "" : input.thread_ts;
+  if (typeof channel !== "string" || typeof text !== "string" || typeof thread !== "string") return { why: `Chronos blocked ${tool}: the send gate could not read where it goes or what it says. Do not retry.` };
+  return { hash: outboxHash(channel, thread, text) };
+}
+async function exactGate(j, opt) {
+  const flag = opt.exact !== undefined;
+  const c = exactCall(j);
+  if (c.why) return c.why;
+  const no = "Chronos blocked this send: it is not, character for character, the message and destination the operator approved — or it was already sent once. Do not retry.";
+  if (flag && c.hash !== opt.exact) return no;
+  const gate = process.env.MC_OUTBOX_GATE;
+  if (!gate || !process.env.MC_WORKSPACE_TOKEN) return no;
+  let ok = false;
+  try {
+    const r = await fetch(`${API}/outbox/gate`, {
+      method: "POST", headers: { "content-type": "application/json", "x-mc-workspace-token": process.env.MC_WORKSPACE_TOKEN },
+      body: JSON.stringify({ gate, hash: c.hash, layer: flag ? "flag" : "profile" }), signal: AbortSignal.timeout(8000),
+    });
+    ok = r.ok && (await r.json())?.pass === true;
+  } catch {}
+  return ok ? (flag ? GATE_EXACT_PASS : GATE_PASS) : no;
+}
 async function sendGate(opt) {
   let out;
   try {
@@ -984,7 +1039,8 @@ async function sendGate(opt) {
     let j = null;
     try { j = JSON.parse(raw); } catch {}
     const tool = /^mcp__.+__([A-Za-z0-9_]+)$/.exec(typeof j?.tool_name === "string" ? j.tool_name : "");
-    if (tool && CALENDAR_ASK.includes(tool[1])) out = calendarAsk(tool[0]);
+    if (opt.exact !== undefined || process.env.MC_OUTBOX_GATE) out = await exactGate(j, opt);
+    else if (tool && CALENDAR_ASK.includes(tool[1])) out = calendarAsk(tool[0]);
     else {
       const allow = tool && SLACK_SELF_SEND.includes(tool[1]) ? await sendGateAllow(opt) : [];
       out = sendGateVerdict(j, allow) ?? GATE_PASS;

@@ -50,6 +50,7 @@ import { startTermStatus, statusOf } from "./term-status.js";
 import { startLedger } from "./ledger.js";
 import { startVerifier } from "./request-verifier.js";
 import { startExecutor } from "./executor.js";
+import { startDraftOutbox } from "./draft-outbox.js";
 import { startBoardWatcher } from "./board.js";
 import { startRobertWake } from "./robert-wake.js";
 import { startWakeQueue } from "./wake-queue.js";
@@ -137,6 +138,7 @@ startLedger();
 startVerifier();
 // An approval nobody used died with the process that was about to run it: void it, never run it late.
 startExecutor();
+startDraftOutbox();
 startMergeGate();
 startSelfDeploy();
 startAgentLifecycleBridge();

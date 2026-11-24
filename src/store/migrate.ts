@@ -3008,6 +3008,67 @@ CREATE INDEX IF NOT EXISTS idx_robert_wakes_subject ON robert_wakes(subject);`),
       CREATE UNIQUE INDEX IF NOT EXISTS idx_autopicks_one_live_dialog ON autopicks(session_id) WHERE kind = 'dialog' AND status IN ('pending','checking');`),
   },
 
+  {
+    version: 173,
+    name: "drafts + outbox_approvals — the drafts agents leave, kept, and the operator's yes to send one (src/draft-outbox.ts)",
+    // `drafts`: one row per Slack/email draft an agent left (the terminal's PostToolUse hook, a headless
+    // run's stream at run end): where it goes, the words verbatim, the words the operator put instead
+    // (`edited_text`), and what became of it. The row is what he reads and approves, so it is what goes out.
+    // `outbox_approvals`: his yes to send ONE draft at ONE hash (destination + thread + words) — written
+    // only by POST /api/outbox/:id/send from his own hand, claimed once in one conditional UPDATE, expiring
+    // in minutes. `gate_*`: the send gate's own single pass per hook layer (`mc hook send-gate --exact`).
+    // Renumber if parallel work takes 173.
+    up: (db) => db.exec(`
+      CREATE TABLE IF NOT EXISTS drafts (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT,
+        session_id TEXT,
+        run_id TEXT,
+        kind TEXT NOT NULL,
+        channel TEXT,
+        channel_id TEXT,
+        thread_ts TEXT,
+        to_addr TEXT,
+        subject TEXT,
+        text TEXT NOT NULL,
+        edited_text TEXT,
+        label TEXT,
+        origin TEXT,
+        tool TEXT,
+        state TEXT NOT NULL DEFAULT 'open',
+        sent_ts TEXT,
+        sent_permalink TEXT,
+        sent_at TEXT,
+        error TEXT,
+        maybe_sent INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_drafts_ws_state ON drafts(workspace_id, state, created_at);
+      CREATE INDEX IF NOT EXISTS idx_drafts_state ON drafts(state, created_at);
+      CREATE INDEX IF NOT EXISTS idx_drafts_session ON drafts(session_id, state);
+
+      CREATE TABLE IF NOT EXISTS outbox_approvals (
+        id TEXT PRIMARY KEY,
+        draft_id TEXT NOT NULL,
+        workspace_id TEXT NOT NULL,
+        target_hash TEXT NOT NULL,
+        approved_by TEXT,
+        surface TEXT,
+        how TEXT NOT NULL,
+        words TEXT,
+        expires_at TEXT NOT NULL,
+        used_at TEXT,
+        result TEXT,
+        gate_secret TEXT,
+        gate_flag_at TEXT,
+        gate_profile_at TEXT,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_outbox_approvals_draft ON outbox_approvals(draft_id, created_at);
+      CREATE INDEX IF NOT EXISTS idx_outbox_approvals_unused ON outbox_approvals(expires_at) WHERE used_at IS NULL;`),
+  },
+
 ];
 
 export const LATEST_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;

@@ -37,6 +37,11 @@
  * process: its own workspace's ids) or, outside Chronos, from the daemon — the ids of the one workspace
  * that runs on that profile (profileSelfSend). Nobody else, from anywhere. There a calendar invite
  * (CALENDAR_ASK_TOOLS) is neither refused nor let through: the gate asks him.
+ *
+ * THE EXACT GATE. Nothing above changes for any agent. The one other send is the operator's own: a draft
+ * he approved in the outbox (draft-outbox.ts), sent by a process the daemon spawns for that one message
+ * (draft-sender.ts) — no agent's process, no built-in tools, and `mc hook send-gate --exact <hash>` on
+ * every tool, which passes one call matching the approved destination, thread and words, once.
  */
 
 import fs from "node:fs";

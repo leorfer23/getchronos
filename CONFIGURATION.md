@@ -838,6 +838,8 @@ literal default: the value is either optional, computed, or a feature switch tha
 | `CHRONOS_NOTIFY_ALL` | — | `src/telegram/api.ts` |
 | `CHRONOS_OPENCODE_BIN` | `"opencode"` | `src/config.ts` |
 | `CHRONOS_OPENSSL` | `"/usr/bin/openssl"` | `src/hostlink/join.ts` |
+| `CHRONOS_OUTBOX_MODEL` | `"sonnet"` | `src/draft-sender.ts` |
+| `CHRONOS_OUTBOX_TIMEOUT_SEC` | `180` | `src/draft-sender.ts` |
 | `CHRONOS_PANEL_MIN_DIFFICULTY` | `4` | `src/config.ts` |
 | `CHRONOS_PERSONAL_HEARTBEAT` | `"0"` | `src/config.ts` |
 | `CHRONOS_PERSONAL_HEARTBEAT_CRON` | `"*/5 * * * *"` | `src/config.ts` |

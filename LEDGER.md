@@ -8,7 +8,8 @@
 > Code: `src/ledger-model.ts` (pure: vocabulary, work types, roll-up, queue order, compact text) ·
 > `src/store/requests.ts` (rows, migration 156) · `src/ledger.ts` (writers, sweep, decisions, read views) ·
 > `src/ledger-routes.ts` (`/api/ledger`) · `mc ledger` (scripts/mc) · the executor: `src/executor.ts`,
-> `src/store/executor.ts` (migration 159), `src/executor-routes.ts`, `mc executor`.
+> `src/store/executor.ts` (migration 159), `src/executor-routes.ts`, `mc executor` · the draft outbox:
+> `src/draft-outbox.ts`, `src/draft-sender.ts`, `src/store/drafts.ts` (migration 173), `src/draft-outbox-routes.ts`.
 
 ## The model
 
@@ -199,7 +200,7 @@ real (a workspace-less request has no identity of its own to act under).
 | action | re-reads the real thing | then | refuses when |
 |---|---|---|---|
 | `merge_pr` (`executor.merge_pr`, default on) | `gh pr view` — GitHub's live head, under the workspace's own env (`childEnv`: its `GH_TOKEN`/`GH_CONFIG_DIR`, else the login its agents use) | `gh pr merge <url> --<merge_method> --match-head-commit <approved sha>` — never `--admin`/`--auto`/`--delete-branch`, never deploys; confirms MERGED (else `queued`) | the PR is not this workspace's (`prBelongsTo`) · checks (below) · not open / a draft · head ≠ approved |
-| `send_draft` (`executor.send_draft`, default off) | the channel's `DraftSender.read` — the provider's live draft, never a kept copy (`GET /api/drafts` is display only) | `send` exactly what was read and hashed (`draftHash`) | no sender for the channel · draft gone · live hash ≠ approved |
+| `send_draft` on a ledger item (`executor.send_draft`, default off) | the channel's `DraftSender.read` — the provider's live draft, never a kept copy (`GET /api/drafts` is display only) | `send` exactly what was read and hashed (`draftHash`) | always today: no channel has a `DraftSender` (Slack cannot have one — see *Sending*). Slack drafts go out from the outbox instead |
 | `deploy` | — | never: a disabled seam, it will need its own yes each time | always (`executed: false`) |
 
 **Checks** (`request_checks`, read only — the verifier writes them): only a check naming THIS head counts; the newest run
@@ -217,15 +218,77 @@ No sender / deploy / switched off: nothing is re-asked — he does it himself, a
 `{ok, item, request, executed, executor?, execution?}`. `GET /api/executor/log` (operator only) · `GET
 /api/executor/status` · `mc executor log|status`.
 
-**Sending, per workspace (2026-11).** The daemon can send nothing yet, so no sender exists and `send_draft` refuses
-with the reason: Slack drafts are made through each workspace's official Slack MCP (OAuth token cached by the CLI in
-that workspace's profile dir; the daemon holds no Slack token), and Slack's public Web API has no method to read or
-send a person's draft — the executor could never re-read what he approved, so a Slack sender cannot be built on it.
-Gmail drafts are made through the claude.ai Gmail connector of each workspace's Claude profile (credentials held by
-claude.ai); the Gmail API can (`users.drafts.get` format=raw, then `users.drafts.send` with that same raw message, so
-what goes out is what was hashed) given, per workspace: a Google OAuth client + refresh token with `gmail.compose`
-for the account that workspace drafts from, the draft id captured by `mc hook` from the tool's response, and a
-measured canonical form between the connector's MIME and the hook's text. The agents' no-send deny list is unchanged.
+**Sending: the draft outbox.** He sends an agent's Slack draft from Chronos, not from Slack. Every draft an agent
+leaves is kept in `drafts` (migration 173): the terminal's PostToolUse hook and a headless run's stream at its end
+both feed `keepDraft` — workspace, terminal or run, the destination as the tool was given it (the name for display;
+the Slack conversation id and thread ts when the call carried ids), and the words verbatim. He may put his own
+words instead (`edited_text`; the agent's stay on the row).
+
+*What a send is bound to.* **Chronos is the holder of the words.** Slack's API cannot read back a draft a person
+left, so the executor's rule for a ledger item — re-read the provider's live copy — cannot hold for Slack, and the
+outbox does not pretend it does: the source of truth is the row he was shown and approved. `outboxHash` = `sha256:`
++ sha256 of `JSON.stringify(["outbox-v1", kind, destination id, thread ts or "", subject or "", text])`
+(`src/draft-outbox-model.ts`; `mc` computes the same from the send call — one formula, two implementations, kept in
+step by `src/draft-outbox-gate.test.ts`). An edit changes it, so a yes given to the older words matches nothing.
+What goes out is a NEW message with those words; the draft the agent left in Slack's own Drafts list stays there —
+he deletes it, or ignores it.
+
+| Route | Who | Does |
+|---|---|---|
+| `GET /api/outbox` `?state=live\|all\|open,failed,…` `?workspace=` `?limit=` | the operator and the fleet-wide Robert's read: every workspace · a workspace token or a project Robert: its own only | `{drafts: [{id, state, kind, workspace: {id, slug, name}, session_id, run_id, origin, label, destination: {channel, channel_id, thread_ts, to, subject}, text, original_text, edited, hash, sendable, unsendable_why, sent: {ts, permalink, at}?, error, maybe_sent, created_at, updated_at}], sending: {enabled, why}}` |
+| `PATCH /api/outbox/:id {text}` | his hand only (`operatorHand`) | his words instead; the hash moves |
+| `POST /api/outbox/:id/discard` | his hand only | `discarded` |
+| `POST /api/outbox/:id/send {target_hash, words?, by?, surface?, how?}` | his hand only | the yes. 409 `{code: "moved", target_hash}` when it does not name the draft as it is now; 409 `off` / `no_sender` / `state` / `weak`. Otherwise `{ok, sent, draft, execution: {status, code, error, maybe_sent, say}}` |
+
+*The yes, carried out* (`sendApproved` → `executeOutboxApproval`). Both switches on (`executor.enabled` and
+`executor.send_draft`, each **off** by default — off, nothing is spawned and no approval is written). ONE row in
+`outbox_approvals`: the draft, its workspace, the hash, who, where, how (a weak spoken yes sends nothing), his words,
+`expires_at` (`executor.ttl_minutes`). Claimed in one conditional UPDATE (a replay or a race is refused; expired is
+used up); the row re-read and re-hashed against the approval; the draft still in the approval's workspace; the draft
+taken `open`/`failed` → `sending` in one conditional UPDATE, so two yeses racing send one message. No route takes an
+approval id, and `sendApproved` has one caller, the send route. Every ending is a row in `executor_log`
+(`action: send_draft`, `target_ref: outbox:<draft> slack:<conversation>`). At boot an unused approval is void, and a
+draft caught `sending` is `failed`.
+
+*The sender* (`src/draft-sender.ts`). The daemon holds no Slack token and reads none. A send is ONE headless
+`claude -p` on the profile of the draft's own workspace, using that profile's official Slack MCP login — and only
+when that Slack is the workspace's own (`slack-wall.ts`: Slack on, no other live workspace on the profile) and no
+managed policy turns hooks off. The process has no built-in tool (`--tools ""`), no permission bypass, one allowed
+tool (`mcp__slack__slack_send_message`), the agents' whole deny list minus that tool's two rules, an empty working
+directory, and a PreToolUse hook on every tool in its own `--settings` (`disableAllHooks: false`):
+`mc hook send-gate --exact <hash>`. The hook refuses any other tool; for the send tool it accepts only `channel_id`
+or `channel`, `message` or `text`, and `thread_ts`, hashes them, compares with the approved hash, and asks the daemon
+(`POST /api/outbox/gate`, as that workspace, with the approval's own secret from the process's env) to spend the
+approval's single pass — so a second call, the same words included, is refused. A profile's own send-gate hook sees
+the call too: in that process it asks the same question for its own single pass. The hook fails closed (anything
+but its exact pass line is exit 2; an `mc` older than this gate never prints that line). The words reach the model
+as JSON on stdin; a model that changes one character is refused, so the worst it can do is fail to send.
+
+*Sent or not* is read from the process's stream (the tool call, its result not an error) AND the gate's own record
+that it let the call through — never from the model's prose. Sent: `sent`, with the message ts and link when the
+tool's result carries them, and the ledger's `send` item for that draft is settled. Anything else: `failed` with the
+reason, still in front of him, sent again only by a new yes — never retried. `maybe_sent` is set when the gate let
+the call through and no confirmation came back (a timeout, a crash, a restart): look in Slack before sending again.
+
+*Unverified until a live send to his own DM* (the Slack MCP's schema could not be inspected from here):
+that the send tool is `slack_send_message` on a server mounted as `slack`, taking `channel_id` (or `channel`),
+`message` (or `text`) and `thread_ts` and nothing else that is required; that it accepts a user id as the
+conversation for a DM; what its result looks like (the ts/link extraction is by field name and pattern, and a result
+that reports failure without `is_error` is recognised only as `{"ok": false}` / `"error": …` / a leading "Error");
+that `--tools ""`, `--allowed-tools` and a `"*"` hook matcher behave in `claude -p` as documented, and that a hook
+refusal shows in the stream as an error result (if not, the send is still refused — it is only reported as
+`unconfirmed`). A draft whose tool call named a conversation by name only is listed and editable, not sendable:
+nothing here resolves a name to an id.
+
+*Not sent from here:* email drafts (below), a draft with no workspace, a workspace on a shared profile.
+The sender runs on the brain: a workspace whose Slack login exists only on another host cannot send yet.
+
+**Email.** Gmail drafts are made through the claude.ai Gmail connector of each workspace's Claude profile
+(credentials held by claude.ai); the daemon holds no Gmail credential, so email drafts are kept, shown and editable
+in the outbox, and sent by him from Gmail. The Gmail API could carry a ledger `DraftSender` (`users.drafts.get`
+format=raw, then `users.drafts.send` with that same raw message) given, per workspace: a Google OAuth client +
+refresh token with `gmail.compose`, the draft id captured by `mc hook` from the tool's response, and a measured
+canonical form between the connector's MIME and the hook's text. The agents' no-send deny list is unchanged.
 
 **The phone** (`static/phone-deck.js decideLedger`, owned elsewhere — not edited here) still answers a carried-out
 yes with "Recorded.". Its yes branch should speak the result:
@@ -378,7 +441,11 @@ report) · `src/store/trials.ts` (migration 161) · the pass in `src/request-ver
 
 ## Not yet
 
-- **Executor senders**: no channel has one (see *Executing → Sending*); deploys are a disabled seam.
+- **Sending**: Slack drafts go out from the outbox, on his Send — backend only so far: the Desk has no outbox view
+  yet (the routes are in *Executing → Sending*), the phone's draft card still reads `GET /api/drafts` and records a
+  ledger yes that sends nothing, and the live terminal is not told its draft went out. Not verified against the real
+  Slack MCP yet (same section). Email has no sender; a yes on a ledger `send` item alone still sends nothing; deploys
+  are a disabled seam.
 - **Voice front**: built (VOICE.md, `src/talker.ts`, setting `voice.talker`, off by default) — it speaks from
   `ledgerText` + `queueView` and opens one request per delegation with `openRequest` (turn bound).
 - Telegram turns do not publish `agent.asked`, so a terminal Robert opens from Telegram is recorded as his own.
