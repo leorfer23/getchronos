@@ -129,6 +129,18 @@ export const asks = {
     return db.prepare("SELECT * FROM asks WHERE session_id = ? AND status = 'open' ORDER BY rowid ASC").all(session_id) as Ask[];
   },
 
+  /** What was answered in one workspace since `sinceIso`, newest first — what Robert reads before an auto-pick. */
+  recentAnswered(workspace_id: string, sinceIso: string, limit = 10): Ask[] {
+    return db.prepare(
+      "SELECT * FROM asks WHERE workspace_id = ? AND status = 'answered' AND answered_at >= ? ORDER BY answered_at DESC LIMIT ?",
+    ).all(workspace_id, sinceIso, limit) as Ask[];
+  },
+
+  /** Open asks in one workspace — what a login question is grouped with (src/login-asks.ts). */
+  openInWorkspace(workspace_id: string): Ask[] {
+    return db.prepare("SELECT * FROM asks WHERE workspace_id = ? AND status = 'open' ORDER BY rowid ASC").all(workspace_id) as Ask[];
+  },
+
   /** Open asks still sitting with Robert — the sweeper escalates the ones he never resolved. */
   openRoutedToRobert(): Ask[] {
     return db.prepare(

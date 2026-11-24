@@ -588,6 +588,10 @@
   .fx-q .q { font-size:16.5px; line-height:1.4; font-weight:600; color:var(--ink); white-space:pre-wrap; overflow-wrap:anywhere; max-height:7.2em; overflow-y:auto; }
   .fx-q .rec { margin-top:5px; font-size:14px; color:var(--muted); overflow-wrap:anywhere; }
   .fx-q .rec b { font-weight:650; color:var(--ink); }
+  /* Robert's auto-pick countdown on a question (src/autopick.ts), and "change" to call it off. */
+  .fx-q .auto { margin-top:6px; font-size:14px; color:var(--muted); overflow-wrap:anywhere; }
+  .fx-q .auto b { font-weight:650; color:var(--ink); }
+  .fx-q .auto button, .fx-hist .chg { border:0; background:none; padding:0; color:var(--accent); font:inherit; font-size:13.5px; cursor:pointer; text-decoration:underline; }
   .fx-opts { display:flex; flex-wrap:wrap; gap:8px; margin-top:9px; }
   .fx-opts button { min-height:38px; padding:6px 16px; border-radius:9px; border:1px solid var(--line); background:var(--surface); color:var(--ink);
     font-size:15px; font-weight:600; text-align:left; max-width:100%; overflow-wrap:anywhere; cursor:pointer; }
@@ -1765,6 +1769,9 @@
   .askc.done .ak-q1 { flex:1 1 55%; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .askc.done .ak-a { flex:0 1 auto; min-width:0; max-width:45%; color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .askc.done .ak-a i { color:var(--faint); font-style:normal; }
+  /* Robert's auto-pick (src/autopick.ts): "change" calls off his countdown, or replaces his pick. */
+  .ak-chg { flex:none; border:0; background:none; padding:0; color:var(--accent); font:inherit; font-size:13px; cursor:pointer; text-decoration:underline; }
+  .ak-ops button.best { border-color:var(--accent); }
   .toast { position:fixed; bottom:18px; left:50%; transform:translateX(-50%); background:var(--ink); color:var(--bg);
     padding:9px 18px; border-radius:10px; font-size:15.5px; opacity:0; transition:opacity .2s; pointer-events:none; z-index:80; }
   .toast.show { opacity:1; }
@@ -3092,20 +3099,20 @@ async function goalsLoad(id, total) {
 
 // Its questions (open and answered) and its hand-off: one read for the terminal on stage, again when
 // anything it would change moves — a phase, an ask count, a new hand-off — and at most every 15s.
-const D = { id: null, asks: [], outcome: null, earlier: [], shown: [], dialog: null, at: 0, busy: false, sig: "", all: false, armShip: 0, drafts: new Map() };
+const D = { id: null, asks: [], outcome: null, earlier: [], shown: [], dialog: null, dialogAuto: null, dialogPicks: [], override: null, at: 0, busy: false, sig: "", all: false, armShip: 0, drafts: new Map() };
 // The board's layout: which card is expanded over it (null = the whole board), which earlier hand-offs
 // are open, and where each scrolling card was — a repaint rebuilds the cards and must not jump them.
 const FX = { id: null, exp: null, hopen: new Set(), scroll: new Map(), zoom: new Set(), actAll: false, pin: new Map() };
 const decisionsSig = (s) => [s.id, s.status?.phase, s.status?.asks || 0, s.status?.line || "", s.outcome_at || "", s.shown_at || "", s.state, s.prompt?.question || ""].join("|");
 async function decisionsLoad(s, force) {
   if (!s) return;
-  if (D.id !== s.id) Object.assign(D, { id: s.id, asks: [], outcome: null, earlier: [], shown: [], dialog: null, at: 0, sig: "", all: false, armShip: 0 });
+  if (D.id !== s.id) Object.assign(D, { id: s.id, asks: [], outcome: null, earlier: [], shown: [], dialog: null, dialogAuto: null, dialogPicks: [], override: null, at: 0, sig: "", all: false, armShip: 0 });
   const sig = decisionsSig(s);
   if (D.busy || (!force && sig === D.sig && Date.now() - D.at < 15000)) return;
   D.busy = true; D.sig = sig;
   try {
     const r = await api("/sessions/" + s.id + "/decisions");
-    if (D.id === s.id) { D.asks = r.asks || []; D.outcome = r.outcome || null; D.earlier = r.earlier || []; D.shown = r.shown || []; D.dialog = r.dialog || null; }
+    if (D.id === s.id) { D.asks = r.asks || []; D.outcome = r.outcome || null; D.earlier = r.earlier || []; D.shown = r.shown || []; D.dialog = r.dialog || null; D.dialogAuto = r.dialog_autopick || null; D.dialogPicks = r.dialog_picks || []; }
   } catch {
     // An older daemon, or the terminal just closed: the cards fall back to what the row carries.
   } finally {
@@ -3278,6 +3285,15 @@ const plainLine = (t) => String(t || "").replace(/[*_`#>]/g, "").replace(/\s+/g,
 // person would press. "Type something." is that menu's free-text row; "Chat about this" closes it.
 const TYPE_RE = /^type something\.?$/i, CHAT_RE = /^chat about this\.?$/i, REC_RE = /\s*\(recommended\)\s*$/i;
 const ASK_TOOL_RE = /^(AskUserQuestion|ask_user_question|ask_user)$/i;
+// Robert's auto-pick on a question (src/autopick.ts): what he will pick and when, and "change" to call it
+// off — the question then waits for you with no countdown. Nothing while no window runs.
+function autoHtml(ap) {
+  if (!ap || (ap.status !== "pending" && ap.status !== "checking")) return "";
+  const what = ap.status === "checking"
+    ? `is checking before he picks <b>${esc(ap.label)}</b>`
+    : `picks <b>${esc(ap.label)}</b> at ${esc(TermCompanion.hhmm(Date.parse(ap.due_at) || 0))} unless you answer`;
+  return `<div class="auto">${rnH()} ${what} · <button type="button" data-apcancel="${esc(ap.id)}" title="No auto-pick — it waits for your answer">change</button></div>`;
+}
 function dialogOf(s, p, ph) {
   const menu = p && p.kind === "select" ? p.options || [] : [];
   const all = D.id === s.id && Array.isArray(D.dialog) ? D.dialog : [];
@@ -3313,6 +3329,7 @@ function picksOf(s, d) {
   if (!DPICK.has(k)) DPICK.set(k, new Set(d.choices.filter((c) => c.on).map((c) => c.label)));
   return DPICK.get(k);
 }
+// `d.under`: a line under its question — Robert's auto-pick countdown on it (autoHtml), set by the caller.
 function dialogHtml(d, s) {
   // A multi-select: each answer ticks here (no keys yet); Submit sends the ticks and your words in one
   // go, walked in by the daemon (POST /sessions/:id/dialog). A single-select answers on the click.
@@ -3329,7 +3346,7 @@ function dialogHtml(d, s) {
   if (d.chat >= 0) extra.push(`<button type="button" data-dopt="${d.chat}" title="Close the question and talk it through">Talk it over first</button>`);
   if (!d.onScreen) extra.push(`<button type="button" data-fterm>Open the terminal (⌘E)</button>`);
   const who = [`<b>It asked you</b>`, d.header ? esc(d.header) : "", d.of > 1 && d.n > 0 ? `question ${d.n} of ${d.of}` : "", d.multi ? "pick any, then Submit" : ""].filter(Boolean).join(" · ");
-  return `<div class="fx-q dialog"><div class="who">${who}</div><div class="q">${esc(d.question)}</div>`
+  return `<div class="fx-q dialog"><div class="who">${who}</div><div class="q">${esc(d.question)}</div>${d.under || ""}`
     + (btns ? `<div class="fx-choices">${btns}</div>` : "") + (extra.length ? `<div class="fx-opts">${extra.join("")}</div>` : "") + `</div>`;
 }
 // Claude asking to use a tool: what it would run, and a button per row of its menu in its own words —
@@ -3669,6 +3686,7 @@ function openDecisions(s) {
     const draft = D.drafts.get(a.id) || "";
     open.push(`<div class="fx-q"><div class="who">${who} · ${esc(age(a.created_at))}</div><div class="q">${esc(a.question)}</div>`
       + (a.triage ? `<div class="rec"><b>${rnH()}:</b> ${esc(a.triage)}</div>` : "")
+      + autoHtml(a.autopick)
       + `<div class="fx-opts">${(a.options || []).map((o, i) => `<button type="button" data-aans="${esc(a.id)}" data-v="${esc(o)}" class="${i === 0 ? "go" : ""}">${esc(o)}</button>`).join("")}`
       + `<input data-atext="${esc(a.id)}" value="${esc(draft)}" placeholder="${(a.options || []).length ? "or say something else" : "your answer"} · ⏎" autocomplete="off"></div></div>`);
   }
@@ -3676,7 +3694,7 @@ function openDecisions(s) {
   const perm = s.status?.permission && !ASK_TOOL_RE.test(s.status.permission.tool || "") ? s.status.permission : null;
   const dlg = !perm && s.state !== "working" ? dialogOf(s, p, ph) : null;
   if (perm) open.push(permissionHtml(perm));
-  else if (dlg) open.push(dialogHtml(dlg, s));
+  else if (dlg) open.push(dialogHtml({ ...dlg, under: D.id === s.id ? autoHtml(D.dialogAuto) : "" }, s));
   else if ((s.state === "waiting" || s.state === "blocked") && p?.question && p.kind !== "turn") {
     let opts = "";
     if (p.kind === "select" && p.options?.length) opts = p.options.map((o, i) => `<button type="button" data-fopt="${i}" class="${i === 0 ? "go" : i === p.options.length - 1 && p.options.length > 1 ? "no" : ""}"><kbd>${i === 0 ? "y" : i === 1 ? "a" : i === p.options.length - 1 ? "n" : ""}</kbd>${esc(o.label)}</button>`).join("");
@@ -3695,11 +3713,28 @@ function openDecisions(s) {
 }
 // What was decided: answered asks, oldest first — a small card under the goal. The lines you typed
 // into it are in Talk, each beside what it said back.
+// One of Robert's auto-picks on this terminal, as a Decided line: what he picked, or what you changed it to,
+// and "change" — which opens the options right there; your answer replaces his and the terminal is told.
+function pickedHtml(ap, options, s) {
+  if (ap.status === "overridden") return ` <span>(you changed ${rnH()}'s pick “${esc(clip(ap.label, 80))}”)</span>`;
+  if (!s.live) return ` <span>(${rnH()} picked it)</span>`;
+  if (D.override !== ap.id) return ` <span>(${rnH()} picked it)</span> <button type="button" class="chg" data-apover="${esc(ap.id)}" title="Answer it yourself instead — the terminal is told">change</button>`;
+  const opts = (options || []).filter((o) => o !== ap.option);
+  return ` <span>(${rnH()} picked it)</span><div class="fx-opts">${opts.map((o) => `<button type="button" data-apopt="${esc(ap.id)}" data-v="${esc(o)}">${esc(o)}</button>`).join("")}`
+    + `<input data-aptext="${esc(ap.id)}" value="${esc(D.drafts?.get("ap:" + ap.id) || "")}" placeholder="your answer instead · ⏎" autocomplete="off"></div>`;
+}
 function focusDecided(s) {
   const asks = D.id === s.id ? D.asks : [];
   const hist = [];
-  for (const a of asks) if (a.status === "answered")
-    hist.push({ at: Date.parse(a.answered_at || a.created_at) || 0, html: `${esc(clip(a.question, 220))} → <span class="a">${esc(clip(a.answer || "", 220))}</span>${a.answered_by && a.answered_by !== "operator" && a.answered_by !== "human" ? ` <span>(${esc(a.answered_by)})</span>` : ""}` });
+  for (const a of asks) if (a.status === "answered") {
+    const ap = a.autopick && (a.autopick.status === "picked" || a.autopick.status === "overridden") && a.answered_by === "robert" ? a.autopick : null;
+    const said = ap?.status === "overridden" ? ap.override_answer : a.answer;
+    hist.push({ at: Date.parse(a.answered_at || a.created_at) || 0, html: `${esc(clip(a.question, 220))} → <span class="a">${esc(clip(said || "", 220))}</span>`
+      + (ap ? pickedHtml(ap, a.options, s) : a.answered_by && a.answered_by !== "operator" && a.answered_by !== "human" ? ` <span>(${esc(a.answered_by)})</span>` : "") });
+  }
+  // Its own question dialogs Robert picked for you (they leave no asks row behind).
+  for (const ap of D.id === s.id ? D.dialogPicks : [])
+    hist.push({ at: Date.parse(ap.decided_at || ap.created_at) || 0, html: `${esc(clip(ap.question, 220))} → <span class="a">${esc(clip(ap.status === "overridden" ? ap.override_answer || "" : ap.label, 220))}</span>` + pickedHtml(ap, ap.options, s) });
   if (!hist.length) return "";
   hist.sort((a, b) => a.at - b.at);
   return `<section class="fx fx-dec"><div class="fx-top"><span class="fx-lbl">Decided</span><span class="n">${hist.length}</span></div>`
@@ -3872,6 +3907,7 @@ function renderStory() {
   const act = document.activeElement;
   const typing = act?.matches?.("#story input[data-atext]") ? { sel: `input[data-atext="${CSS.escape(act.dataset.atext)}"]`, pos: act.selectionStart }
     : act?.matches?.("#story input[data-dtext]") ? { sel: "input[data-dtext]", pos: act.selectionStart }
+    : act?.matches?.("#story input[data-aptext]") ? { sel: `input[data-aptext="${CSS.escape(act.dataset.aptext)}"]`, pos: act.selectionStart }
     : act?.matches?.("#story textarea[data-rcmd]") ? { sel: `textarea[data-rcmd="${CSS.escape(act.dataset.rcmd)}"]`, pos: act.selectionStart, end: act.selectionEnd, top: act.scrollTop } : null;
   const same = FX.id === s.id;
   if (!same) Object.assign(FX, { id: s.id, exp: FX.exp === "act" ? "act" : null, hopen: new Set(), scroll: new Map(), zoom: new Set(), actAll: false, pin: new Map() });
@@ -3924,6 +3960,22 @@ async function answerAskFromFocus(s, id, text) {
     toast("answered");
   } catch (err) { toast(String(err.message).slice(0, 120)); }
 }
+// Robert's auto-pick, from Focus (src/autopick.ts): "change" on a countdown calls it off; "change" on a
+// pick he made sends your answer instead — recorded, and typed into the terminal that asked.
+async function autopickCancel(s, id) {
+  try { await api("/autopicks/" + id + "/cancel", { method: "POST", body: "{}" }); toast("no auto-pick — it waits for your answer"); }
+  catch (err) { toast(String(err.message).slice(0, 120)); }
+  decisionsLoad(s, true);
+}
+async function autopickOverride(s, id, text) {
+  if (!text) return;
+  try {
+    const r = await api("/autopicks/" + id + "/override", { method: "POST", body: JSON.stringify({ answer: text }) });
+    D.override = null; D.drafts.delete("ap:" + id);
+    toast(r?.delivered ? "changed — the terminal was told" : "changed — " + (r?.why || "the terminal could not be told"));
+  } catch (err) { toast(String(err.message).slice(0, 120)); }
+  decisionsLoad(s, true);
+}
 async function setAutoClose(s) {
   const on = !s.auto_close;
   try {
@@ -3967,6 +4019,7 @@ qs("#story").addEventListener("load", (e) => {
 qs("#story").addEventListener("input", (e) => {
   const t = e.target.closest("input[data-atext]"); if (t) D.drafts.set(t.dataset.atext, t.value);
   const d = e.target.closest("input[data-dtext]"); if (d) D.drafts.set("dialog", d.value);
+  const ap = e.target.closest("input[data-aptext]"); if (ap) D.drafts.set("ap:" + ap.dataset.aptext, ap.value);
   const r = e.target.closest("textarea[data-rcmd]"); if (r) raTyped(r);
 });
 qs("#story").addEventListener("keydown", (e) => {
@@ -3979,6 +4032,12 @@ qs("#story").addEventListener("keydown", (e) => {
     if (s && text) { if (dl?.multi) dialogSubmit(s, dl, text); else answerDialog(s, Number(d.dataset.dtext), text); }
     return;
   }
+  const ov = e.target.closest("input[data-aptext]");
+  if (ov) {
+    e.preventDefault(); e.stopPropagation();
+    const s = S.active && byId(S.active); if (s) autopickOverride(s, ov.dataset.aptext, ov.value.trim());
+    return;
+  }
   const t = e.target.closest("input[data-atext]"); if (!t) return;
   e.preventDefault(); e.stopPropagation();
   const s = S.active && byId(S.active); if (s) answerAskFromFocus(s, t.dataset.atext, t.value.trim());
@@ -3989,6 +4048,9 @@ qs("#story").addEventListener("click", (e) => {
   const rn = e.target.closest("[data-rno]"); if (rn) return runAskDecline(s, rn.dataset.rno);
   const rh = e.target.closest("[data-rhide]"); if (rh) { RA.hidden.add(rh.dataset.rhide); return renderStory(); }
   const a = e.target.closest("[data-aans]"); if (a) return answerAskFromFocus(s, a.dataset.aans, a.dataset.v);
+  const apc = e.target.closest("[data-apcancel]"); if (apc) return autopickCancel(s, apc.dataset.apcancel);
+  const apo = e.target.closest("[data-apover]"); if (apo) { D.override = D.override === apo.dataset.apover ? null : apo.dataset.apover; return renderStory(); }
+  const apv = e.target.closest("[data-apopt]"); if (apv) return autopickOverride(s, apv.dataset.apopt, apv.dataset.v);
   const dq = e.target.closest("[data-dopt]"); if (dq) return answerDialog(s, Number(dq.dataset.dopt), null);
   const dt = e.target.closest("[data-dtick]");
   if (dt) {
@@ -9864,7 +9926,7 @@ const BUS_TOPICS = [
   "artifact.created", "artifact.updated", "artifact.event",
   "service.changed", "service.alarm", "alert.raised", "playbook.run",
   "inbox.updated", "settings.changed", "budget.warn",
-  "ws_trigger.updated", "ws_trigger.fired", "run_ask.updated",
+  "ws_trigger.updated", "ws_trigger.fired", "run_ask.updated", "autopick.updated",
 ].join(",");
 function connectBus() {
   if (!TOKEN) return;
@@ -9878,6 +9940,8 @@ function connectBus() {
     if (e.topic === "alert.raised") return vcAlert(e);
     if (DW.topics.has(e.topic)) dwBus(e.topic);
     if (e.topic === "ask.created" || e.topic === "ask.answered" || e.topic === "ws_trigger.updated" || e.topic === "ws_trigger.fired") loopsSoon();
+    // Robert's auto-pick moved on the terminal on stage: its dock and Decided card follow (src/autopick.ts).
+    if (e.topic === "autopick.updated" && e.session_id && e.session_id === D.id) { const st = byId(e.session_id); if (st) decisionsLoad(st, true); }
     AskCard.onEvent(e);
     if (AskCard.TOPICS.includes(e.topic)) return;
     if (ArtifactView.TOPICS.includes(e.topic)) {

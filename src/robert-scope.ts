@@ -172,6 +172,9 @@ export function derivedWriteRefusal(req: express.Request): string | null {
     if (key === "robert.ship" && String(body.value ?? "off").trim() !== "off") return operatorOnly(`${key} (what Robert may approve in the operator's place)`);
     if (key === "robert.ship" && body.value === null) return operatorOnly(`${key} (what Robert may approve in the operator's place)`);
     if (key === "robert.close_done" && body.value !== false) return operatorOnly(`${key} (which terminals Robert may close)`);
+    // Auto-pick (autopick.ts): which of the operator's questions Robert may answer for him. Same rule:
+    // he may give it back (off); he never turns it on, nor clears it to whatever it would inherit.
+    if (key === "robert.autopick" && (body.value === null || String(body.value ?? "off").trim() !== "off")) return operatorOnly(`${key} (which questions Robert may answer in the operator's place)`);
     const col = SETTING_COLUMN[key];
     if (col) {
       const wsRef = typeof body.workspace === "string" ? body.workspace : typeof body.workspace_id === "string" ? body.workspace_id : "";

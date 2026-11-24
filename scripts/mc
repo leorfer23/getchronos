@@ -476,6 +476,9 @@ const HELP = `mc — Mission Control backlog CLI
                                      parked after too many failures, and whether anything is armed
   mc robert runs [--since 24h] [--ws <slug>] [--json]   every wake turn Robert ran: per workspace,
                                      wakes, how they ended (posted/quiet/empty/dropped/failed), tokens, cost
+  mc robert autopicks [--since 7d] [--ws <slug>] [--json]   where auto-pick is on: per workspace, how many
+                                     recommended options Robert picked, how many the operator changed after
+                                     (the override rate), answered first, handed back, held by the never-list
   mc robert followup "<when>" "<note>" [--subject <session id|PR url>]   (Robert) a deadline on yourself:
                                      when it comes due you are woken with your note. Once only,
                                      5 minutes to 7 days out ("+30m", "tomorrow 9:00"), 20 pending max
@@ -3644,12 +3647,31 @@ function askCap(question) {
       const w = Math.max(9, ...rows.map((t) => t.workspace.length));
       const line = (name, t) =>
         `${name.padEnd(w)}  ${String(t.runs).padStart(5)}  ${String(t.wakes).padStart(5)}  ${usd(t.cost_usd).padEnd(7)}  ${tok(t)} · ${ends(t.by_outcome)}`;
+      const ap = q.autopicks;
       return console.log([
         `${"workspace".padEnd(w)}  turns  wakes  cost     tokens · outcomes`,
         ...rows.map((t) => line(t.workspace, t)),
         ...(rows.length > 1 ? [line("total", r)] : []),
         ...(r.metered < r.runs ? [`(${r.runs - r.metered} turn(s) reported no usage — counted, not priced)`] : []),
+        ...(ap && ap.questions ? [`auto-picks: ${ap.picked} picked · ${ap.overridden} changed after · ${ap.answered_first} answered first · ${ap.escalated} handed back (mc robert autopicks)`] : []),
       ].join("\n"));
+    }
+    // Auto-pick (src/autopick.ts): what Robert picked for the operator where he allows it, and how often
+    // the operator changed it afterwards — the override rate, per workspace. A workspace token sees its own.
+    if (cmd === "robert" && (pos[1] === "autopicks" || pos[1] === "autopick")) {
+      const qs = new URLSearchParams({ since: opt.since || "7d", ...(opt.ws ? { ws: opt.ws } : {}) });
+      const q = await req("GET", `/robert/autopicks?${qs}`);
+      if (opt.json) return console.log(JSON.stringify(q, null, 2));
+      const r = q.rollup;
+      if (!r.questions) return console.log(`(no question with a recommended option in a workspace with auto-pick on since ${q.since.slice(0, 16).replace("T", " ")} UTC)`);
+      const pct = (t) => (t.override_rate == null ? "—" : `${Math.round(t.override_rate * 100)}%`);
+      const held = (t) => Object.entries(t.held_by).map(([k, n]) => `${n} ${k}`).join(", ");
+      const line = (name, t) =>
+        `${name}: ${t.picked} picked · ${t.overridden} changed after (${pct(t)}) · ${t.followed_up} typed into right after · ` +
+        `${t.answered_first} answered first (${t.agreed_first} the same) · ${t.escalated} handed back · ${t.held} held${t.held ? ` (${held(t)})` : ""}` +
+        (t.failed ? ` · ${t.failed} failed` : "") + (t.cancelled ? ` · ${t.cancelled} called off` : "") + (t.open ? ` · ${t.open} open` : "");
+      const rows = Object.values(r.by_workspace).sort((a, b) => b.questions - a.questions);
+      return console.log([...rows.map((t) => line(t.workspace, t)), ...(rows.length > 1 ? [line("total", r)] : [])].join("\n"));
     }
     // Robert's outbox (src/robert-outbox.ts): what he said on his own, newest first, and what became of
     // it. The operator sees every workspace; an agent (its workspace token) sees its own.

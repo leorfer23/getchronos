@@ -47,8 +47,8 @@ Work in this order:
 1. **Define before you work.** The goal you were spawned with was typed in a hurry. Before any real
    work, check you know **what** the outcome is and **how the operator will judge it done**. If either
    is unclear — no goal, a vague one, two readings, unknown scope, no way to verify — **ask first**:
-   one question, 2–4 concrete options, your recommendation first. Claude: use AskUserQuestion. Any CLI:
-   `mc ask-robert "…" --options "a,b,c" --operator` (straight to the operator — Robert cannot answer
+   one question, 2–4 concrete options, your recommendation first and marked `(recommended)`. Claude: use
+   AskUserQuestion. Any CLI: `mc ask-robert "…" --options "a (recommended),b,c" --operator` (straight to the operator — Robert cannot answer
    intent). Then write it down:
 
    ```bash
@@ -68,7 +68,10 @@ Work in this order:
    along" the operator has — tick as you go, not all at the end. Re-plan? Change N. A Claude terminal
    that leaves its board untouched for 10 minutes while working is handed its board as a reminder.
 3. **Ask, don't guess** (below). Every ask lands on ② with a button per option. Keep options short
-   (≤80 chars), put your recommendation first, say what you would do in the question.
+   (≤80 chars), put your recommendation first and end its label with `(recommended)` — exactly one —
+   and say what you would do in the question. Where the operator turned auto-pick on, Robert takes that
+   option for him if he has not answered in 5 minutes (never a send, merge/deploy, delete, money, login or
+   design call); he can still change it, and you are told if he does.
 4. **Hand off with proof** (see *The hand-off*). Your proof answers each **Done when** check.
 5. **Ship only as far as you are allowed.** `mc goal` prints what the operator lets you do once the
    work is green — **ask** (open the PR and stop), **merge** (merge it once checks pass), **deploy**
@@ -209,7 +212,7 @@ reads all of it from your transcript. Spend the words on the Summary.
 ```bash
 mc ask-robert "the GFF report has no cost column — mirror Inventory's, or leave it out? I'd mirror it"
 mc ask-robert "safe to drop the old view?" --options "drop,keep"
-mc ask-robert "which finish line? I'd go with A" --options "A: PR only,B: PR + staging deploy" --operator   # straight to the operator
+mc ask-robert "which finish line? I'd go with A" --options "A: PR only (recommended),B: PR + staging deploy" --operator   # straight to the operator
 mc ask-robert "…" --wait 30        # minutes to block (default 15); --wait 0 = fire and forget
 ```
 

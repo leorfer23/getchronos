@@ -65,6 +65,20 @@ export type BusEvent = (
   // declined it, or a newer ask superseded it. On every change, so the Desk card follows live; written
   // to the activity trail like every event. Never the command itself: once he fills in a placeholder it
   // can hold his own details, and the trail is not where those go.
+  // An auto-pick moved (src/autopick.ts): its window started, Robert picked or escalated, the operator
+  // answered first, pressed change, or changed the pick afterwards. The card re-reads the row; the
+  // activity trail keeps who did what (`actor`).
+  | {
+      topic: "autopick.updated";
+      autopick_id: string;
+      kind: string;
+      status: string;
+      option: string;
+      ask_id: string | null;
+      session_id: string | null;
+      workspace_id: string | null;
+      actor: string;
+    }
   | {
       topic: "run_ask.updated";
       run_ask_id: string;

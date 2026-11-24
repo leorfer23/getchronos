@@ -49,6 +49,21 @@ let deps = real;
 /** Tests: a scripted dialog instead of a live pty. Null restores the real one. */
 export function setDialogDeps(d: DialogDeps | null) { deps = d ?? real; }
 
+/**
+ * One walk per terminal at a time: two would interleave their keys. The operator's card (POST
+ * /sessions/:id/dialog) and Robert's auto-pick (autopick.ts) both hold it while they walk.
+ */
+const walking = new Set<string>();
+/** Take the terminal's dialog for one walk. False = somebody is already walking it. */
+export function claimDialogWalk(id: string): boolean {
+  if (walking.has(id)) return false;
+  walking.add(id);
+  return true;
+}
+export function releaseDialogWalk(id: string): void {
+  walking.delete(id);
+}
+
 const TYPE_RE = /^type something\.?$/i;
 const CHAT_RE = /^chat about this\.?$/i;
 const SUBMIT_ANSWERS_RE = /^submit answers$/i;

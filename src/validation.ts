@@ -953,6 +953,11 @@ export const AnswerAskSchema = z.object({
   by: z.string().optional(),
 });
 
+/** The operator's answer in place of Robert's auto-pick (src/autopick.ts overrideAutopick). */
+export const AutopickOverrideSchema = z.object({
+  answer: z.string().trim().min(1).max(1000),
+});
+
 /**
  * `mc report` — a worker's structured hand-back to its Lead (LEADS.md). Capped hard: this is read on
  * one screen beside five siblings', and a worker that pastes its whole transcript into `--tests`

@@ -18,14 +18,16 @@ process.env.CHRONOS_PORT = String(PORT);
 
 const { startServer } = await import("./api.js");
 const { CONFIG } = await import("./config.js");
-const { repos, sessions, workspaces } = await import("./store.js");
+const { kv, repos, robertOutbox, sessions, workspaces } = await import("./store.js");
 const { robertToken } = await import("./authz.js");
 const { clearPrOwnershipCache } = await import("./pr-ownership.js");
 const { setApprovalDeps } = await import("./card-approval-routes.js");
 const { approvalsOf } = await import("./card-approval.js");
 const { fleetLine } = await import("./fleet-line.js");
 const { writeSetting, setting } = await import("./settings.js");
-const { grantCovers, shipGrant, robertApprovalRefusal, commandLine, closesWhenDone } = await import("./robert-command.js");
+const { grantCovers, shipGrant, robertApprovalRefusal, commandLine, closesWhenDone, staleShipOrders } = await import("./robert-command.js");
+const { createNote } = await import("./notes.js");
+const { BRIEF_SLUG } = await import("./briefs.js");
 const { closeRefusal } = await import("./auto-close.js");
 const { driveSay } = await import("./robert-drive.js");
 const { sweepSay } = await import("./robert-sweep.js");
@@ -234,4 +236,30 @@ test("\"Robert closes finished terminals\" makes every terminal in that workspac
   // The guards that protect work still hold: a hand-off that waits on a merge is not closed.
   const waits = { ...row, outcome: { summary: "ready", changes: [], ask: "merge", shipped: [], prs: [pr(310)] } };
   assert.match(closeRefusal(waits, facts)!, /asks the operator to merge/);
+});
+
+test("grant beats brief: an \"Ask first\" line about merging loses to the grant, the operator is told once, \"Never\" still stands", async () => {
+  const brief = (orders: string) => `# Robert — brief\n\n## Standing orders\n${orders}\n\n## Recently\n`;
+  assert.deepEqual(staleShipOrders(brief("- Ask first: merges to main\n- Never: deploy on Fridays"), "merge"), ["- Ask first: merges to main"]);
+  assert.deepEqual(staleShipOrders(brief("- Ask first: deploys"), "merge"), [], "a deploy the merge grant does not cover is still his to ask about");
+  assert.deepEqual(staleShipOrders(brief("- Ask first: deploys"), "merge+deploy"), ["- Ask first: deploys"]);
+  assert.deepEqual(staleShipOrders(brief("- Ask first:\n  - merging any PR\n  - anything that touches billing"), "merge"), ["- merging any PR"]);
+  assert.deepEqual(staleShipOrders(brief("- Robert may do alone: merge docs PRs\n- Never: merge on a red build"), "merge"), []);
+  assert.deepEqual(staleShipOrders(brief("- Ask first: merges"), "off"), []);
+  writeSetting("robert.ship", "merge", A.id);
+  createNote({ workspace_id: A.id, slug: BRIEF_SLUG, title: "Robert — brief", body: brief("- Ask first: merges to main") } as any);
+  const { s } = terminal(A.id, [pr(311)]);
+  const line = commandLine(s);
+  assert.match(line, /an "Ask first" line about merging or deploying does not hold you back/);
+  assert.match(line, /no "Never" in the workspace's Standing orders covers it/);
+  assert.match(line, /"- Ask first: merges to main"\) — stale/);
+  const flagged = kv.get(`robert.stale-ship-orders:${A.id}`);
+  assert.ok(flagged);
+  commandLine(s);
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(kv.get(`robert.stale-ship-orders:${A.id}`), flagged);
+  assert.equal(robertOutbox.list({ workspace: A.id }).filter((r) => r.source === "grant").length, 1, "the same conflict is told once");
+  // B has no such line: nothing stale, nothing told.
+  writeSetting("robert.ship", "merge", B.id);
+  assert.doesNotMatch(commandLine(terminal(B.id, [PR_B]).s), /stale/);
 });

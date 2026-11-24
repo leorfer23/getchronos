@@ -2968,6 +2968,46 @@ CREATE INDEX IF NOT EXISTS idx_robert_wakes_subject ON robert_wakes(subject);`),
       CREATE UNIQUE INDEX IF NOT EXISTS idx_run_asks_one_open ON run_asks(session_id) WHERE status = 'open';`),
   },
 
+  {
+    version: 172,
+    name: "autopicks — Robert taking the recommended option once the operator had his window (src/autopick.ts)",
+    // One row per question that carried a marked recommendation in a workspace with `robert.autopick` on:
+    // held by the never-list, picked by Robert, answered first by the operator, escalated, or changed
+    // afterwards — the override rate per workspace is a query over it. At most one live (pending or
+    // checking) row per ask, and per terminal's open dialog. Renumber if parallel work takes 172.
+    up: (db) => db.exec(`
+      CREATE TABLE IF NOT EXISTS autopicks (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL,
+        ask_id TEXT,
+        session_id TEXT,
+        workspace_id TEXT,
+        question TEXT NOT NULL,
+        options TEXT NOT NULL DEFAULT '[]',
+        option TEXT NOT NULL,
+        qhash TEXT,
+        status TEXT NOT NULL,
+        reason TEXT,
+        due_at TEXT,
+        created_at TEXT NOT NULL,
+        started_at TEXT,
+        decided_at TEXT,
+        answered_by TEXT,
+        answer TEXT,
+        agreed INTEGER,
+        overridden_at TEXT,
+        override_answer TEXT,
+        followed_up_at TEXT,
+        run_id TEXT
+      );
+      CREATE INDEX IF NOT EXISTS idx_autopicks_due ON autopicks(status, due_at);
+      CREATE INDEX IF NOT EXISTS idx_autopicks_ask ON autopicks(ask_id);
+      CREATE INDEX IF NOT EXISTS idx_autopicks_session ON autopicks(session_id, created_at);
+      CREATE INDEX IF NOT EXISTS idx_autopicks_ws ON autopicks(workspace_id, created_at);
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_autopicks_one_live_ask ON autopicks(ask_id) WHERE ask_id IS NOT NULL AND status IN ('pending','checking');
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_autopicks_one_live_dialog ON autopicks(session_id) WHERE kind = 'dialog' AND status IN ('pending','checking');`),
+  },
+
 ];
 
 export const LATEST_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;

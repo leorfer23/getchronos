@@ -29,6 +29,8 @@ import type { RobertStep } from "./robert-steps.js";
 import { esc, notify, notifyInfo } from "./telegram/api.js";
 import { kb, type Btn } from "./telegram/keyboards.js";
 import { askMarker, holderAsks } from "./robert-asks.js";
+import { autopickLine, scheduleAskAutopick } from "./autopick.js";
+import { isLoginCardHead } from "./login-asks.js";
 
 /** How long an ask may sit with Robert before it becomes the operator's anyway. The agent is blocked. */
 export const TRIAGE_DEADLINE_MIN = Number(process.env.CHRONOS_ASK_TRIAGE_MIN ?? 3);
@@ -55,8 +57,8 @@ export function parseVerdict(reply: string): { kind: "answer" | "escalate"; text
   return { kind: /^answer$/i.test(m[1]) ? "answer" : "escalate", text };
 }
 
-/** What the asking terminal is, in the words Robert needs to judge whether he can answer it. */
-function askerContext(ask: Ask): string {
+/** What the asking terminal is, in the words Robert needs to judge whether he can answer it. Auto-pick's check reads it too. */
+export function askerContext(ask: Pick<Ask, "session_id">): string {
   if (!ask.session_id) return "";
   const s = sessions.get(ask.session_id);
   if (!s) return "";
@@ -113,6 +115,11 @@ export async function escalateAsk(
   const cur = asks.get(ask.id);
   if (!cur || cur.status !== "open" || cur.escalated_at) return;
   asks.escalate(cur.id, robertNote);
+  // It is the operator's now: a marked recommendation starts Robert's auto-pick window where the
+  // workspace allows it (autopick.ts) — before the card goes out, so the card says when.
+  scheduleAskAutopick(asks.get(cur.id) ?? cur);
+  // Another terminal here already has the same sign-in on his card: this one joins it (login-asks.ts).
+  if (!isLoginCardHead(cur)) return;
   sayUnprompted({
     source: "triage",
     body: `${desk.line ?? "**A question for you**"}\n\n${askMarker(cur.id)}`,
@@ -132,6 +139,8 @@ export async function escalateAsk(
   const lines = [`❓ <b>${esc(cur.asked_by ?? "An agent")}</b> asks:`, esc(cur.question)];
   if (robertNote) lines.push(`\n🤖 <i>${esc(assistantName())}:</i> ${esc(robertNote)}`);
   if (options.length) lines.push(`Options: ${options.map(esc).join(" / ")}`);
+  const auto = autopickLine(cur.id);
+  if (auto) lines.push(esc(auto));
   lines.push(`Free-form: <code>mc answer ${short} "..."</code>`);
   const rows: Btn[][] = [];
   for (let i = 0; i < options.length; i += 2) {

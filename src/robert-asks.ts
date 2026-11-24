@@ -19,6 +19,7 @@ import { asks, kv, sessions, workspaces, type Ask } from "./store.js";
 import { assistantName } from "./settings.js";
 import type { Session } from "./types.js";
 import type { UiAction } from "./telegram/agent.js";
+import { isLoginCardHead } from "./login-asks.js";
 
 /** Who a Robert-raised ask says it is from. Its only other distinguishing mark is having no run and no terminal. */
 export const ROBERT_ASKER = "Robert";
@@ -167,6 +168,8 @@ export function liftRobertAsks(
     raised.push(raise({ question, options: cleanOptions(a.options), workspace_id: resolveWs(a.ws ?? a.workspace, wsId), ...(terminal ? { terminal } : {}) }));
   }
   if (!raised.length) return { ...out, asks: [] };
-  const reply = [out.reply, ...raised.map((a) => askMarker(a.id))].filter(Boolean).join("\n\n");
+  // A sign-in another terminal already waits on is one card (login-asks.ts): the first question's card
+  // answers this one too, so this reply does not draw a second.
+  const reply = [out.reply, ...raised.filter((a) => isLoginCardHead(a)).map((a) => askMarker(a.id))].filter(Boolean).join("\n\n");
   return { reply, actions: rest, asks: raised };
 }
