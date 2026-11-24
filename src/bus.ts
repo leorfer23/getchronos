@@ -303,6 +303,9 @@ export type BusEvent = (
   // The executor (src/executor.ts) carried out — or could not carry out — one yes. `say` is what the
   // voice layer speaks ("Mergeado." / "No pude: …"); the audit row is in executor_log.
   | { topic: "executor.result"; request_id: string; item_id: string; approval_id: string | null; workspace_id: string | null; action: string; status: string; code: string; say: { es: string; en: string } }
+  // The draft outbox (src/draft-outbox.ts): a draft was kept, edited, discarded, or a send of it ended.
+  // Ids and the state only — the words stay behind GET /api/outbox, which checks who is asking.
+  | { topic: "outbox.updated"; draft_id: string; workspace_id: string | null; state: string }
 ) & { actor?: string };
 
 class Bus extends EventEmitter {

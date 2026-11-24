@@ -17,6 +17,8 @@ import { esc, notify } from "./telegram/api.js";
 import { lastVoiceLang } from "./voice-presence.js";
 import { markPushed } from "./prose.js";
 import { clipboardEnabled, writeClipboard } from "./clipboard.js";
+import { keepDraft } from "./draft-outbox.js";
+import { slackDestId } from "./draft-outbox-model.js";
 
 /** The draft tools: Slack's draft, Gmail's create/update draft — on any MCP server spelling. */
 export const DRAFT_TOOL_RE = /^mcp__.+__(slack_send_message_draft|create_draft|update_draft)$/;
@@ -151,21 +153,43 @@ export async function copyDraft(s: { id: string; operator_last_in?: string | nul
   }
 }
 
-/** Every draft tool call in a finished run's event stream (stream-json assistant tool_use items). */
-export function draftsInRun(runId: string): Array<{ tool: string; label: string; text: string | null }> {
-  const out: Array<{ tool: string; label: string; text: string | null }> = [];
+/** Every draft tool call in a finished run's event stream (stream-json assistant tool_use items), as the tool was given it. */
+export function draftCallsInRun(runId: string): Array<{ tool: string; input: Record<string, any> }> {
+  const out: Array<{ tool: string; input: Record<string, any> }> = [];
   for (const e of events.list(runId)) {
     if (!e.payload.includes("tool_use") || !/draft/.test(e.payload)) continue;
     let j: any;
     try { j = JSON.parse(e.payload); } catch { continue; }
     for (const c of j?.message?.content ?? []) {
-      if (!(c?.type === "tool_use" && DRAFT_TOOL_RE.test(String(c.name)))) continue;
-      const i = c.input ?? {};
-      const t = /slack_send_message_draft$/.test(c.name) ? i.message ?? i.text : i.body ?? i.text ?? i.message;
-      out.push({ tool: c.name, label: draftLabel(c.name, c.input), text: typeof t === "string" && t.trim() ? t : null });
+      if (c?.type === "tool_use" && DRAFT_TOOL_RE.test(String(c.name))) out.push({ tool: c.name, input: c.input && typeof c.input === "object" ? c.input : {} });
     }
   }
   return out;
+}
+const draftText = (tool: string, i: Record<string, any>): string | null => {
+  const t = /slack_send_message_draft$/.test(tool) ? i.message ?? i.text : i.body ?? i.text ?? i.message;
+  return typeof t === "string" && t.trim() ? t : null;
+};
+export function draftsInRun(runId: string): Array<{ tool: string; label: string; text: string | null }> {
+  return draftCallsInRun(runId).map((c) => ({ tool: c.tool, label: draftLabel(c.tool, c.input), text: draftText(c.tool, c.input) }));
+}
+
+/**
+ * A headless run's drafts, kept in the outbox (src/draft-outbox.ts) — the same fields, in the same order
+ * of fallbacks, as `mc hook` sends for a terminal's draft.
+ */
+export function keepRunDrafts(runId: string, workspaceId: string | null, origin: string): void {
+  const str = (v: unknown) => (v == null ? "" : Array.isArray(v) ? v.join(", ") : String(v));
+  for (const c of draftCallsInRun(runId)) {
+    const i = c.input;
+    const slack = /slack_send_message_draft$/.test(c.tool);
+    keepDraft({
+      workspace_id: workspaceId, run_id: runId, origin, label: draftLabel(c.tool, i), tool: c.tool, kind: slack ? "slack" : "email",
+      channel: slack ? str(i.channel_name || i.channel || i.channel_id || i.user_id) : null,
+      channel_id: slack ? slackDestId(i) : null, thread_ts: slack && typeof i.thread_ts === "string" ? i.thread_ts : null,
+      to: slack ? null : str(i.to || i.recipients), subject: slack ? null : str(i.subject), text: draftText(c.tool, i),
+    });
+  }
 }
 
 export function startDraftNotify(): void {
@@ -178,6 +202,7 @@ export function startDraftNotify(): void {
         if (d.text) markPushed(d.text); // an agent's words, never learned back as his (prose.ts)
         void notifyDraft({ workspace_id: job?.workspace_id ?? e.workspace_id ?? null, where: `job ${one(job?.name ?? e.job_name ?? e.run_id.slice(0, 8), 60)}`, label: d.label });
       }
+      keepRunDrafts(e.run_id, job?.workspace_id ?? e.workspace_id ?? null, `job ${one(job?.name ?? e.job_name ?? e.run_id.slice(0, 8), 60)}`);
     } catch (err) {
       console.warn("[draft-notify] run", e.run_id, err);
     }

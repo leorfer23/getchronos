@@ -27,6 +27,7 @@ import { execFileTimed } from "./exec.js";
 import { recompute, settleDeliverable } from "./ledger.js";
 import { EXECUTABLE, FINAL_DELIVERABLE, draftHash, expectedChecks, type Action, type DeliverableState } from "./ledger-model.js";
 import { prBelongsTo } from "./pr-ownership.js";
+import { howOf, surfaceOf } from "./approval-how.js";
 import { defineSetting, setting, settingOn } from "./settings.js";
 import { sessions, workspaces } from "./store.js";
 import { executorStore, type Approval, type ApprovalHow, type ExecAction } from "./store/executor.js";
@@ -53,7 +54,7 @@ defineSetting({
 defineSetting({
   key: "executor.send_draft", group: "Executor", level: "both", type: "bool",
   label: "…send a draft",
-  help: "No project has a sender yet: Slack has no API that reads a draft back, and the daemon holds no Gmail credential. On, a yes is still refused with that reason — send it yourself.",
+  help: "Slack drafts are sent from the outbox: your Send on a draft goes out once, exactly as you read it, through the project's own Slack login (LEDGER.md → Sending). Email has no sender yet. Needs \"Carry out my yes\" on too.",
   default: () => false,
 });
 defineSetting({
@@ -92,9 +93,14 @@ export function setExecutorGh(fn: GhRunner | null): void {
 /** A draft as its provider holds it now. Hashed with ledger-model.ts draftHash — the formula `mc hook` used. */
 export type LiveDraft = { channel: "slack" | "email"; to: string; subject: string | null; text: string };
 /**
- * One channel's sender. The contract that makes a send safe: `read` returns what the provider holds
- * NOW (never a copy the daemon kept — draft-notify.ts's list is a display stopgap, never trusted
- * here), and `send` sends exactly what `read` returned, so what goes out is what was hashed.
+ * One channel's sender for a LEDGER send item. The contract that makes a send safe: `read` returns what
+ * the provider holds NOW (never draft-notify.ts's in-memory list — a display stopgap), and `send` sends
+ * exactly what `read` returned, so what goes out is what was hashed.
+ *
+ * Slack cannot meet it — its API never gives back a draft a person left — so no Slack sender is plugged in
+ * here. Slack drafts go out through the draft outbox instead (src/draft-outbox.ts), which is honest about
+ * the difference: there the source of truth is the row Chronos kept, which is what the operator read and
+ * approved, and the send is a fresh message with those words (the draft in Slack's own list stays there).
  */
 export interface DraftSender {
   /** Why it cannot send for this workspace, or null when it can. */
@@ -109,7 +115,7 @@ const never = (why: string): DraftSender => ({
 });
 /** What sending means today, per channel (LEDGER.md → Executing → Sending): nothing the daemon can do yet. */
 const DEFAULT_SENDERS: Record<LiveDraft["channel"], DraftSender> = {
-  slack: never("Slack has no API that reads back or sends a draft a person left, so the executor cannot check what you approved against what would go out — it never sends a Slack draft. Send it from Slack."),
+  slack: never("a Slack draft is sent from the outbox (POST /api/outbox/:id/send), where Chronos holds the words you read — Slack has no API that reads back a draft a person left, so a yes on the ledger item alone sends nothing."),
   email: never("no Gmail sender is set up for this project: the daemon holds no Gmail credential (agents draft through their profile's own connector), so it cannot read the draft back or send it. Send it from Gmail."),
 };
 const senders: Record<LiveDraft["channel"], DraftSender> = { ...DEFAULT_SENDERS };
@@ -137,20 +143,8 @@ export const EXEC_ACTION: Partial<Record<Action, ExecAction>> = { merge: "merge_
 export const OVERRIDES = ["no_checks"] as const;
 export type ExecStatus = "done" | "refused" | "failed" | "queued";
 
-/** How the yes was given, from the surface's own label (`by`): phone, phone-voice:strong, phone-voice:confirmed… */
-export function howOf(by: string | null | undefined): ApprovalHow | null {
-  const b = String(by ?? "").toLowerCase();
-  if (!b.includes("voice")) return "tap";
-  if (b.includes("confirm")) return "voice_confirmed";
-  if (b.includes("strong") || /voice$/.test(b)) return "voice_strong";
-  // A weak spoken yes ("ok", "bien") on something that cannot be undone is no yes (the phone re-asks it).
-  return null;
-}
-/** Which surface he said it on, from `by` when the body does not say: "phone-voice:strong" → phone. */
-export function surfaceOf(by: string | null | undefined): string | null {
-  const head = String(by ?? "").toLowerCase().split(/[-:]/)[0].trim();
-  return head ? head.slice(0, 24) : null;
-}
+// How a yes was given and on which surface (shared with the draft outbox, which takes the same yes).
+export { howOf, surfaceOf } from "./approval-how.js";
 
 const WHY: Record<string, { es: string; en: string }> = {
   off: { es: "el ejecutor está apagado", en: "the executor is off" },

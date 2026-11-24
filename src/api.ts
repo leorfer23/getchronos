@@ -88,6 +88,8 @@ import { frontTakes } from "./agent-route.js";
 import { noteVoiceTrace, voiceTraces } from "./voice-trace.js";
 import { mountLedgerRoutes } from "./ledger-routes.js";
 import { mountExecutorRoutes } from "./executor-routes.js";
+import { mountDraftOutboxRoutes } from "./draft-outbox-routes.js";
+import { keepDraft } from "./draft-outbox.js";
 import { mountCardApprovalRoutes } from "./card-approval-routes.js";
 import { mountRunAskRoutes } from "./run-ask-routes.js";
 import { assistantRoutes } from "./assistant-routes.js";
@@ -1113,6 +1115,12 @@ export function startServer() {
       const d = recordDraft({ session_id: s.id, workspace_id: s.workspace_id, where: String(s.goal || s.title || "").slice(0, 120), label: String(req.body.label ?? "draft"), ...draftFields(req.body.draft) });
       // An agent's words, even when he sends them unchanged: never learned back as his prose (prose.ts markPushed).
       if (d.text) markPushed(d.text);
+      // Kept for good too: the outbox he reads, edits and sends it from (src/draft-outbox.ts).
+      keepDraft({
+        workspace_id: s.workspace_id, session_id: s.id, origin: d.where, label: d.label, tool: req.body.tool?.name ?? null,
+        kind: d.kind, channel: d.channel, channel_id: req.body.draft?.channel_id ?? null, thread_ts: req.body.draft?.thread_ts ?? null,
+        to: d.to, subject: d.subject, text: d.text,
+      });
       bus.publish({ topic: "draft.ready", session_id: s.id, workspace_id: s.workspace_id, draft_id: d.id });
       void notifyDraft({ workspace_id: s.workspace_id, where: `terminal ${s.id.slice(0, 8)}${s.goal ? ` · ${String(s.goal).slice(0, 60)}` : ""}`, label: String(req.body.label ?? "draft") });
       noteDraft(s.id, req.body); // the request ledger: a deliverable, and a `send` he decides (ledger.ts)
@@ -2627,6 +2635,7 @@ export function startServer() {
   mountLedgerRoutes(api);
   // What the executor carried out (src/executor.ts): its log (the operator's) and its switches.
   mountExecutorRoutes(api);
+  mountDraftOutboxRoutes(api);
   // The operator's yes on a hand-off card, bound to the PR and the commit it covers (src/card-approval.ts).
   mountCardApprovalRoutes(api);
   // A command a terminal asked the operator to run (`mc ask-run`): Run / Don't on its Desk card, his hand only (src/run-asks.ts).

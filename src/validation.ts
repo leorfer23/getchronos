@@ -157,6 +157,10 @@ export const SessionHookSchema = z.object({
     text: z.string().max(20000).nullable().optional(),
     // A Slack reply inside a thread: it shows only in that thread and Drafts & Sent, never in the DM's box.
     thread: z.boolean().optional(),
+    // Slack: the conversation id and thread ts the draft tool was given, when it was given ids — what a
+    // send from the outbox goes to (src/draft-outbox.ts). A name alone can be read, not sent.
+    channel_id: z.string().max(40).nullable().optional(),
+    thread_ts: z.string().max(40).nullable().optional(),
     // To the operator's own self-DM (MC_OPERATOR_SLACK_DM): a note to him may carry local paths.
     self: z.boolean().optional(),
   }).optional(),
