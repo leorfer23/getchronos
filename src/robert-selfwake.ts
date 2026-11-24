@@ -271,7 +271,7 @@ export async function openProactive(
     description:
       `${assistantName()} opened this on his own (self-wake): nobody asked for it yet.\n\n${(req.description ?? "").trim()}\n\n` +
       `Work toward the goal up to the first thing this workspace's Standing orders say to ask about, then ask the ` +
-      `operator HERE (\`mc ask "…" --options "sí,no"\`) and stop. If the goal turns out to be already done, or not ` +
+      `operator HERE (\`mc ask "…" --options "sí|no"\`) and stop. If the goal turns out to be already done, or not ` +
       `worth doing, say so in one line and run \`mc goal done\`.`,
     backend: ws.default_backend ?? undefined,
     created_by: PROACTIVE_BY,

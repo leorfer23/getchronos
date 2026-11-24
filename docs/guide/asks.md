@@ -5,8 +5,10 @@ and "not now" is a real answer.
 
 ## How an agent asks
 
-- **From a terminal:** `mc ask-robert "…" --options "a,b"`. The [assistant](assistant.md) sees it
-  first. He answers what is routine; the rest comes to you with his recommendation.
+- **From a terminal:** `mc ask-robert "…" --options "a|b"` — one button per option, split on `|` so
+  a label can hold a comma (`--option "<label>"` once per button works too; with no `|`, commas split).
+  The [assistant](assistant.md) sees it first. He answers what is routine; the rest comes to you with
+  his recommendation.
 - **From a headless run** (a ticket build, a job): `mc ask "…"`. The run waits a while, then **parks**:
   it frees its slot, and when you answer — minutes or days later, across restarts — it resumes on the
   same conversation.
