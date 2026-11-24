@@ -74,3 +74,28 @@ test("searchIndex.removeRef never deletes a row whose rowid a stale ref still na
   const left = (db.prepare("SELECT ref_id FROM search_fts WHERE kind = 'session'").all() as Array<{ ref_id: string }>).map((r) => r.ref_id);
   assert.deepEqual(left, [b]);
 });
+
+test("capNewest deletes exactly what the old NOT IN…LIMIT form did — with id gaps, under the cap, cap 0, a bad cap", async () => {
+  const { capNewest } = await import("./store/util.js");
+  const Database = (await import("better-sqlite3")).default;
+  const mk = () => {
+    const d = new Database(":memory:");
+    d.exec("CREATE TABLE t (id INTEGER PRIMARY KEY AUTOINCREMENT, v TEXT)");
+    for (let i = 0; i < 40; i++) d.prepare("INSERT INTO t (v) VALUES (?)").run(String(i));
+    d.exec("DELETE FROM t WHERE id % 3 = 0"); // gaps, as ON DELETE CASCADE leaves in run_events
+    d.exec("CREATE INDEX t_v ON t(v)");
+    return d;
+  };
+  const ids = (d: InstanceType<typeof Database>) => (d.prepare("SELECT id FROM t ORDER BY id").all() as Array<{ id: number }>).map((r) => r.id);
+  for (const cap of [0, 1, 5, 26, 27, 100]) {
+    const oldWay = mk(), newWay = mk();
+    oldWay.prepare("DELETE FROM t WHERE id NOT IN (SELECT id FROM t ORDER BY id DESC LIMIT ?)").run(cap);
+    const gone = capNewest(newWay, "t", cap);
+    assert.deepEqual(ids(newWay), ids(oldWay), `cap ${cap}`);
+    assert.equal(gone, 27 - ids(newWay).length, `cap ${cap}: returns rows deleted`);
+  }
+  const d = mk();
+  assert.equal(capNewest(d, "t", Number.NaN), 0, "a NaN cap (bad env) deletes nothing");
+  assert.equal(capNewest(d, "t", -1), 0);
+  assert.equal(ids(d).length, 27);
+});

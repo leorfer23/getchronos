@@ -1,5 +1,5 @@
 import { db } from "./db.js";
-import { now } from "./util.js";
+import { capNewest, now } from "./util.js";
 
 // Durable trail of every bus event — the queryable decision log for a 24/7 autonomous system.
 export const activity = {
@@ -38,9 +38,9 @@ export const activity = {
     }
   },
   prune(cap: number): void {
-    // ponytail: full DELETE…NOT IN on every insert — fine at this cap + event rate (run.event excluded).
+    // Runs on every insert: capNewest counts on an index and deletes only the overflow (run.event excluded).
     try {
-      db.prepare(`DELETE FROM activity WHERE id NOT IN (SELECT id FROM activity ORDER BY id DESC LIMIT ?)`).run(cap);
+      capNewest(db, "activity", cap);
     } catch {}
   },
 };

@@ -354,8 +354,8 @@ async function maybeBackup() {
 }
 
 // DB retention sweep: caps the highest-volume tables (run_events, egress_log) and drops search_fts
-// 'event' rows orphaned by the run_events prune. Throttled to its own cadence — every store.prune()
-// here is a DELETE...NOT IN(...LIMIT) scan, too hot to run on every 5-min monitor tick.
+// 'event' rows orphaned by the run_events prune. Throttled to its own cadence — the orphan sweep still
+// scans search_refs, too hot to run on every 5-min monitor tick.
 function maybeRetentionSweep() {
   if (Date.now() - lastRetentionSweepMs < CONFIG.retentionSweepMin * 60_000) return;
   lastRetentionSweepMs = Date.now();

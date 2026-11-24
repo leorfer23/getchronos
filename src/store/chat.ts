@@ -1,5 +1,5 @@
 import { db } from "./db.js";
-import { now } from "./util.js";
+import { capNewest, now } from "./util.js";
 
 // Manager chat threads, one per workspace (Flow's selection picks the thread AND the Claude profile).
 // workspace_id NULL = the unscoped thread: Telegram, briefings, and "all workspaces" in Flow.
@@ -84,9 +84,7 @@ export const agentChat = {
   },
   prune(cap: number): void {
     try {
-      db.prepare(
-        `DELETE FROM agent_chat WHERE id NOT IN (SELECT id FROM agent_chat ORDER BY id DESC LIMIT ?)`,
-      ).run(cap);
+      capNewest(db, "agent_chat", cap);
     } catch {}
   },
 };
@@ -193,9 +191,7 @@ export const chat = {
   },
   prune(cap: number): void {
     try {
-      db.prepare(
-        `DELETE FROM chat_messages WHERE id NOT IN (SELECT id FROM chat_messages ORDER BY id DESC LIMIT ?)`,
-      ).run(cap);
+      capNewest(db, "chat_messages", cap);
     } catch {}
   },
   /**

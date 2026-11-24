@@ -1,5 +1,5 @@
 import { db } from "./db.js";
-import { now } from "./util.js";
+import { capNewest, now } from "./util.js";
 import { searchIndex } from "./search.js";
 import { describeTool } from "../focus.js";
 
@@ -98,11 +98,11 @@ export const events = {
     return out.reverse();
   },
   // Highest-volume table in the DB (one row per streamed message, every run) — pruned periodically
-  // from the monitor sweep, never per-insert (a NOT IN...LIMIT scan on every streamed message would
-  // be far too hot a query at this table's row count).
+  // from the monitor sweep, never per-insert. capNewest (util.ts) keeps it to an index count plus the
+  // overflow rows; the old NOT IN…LIMIT form read all ~630 MB of the table on every sweep.
   prune(cap: number): void {
     try {
-      db.prepare(`DELETE FROM run_events WHERE id NOT IN (SELECT id FROM run_events ORDER BY id DESC LIMIT ?)`).run(cap);
+      capNewest(db, "run_events", cap);
     } catch {}
   },
 };

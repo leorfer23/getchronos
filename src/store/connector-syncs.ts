@@ -1,5 +1,5 @@
 import { db } from "./db.js";
-import { now } from "./util.js";
+import { capNewest, now } from "./util.js";
 
 // History of connector (clickup/jira) syncs — one row per syncWorkspace call, success or error.
 export const connectorSyncs = {
@@ -19,7 +19,7 @@ export const connectorSyncs = {
   },
   prune(cap: number): void {
     try {
-      db.prepare(`DELETE FROM connector_syncs WHERE id NOT IN (SELECT id FROM connector_syncs ORDER BY id DESC LIMIT ?)`).run(cap);
+      capNewest(db, "connector_syncs", cap);
     } catch {}
   },
 };

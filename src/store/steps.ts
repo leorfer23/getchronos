@@ -1,5 +1,5 @@
 import { db } from "./db.js";
-import { now } from "./util.js";
+import { capNewest, now } from "./util.js";
 
 export interface RunStep {
   id: number;
@@ -71,11 +71,10 @@ export const steps = {
     return { done, total: rows.length, current: active?.label ?? lastDone?.label ?? null };
   },
 
-  // Same pattern as events.prune — a DELETE...NOT IN(...LIMIT) sweep run from the monitor's retention
-  // cadence, not per-write.
+  // Same pattern as events.prune — a capNewest sweep run from the monitor's retention cadence, not per-write.
   prune(cap: number): void {
     try {
-      db.prepare(`DELETE FROM run_steps WHERE id NOT IN (SELECT id FROM run_steps ORDER BY id DESC LIMIT ?)`).run(cap);
+      capNewest(db, "run_steps", cap);
     } catch {}
   },
 };
