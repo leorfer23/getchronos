@@ -324,12 +324,23 @@ mc outcome clear       # drop it (a new `mc outcome` replaces the last one anywa
 - Already allowed to ship (`mc goal` says merge/deploy)? Ship, then file the hand-off with
   `--shipped "merged #24" --shipped "deployed"` and `--ask none` (or `deploy` if you may only merge).
 - **Deliver where it was asked.** A file he will send or share (xlsx, csv, pdf, zip, html export, chart
-  png) goes in `$MC_DOWNLOADS` (on another computer: `mc file put` it). A reply to someone is a draft
+  png) goes in `$MC_DOWNLOADS` (on another computer: `mc file put` it), and so does every screenshot or
+  file that backs a draft, so he can attach it. "Downloads" means that folder, never elsewhere in
+  `~/Downloads`. A reply to someone is a draft
   where they asked: a Slack thread or DM → a Slack draft there; an email → an email draft in that
   thread. When the work came from the operator himself and has no thread to answer in, send him a Slack
   DM in his self-DM with the summary, paths and links. That DM is the only message you may send. If the
   send tool is refused, leave the same text as a draft in his self-DM. Name each one on the hand-off:
   `--change "file: /full/path/report.xlsx"`, `--change "draft: <where it waits>"`, `--change "DM sent"`.
+- **A draft lands right the first time.** Short (point first, 1–4 lines or a few bullets), plain words,
+  no jargon, every number checked against your source — a saved draft cannot be edited, and every redraft
+  is one more draft he has to find and delete. In a Desk terminal Chronos checks a Slack/email draft
+  before it saves: it refuses once with what to fix (length, numbers, code names, filler, local paths,
+  headers). Fix it and save again; if a point is wrong for this reader, save the same text unchanged.
+  While he is talking to you, Chronos also puts the saved draft's text on his clipboard. Text with no
+  draft tool to hold it (a Jira comment, a form): `mc clip set` it. A thread reply shows only inside the
+  thread and under Drafts & Sent — say so. Then your reply: the draft once, quoted, and one line per
+  piece (where the draft waits · on your clipboard · each file's full path). Never re-explain it.
 
 ## Showing images — `mc show`
 

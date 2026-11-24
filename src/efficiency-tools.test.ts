@@ -13,6 +13,12 @@ test("claudeStyleHooks includes RTK Bash PreToolUse when enabled", () => {
   const hooks = claudeStyleHooks('"$HOME/.mc/bin/mc" hook claude', { notification: false });
   assert.equal(hooks.PreToolUse.length, 2);
   assert.match(hooks.PreToolUse[0].matcher, /AskUserQuestion/);
+  // The draft check runs before a draft saves (claude only), on any MCP server spelling of the draft tools.
+  const claude = claudeStyleHooks('"$HOME/.mc/bin/mc" hook claude', { notification: true, draftCheck: true });
+  const pre = new RegExp(`^(?:${claude.PreToolUse[0].matcher})$`);
+  for (const t of ["mcp__slack__slack_send_message_draft", "mcp__claude_ai_Gmail__create_draft", "mcp__g__update_draft", "AskUserQuestion"]) assert.ok(pre.test(t), t);
+  assert.ok(!pre.test("mcp__slack__slack_send_message"), "a send is the send gate's, not this");
+  assert.ok(!new RegExp(`^(?:${hooks.PreToolUse[0].matcher})$`).test("mcp__slack__slack_send_message_draft"), "without the flag (grok) there is no draft check");
   assert.match(hooks.PreToolUse[1].matcher, /Bash/);
   assert.match(hooks.PreToolUse[1].hooks[0].command, /rtk-rewrite\.sh/);
 });

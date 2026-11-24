@@ -138,7 +138,7 @@ export const SessionProgressSchema = z.object({
 });
 /** One lifecycle hook from a terminal's CLI, normalized by `mc hook`. */
 export const SessionHookSchema = z.object({
-  event: z.enum(["prompt", "stop", "subagent_start", "subagent_stop", "ask", "answered", "session_end", "draft"]),
+  event: z.enum(["prompt", "stop", "subagent_start", "subagent_stop", "ask", "answered", "session_end", "draft", "draft_check"]),
   key: z.string().max(200).nullable().optional(),
   label: z.string().max(400).nullable().optional(),
   question: z.string().max(2000).optional(),
@@ -155,6 +155,10 @@ export const SessionHookSchema = z.object({
     channel: z.string().max(200).nullable().optional(),
     subject: z.string().max(400).nullable().optional(),
     text: z.string().max(20000).nullable().optional(),
+    // A Slack reply inside a thread: it shows only in that thread and Drafts & Sent, never in the DM's box.
+    thread: z.boolean().optional(),
+    // To the operator's own self-DM (MC_OPERATOR_SLACK_DM): a note to him may carry local paths.
+    self: z.boolean().optional(),
   }).optional(),
   // The tool claude wants to use and what it would run (`tool`-kind asks only).
   tool: z.object({ name: z.string().max(200), input: z.string().max(2000).optional(), about: z.string().max(400).optional() }).optional(),
