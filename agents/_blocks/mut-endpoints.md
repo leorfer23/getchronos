@@ -46,13 +46,6 @@ Mutation endpoints (method + JSON body schema):
       changes sends it back, and approval needs every lens to report with quorum approving
     ideas_config.intake {enabled,count,cron,model,sources?} — the daily intake sweep (sources: slack|calendar|prs|ci|tracker|notes)
 - POST /api/workspaces/:id/sync (ClickUp/Jira)
-- POST /api/nextday {workspaces?:[workspace ids],steering?:{"<workspace id>":"<what the operator wants weighed in>"},date?:"YYYY-MM-DD"} — PLAN TOMORROW (safe).
-    Opens ONE planner terminal per project (default: every project with a default_dir set) that reads that
-    client's tracker (Jira/ClickUp), the last terminals worked there, the PRs shipped and in flight, and the memos, then files
-    the next workday's cards on the Desk (`mc jot new --date`). Each card = title + Description/Goal/Where to look/Done when/QA,
-    and the operator presses ▶ on it in the morning. When they say "plan tomorrow", call this; put anything they
-    says about priorities into `steering` under that workspace's id. Re-running for the same date replaces the unrun planner cards.
-    GET /api/workspaces/:id/jots?date=YYYY-MM-DD lists a day's cards.
 - POST /api/startday {workspaces?:[workspace ids],steering?:{"<workspace id>":"<what the operator wants weighed in today>"}} — START THE DAY (safe).
     Opens ONE terminal per workspace (default: every workspace) that reads what happened since the operator last
     worked there — the needs-you inbox, the tracker (Jira/ClickUp), Slack and that client's other tools, the last terminals,

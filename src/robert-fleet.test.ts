@@ -74,7 +74,7 @@ const PERSONA_WRITES: Array<[string, string]> = [
   // computers
   ["PATCH", "/hosts/:id"], ["POST", "/hosts/:id/update"], ["POST", "/hosts/update-all"], ["DELETE", "/hosts/:id"],
   // his own planner, watches, memory, acks
-  ["POST", "/nextday"], ["POST", "/startday"], ["POST", "/robert/proactive"],
+  ["POST", "/startday"], ["POST", "/robert/proactive"],
   ["POST", "/watches"], ["PATCH", "/watches/:id"], ["DELETE", "/watches/:id"],
   ["POST", "/agents/:name/stow"],
   ["POST", "/robert/wakes/:id/ack"], ["POST", "/alerts/:id/ack"], ["POST", "/calendars/refresh"],
