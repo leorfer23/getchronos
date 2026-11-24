@@ -51,7 +51,8 @@ import { installClaudeHooks, installCursorHooks, installGrokHooks } from "./term
 import { agentBlock, agentPrompt } from "./agent-defs.js";
 import { isClosedTicketStatus, type GoalKind, type NewSession, type Session, type SessionGoal, type Ship, type Workspace } from "./types.js";
 import { goalLines, setGoals, splitGoalText } from "./goals.js";
-import { installMcCli, installMcSkill, syncAgentsMd } from "./agent-prep.js";
+import { ensureClaudeWorktreesDir, installMcCli, installMcSkill, syncAgentsMd } from "./agent-prep.js";
+import { terminalPreflight } from "./terminal-preflight.js";
 import { routeConfigDir, routeProfileForHost } from "./profile-route.js";
 import { claudeDirFor, loginDeadFor } from "./login-dead.js";
 import { setting, settingOn } from "./settings.js";
@@ -82,7 +83,7 @@ SHOW, DON'T LIST: an image they should see (a screenshot, a chart, a mockup) →
 Say every link (PR, doc) in full, once. Write for a human on a phone: fewest words, bullets of ≤ 12 words, never the same thing twice, no filler, no code dumps; mark outcomes ✅ done · ❌ failed · ⏭️ skipped · 🔍 not verified.
 
 ## Checkout + load
-Main checkouts are read-only — \`mc worktree <repo>\`, cd there, push before you finish. Full test/typecheck/build: \`mc heavy -- <cmd>\`. Prefer fff MCP tools for repo search when available; shell via RTK when installed (transparent).
+\`mc\` is a shell command: run it through your shell tool (Bash), never as a tool call of its own. Main checkouts are read-only — \`mc worktree <repo>\`, cd there, push before you finish. Full test/typecheck/build: \`mc heavy -- <cmd>\`. Prefer fff MCP tools for repo search when available; shell via RTK when installed (transparent).
 
 ${NO_SEND_RULE}`;
 
@@ -909,8 +910,12 @@ async function openSessionOnce(
   // Which computer it is on, when that is not the operator's own Mac: localhost, files, the browser
   // and dev servers all mean THAT machine (agents/_blocks/on-host.md). Nothing on the brain.
   const hostBlock = onHostBlock(targetHost);
+  // What is missing on this machine right now — the agent Chrome down, a python module, `mc` — as one
+  // line, so the agent does not spend turns finding out (terminal-preflight.ts). Local spawns only: a
+  // remote terminal's machine is not the one this would probe. Bounded; "" when all is well.
+  const preflight = remote ? "" : await terminalPreflight(ws);
   const sysArg = backend.appendsSystem
-    ? ([row.role === "lead" ? agentPrompt("lead") : null, leadBlock, isInboxAuto(row) ? INBOX_AUTO_RULES : null, FOCUS_CONTRACT, hostBlock, browserBlock(), artifactChoiceBlock(backend.name, opts.workspace_id), ctx, rel].filter(Boolean).join("\n\n") || null)
+    ? ([row.role === "lead" ? agentPrompt("lead") : null, leadBlock, isInboxAuto(row) ? INBOX_AUTO_RULES : null, FOCUS_CONTRACT, hostBlock, browserBlock(), artifactChoiceBlock(backend.name, opts.workspace_id), preflight, ctx, rel].filter(Boolean).join("\n\n") || null)
     : null;
   // Seed the conversation: the ticket context (or a passed seed) is typed in once the CLI has booted.
   // Defined here (a remote spec carries it) but, for a local terminal, still EVALUATED after the spawn
@@ -935,7 +940,7 @@ async function openSessionOnce(
     // contract alone into a bare exploratory chat).
     // A resumed chat already carries them from its first prompt: pasting them again would be a new turn.
     if (!backend.appendsSystem && !opts.resumeId && (seed || ctx)) {
-      const pre = [leadBlock, isInboxAuto(row) ? INBOX_AUTO_RULES : null, FOCUS_CONTRACT, hostBlock, browserBlock(), ctx].filter(Boolean).join("\n\n");
+      const pre = [leadBlock, isInboxAuto(row) ? INBOX_AUTO_RULES : null, FOCUS_CONTRACT, hostBlock, browserBlock(), preflight, ctx].filter(Boolean).join("\n\n");
       seed = pre + (seed ? `\n\n--- Your task ---\n${seed}` : "");
     }
     return seed;
@@ -1003,6 +1008,9 @@ async function openSessionOnce(
     // or a non-git folder (nowhere to claim a worktree from) stays writable.
     // A repo shared in from another workspace is no exception: its borrower claims a worktree too.
     const sharedCheckouts = opts.workspace_id ? mainCheckouts(reachable.map((r) => r.path)) : [];
+    // …with `.claude/worktrees` re-granted for claude's own subagent worktrees, usable only once
+    // `.claude` exists — which the deny would refuse the agent to create (agent-prep.ts).
+    if (backend.name === "claude-code" && mode !== "off") for (const c of sharedCheckouts) await ensureClaudeWorktreesDir(c);
     const doResume = !!(opts.resumeId || opts.resumeAgent);
     // Pin / resume id for CLIs that store the transcript under a UUID we choose (claude, cursor, grok).
     // Bus/Focus stay keyed by this Chronos id. Grok before pinning minted its own UUID under cwd —
