@@ -6,6 +6,7 @@ import { workspaces } from "./store/workspaces.js";
 import { wsTicketsDir, type SandboxMode } from "./sandbox.js";
 import { CONFIG } from "./config.js";
 import { resolveCriticDir } from "./repo-root.js";
+import { ensureOwnLandingDir, ownLandingDir } from "./landing-dir.js";
 
 // Hardens the inputs an API caller (or a compromised/buggy internal flow) can hand to a job/session
 // spawn — cwd, add_dirs, sandbox mode — so none of them can point a headless agent or PTY outside its
@@ -47,6 +48,13 @@ function allowedRoots(workspaceId?: string | null): Root[] {
     }
   }
   if (ws) {
+    // Its own Chronos-owned landing folder (landing-dir.ts): where its repo-less runs go when it has
+    // neither a landing dir nor a repo. Every other workspace denies it (store/workspaces.ts).
+    try {
+      roots.push({ path: fs.realpathSync(ownLandingDir(ws.id)) });
+    } catch {
+      // not created yet; skip it
+    }
     const ticketsDir = wsTicketsDir(ws.slug);
     try {
       roots.push({ path: fs.realpathSync(ticketsDir) });
@@ -71,6 +79,31 @@ function withinRoot(candidate: string, root: Root): boolean {
 }
 
 export type PathCheck = { ok: true; path: string } | { ok: false; reason: string };
+
+/**
+ * Where a repo-less run of this workspace lands: its `default_dir` (the folder holding its checkouts),
+ * else its first repo — the order a Desk terminal lands in (terminal.ts resolveCwd) — else its own
+ * Chronos-owned folder (landing-dir.ts). Never $HOME: a run there read the operator's home CLAUDE.md as
+ * its project's, his home auto-memory index (which names every workspace), and could write anywhere of
+ * his the sandbox did not deny.
+ */
+export function workspaceLandingDir(workspaceId: string): string {
+  const ws = workspaces.get(workspaceId);
+  if (ws?.default_dir && fs.existsSync(ws.default_dir)) return ws.default_dir;
+  const first = repos.list(workspaceId).find((r) => r.path && fs.existsSync(r.path));
+  if (first?.path) return first.path;
+  return ensureOwnLandingDir(workspaceId);
+}
+
+/** True when `cwd` is the operator's $HOME itself — what a repo-less job used to be given. */
+export function isHomeDir(cwd: string | null | undefined): boolean {
+  if (!cwd) return false;
+  try {
+    return fs.realpathSync(cwd) === fs.realpathSync(home);
+  } catch {
+    return path.resolve(cwd) === path.resolve(home);
+  }
+}
 
 // A client-supplied cwd must resolve inside a workspace's own repos/worktrees/landing dir/ticket dir
 // (or exactly $HOME). The reason is for API callers: a rejected path must come back as a 4xx that says

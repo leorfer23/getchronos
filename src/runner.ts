@@ -40,7 +40,7 @@ import { baseJobName } from "./job-name.js";
 import { jobRepo } from "./job-repo.js";
 import { childEnv } from "./child-env.js";
 import { egressEnforced, egressEnv, egressLocked, egressPolicy } from "./egress.js";
-import { clampSandbox } from "./spawn-guard.js";
+import { clampSandbox, isHomeDir, workspaceLandingDir } from "./spawn-guard.js";
 import { gatesPassed, parseGates, runGates } from "./gates.js";
 import { renderReplay } from "./replay.js";
 import { isStablePrefixMiss } from "./cache-health.js";
@@ -234,6 +234,12 @@ export async function execute(job: Job, runId: string): Promise<RunStatus> {
   // spawn prologue below (buildArgs/oneShot/interactiveArgs on a CloudBackend are required to throw —
   // see backends/types.ts CloudBackend — so this must run before anything reaches them).
   if (isCloudBackend(backend)) return executeCloud(job, runId, backend);
+  // A workspace's repo-less job runs in that workspace's landing dir, never $HOME (spawn-guard.ts
+  // workspaceLandingDir) — a row saved with $HOME before landing dirs existed included. A job pinned to
+  // another computer keeps the directory that host reported.
+  if (job.workspace_id && (!job.host_id || job.host_id === LOCAL_HOST_ID) && isHomeDir(job.cwd)) {
+    job = { ...job, cwd: workspaceLandingDir(job.workspace_id) };
+  }
   // A backend whose headless args can't reopen the prior transcript (--resume is claude-only; codex
   // resumes in oneShot but not buildArgs) used to degrade silently to a fresh session that had never
   // heard of the question it was resumed to act on. Instead: replay the prior run's event log into

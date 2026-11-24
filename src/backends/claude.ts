@@ -65,6 +65,16 @@ export function claudeAuthStatus(
   return value;
 }
 
+/**
+ * Claude Code's auto memory off, on every spawn Chronos makes (terminals, headless runs, one-shots;
+ * the warm personas carry it in PERSONA_ENV). Chronos memory is the system of record, and auto memory
+ * loads `<config dir>/projects/<slug of the cwd>/memory/MEMORY.md` into the first request: a run in
+ * $HOME on the operator's own profile loaded HIS personal index, which names every client. Documented
+ * at https://code.claude.com/docs/en/memory ("set CLAUDE_CODE_DISABLE_AUTO_MEMORY=1"); `0` would force
+ * it on, which is why every spawn sets it after the workspace's own vars.
+ */
+export const NO_AUTO_MEMORY: Readonly<Record<string, string>> = Object.freeze({ CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" });
+
 // Flags shared by buildArgs and steerArgs — everything AFTER the prompt/session/permissions core.
 function flagTail(job: Job): string[] {
   const args: string[] = [];
@@ -145,7 +155,7 @@ export const claudeBackend: AgentBackend = {
     args.push(...claudeDenyArgs()); // a one-shot helper reads untrusted text: it must not be able to send either
     if (model) args.push("--model", model);
     if (resumeSessionId) args.push("--resume", resumeSessionId);
-    return { cmd: CONFIG.claudeBin, args, env: claudeHomeEnv(configDir) };
+    return { cmd: CONFIG.claudeBin, args, env: { ...claudeHomeEnv(configDir), ...NO_AUTO_MEMORY } };
   },
 
   pinsSession: true,
@@ -179,7 +189,7 @@ export const claudeBackend: AgentBackend = {
   // value leaves the choice to Claude Code. Terminals and the warm executives keep their hour.
   env(job, configDir) {
     const ttl = job?.name ? headlessCacheTtl() : null;
-    return { ...claudeHomeEnv(configDir), CLAUDE_CODE_ARTIFACT: "1", ...(ttl ? { CLAUDE_CODE_PROMPT_CACHE_TTL: ttl } : {}) };
+    return { ...claudeHomeEnv(configDir), CLAUDE_CODE_ARTIFACT: "1", ...NO_AUTO_MEMORY, ...(ttl ? { CLAUDE_CODE_PROMPT_CACHE_TTL: ttl } : {}) };
   },
 
   parseLine: jsonLine,

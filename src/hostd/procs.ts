@@ -36,6 +36,7 @@ import { installMcCli, installMcSkill, syncAgentsMd } from "../agent-prep.js";
 import { ensureTrustedCwd } from "../claude-trust.js";
 import { sandboxAvailable, sandboxWrap, workspaceSandboxAllow } from "../sandbox.js";
 import { niceWrap } from "../machine.js";
+import { ensureOwnLandingDir } from "../landing-dir.js";
 import { withRuntimePath } from "../gates.js";
 import type { AgentBackend } from "../backends/types.js";
 import type { Job } from "../types.js";
@@ -211,7 +212,11 @@ export class HostProcs {
       if (!isDir(spec.cwd)) throw new Error(`working directory gone: ${spec.cwd} (worktree pruned?) — re-dispatch the ticket to rebuild it`);
       if (!insideCheckouts(spec.cwd, r.checkouts)) throw new Error(`${spec.cwd} is not a checkout or a worktree on this host`);
       cwd = spec.cwd;
-    } else cwd = r.repoPath ?? r.wsRepoPaths[0] ?? this.home;
+    } else {
+      // No repo and no checkout of the workspace here: its own landing folder under this host's home
+      // (landing-dir.ts), never the home itself. A workspace-less run is the operator's own.
+      cwd = r.repoPath ?? r.wsRepoPaths[0] ?? (spec.workspace ? ensureOwnLandingDir(spec.workspace.id, path.join(this.home, ".mc", "landing")) : this.home);
+    }
 
     // Brain-only files the run reads (the ticket markdown): into this checkout's gitignored `.mc/`.
     for (const f of spec.files ?? []) {

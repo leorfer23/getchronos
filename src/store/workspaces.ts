@@ -13,6 +13,7 @@ import { parseEnvFile } from "../env-file.js";
 import { expandHome, hasOwnGithub, operatorGhDir } from "../gh-env.js";
 import { defaultClaudeDir, isDefaultClaudeDir, ownClaudeConfig, ownCodexHome } from "../parity-env.js";
 import { workspaceVars } from "./workspace-vars.js";
+import { ownLandingDir } from "../landing-dir.js";
 
 /** A workspace's GitHub credential as its env carries it: its own (token or login dir) and that dir. */
 function githubOf(id: string, secretsFile: string | null): { own: boolean; dir: string | null } {
@@ -256,6 +257,8 @@ export const workspaces = {
     const extra: string[] = [];
     for (const o of others) {
       if (o.default_dir) extra.push(o.default_dir);
+      // …its own Chronos-owned landing folder, where its repo-less runs work (landing-dir.ts)…
+      extra.push(ownLandingDir(o.id));
       // …and what the visual critic rendered of its pages (visual-critic.ts), kept under its id.
       extra.push(path.join(notesRoot, o.slug), path.join(ticketsRoot, o.slug), path.join(criticRoot, o.id));
       if (o.config_dir && o.config_dir !== me?.config_dir) {

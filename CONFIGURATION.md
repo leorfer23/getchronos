@@ -272,6 +272,7 @@ so the checkout can live anywhere.
 | `CHRONOS_BROKER_FILE` | `<root>/.broker.json` | broker credentials (sandbox-denied) |
 | `CHRONOS_EGRESS_CA_DIR` | `<root>/ca` | the local TLS CA (its keys are sandbox-denied) |
 | `CHRONOS_ADMIN_TOKEN` | generated into `<root>/.admin-token` | the admin credential |
+| `CHRONOS_LANDING_ROOT` | `~/.mc/landing` | each workspace's own folder (`<dir>/<workspace id>`), where its repo-less runs land when it has neither a `default_dir` nor a repo — never `$HOME`; denied to every other workspace |
 
 Moving `CHRONOS_BROKER_FILE` or `CHRONOS_EGRESS_CA_DIR` moves the deny-list entry with it — that
 resolution is deliberate, so an operator cannot accidentally relocate a credential *out* of the

@@ -220,12 +220,13 @@ test("the backends spawn with what parity-env decides (HOME pointed at a fixture
   try {
     const { claudeBackend } = await import("./backends/claude.js");
     const { codexBackend } = await import("./backends/codex.js");
-    assert.deepEqual(claudeBackend.env({} as any, f.dir), { CLAUDE_CONFIG_DIR: f.dir, CLAUDE_CODE_ARTIFACT: "1" }, "not switched yet: as before");
+    const off = { CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" }; // every claude spawn, whatever its home
+    assert.deepEqual(claudeBackend.env({} as any, f.dir), { CLAUDE_CONFIG_DIR: f.dir, CLAUDE_CODE_ARTIFACT: "1", ...off }, "not switched yet: as before");
     assert.equal(switchClaudeHome("fix", { home: f.home, env: {} }).ok, true); // records into the test state file
-    assert.deepEqual(claudeBackend.env({} as any, f.dir), { CLAUDE_CODE_ARTIFACT: "1" });
-    assert.deepEqual(claudeBackend.oneShot({ prompt: "p", configDir: f.dir } as any).env, {});
+    assert.deepEqual(claudeBackend.env({} as any, f.dir), { CLAUDE_CODE_ARTIFACT: "1", ...off });
+    assert.deepEqual(claudeBackend.oneShot({ prompt: "p", configDir: f.dir } as any).env, off);
     const acme = path.join(f.home, ".claude-acme");
-    assert.deepEqual(claudeBackend.env({} as any, acme), { CLAUDE_CONFIG_DIR: acme, CLAUDE_CODE_ARTIFACT: "1" });
+    assert.deepEqual(claudeBackend.env({} as any, acme), { CLAUDE_CONFIG_DIR: acme, CLAUDE_CODE_ARTIFACT: "1", ...off });
     assert.deepEqual(codexBackend.env({} as any, f.dir), {}, "codex on ~/.codex, like the terminal");
     assert.deepEqual(codexBackend.env({} as any, acme), { CODEX_HOME: acme });
   } finally {
