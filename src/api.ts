@@ -2421,7 +2421,15 @@ export function startServer() {
       const name = req.params.name.toLowerCase();
       const n = agentMemory.agentMemoryNote(name, false, scope);
       if (!n) return res.json({ agent: name, workspace_id: scope, body: "", empty: true });
-      if (isOperator(req)) return res.json(publicNote(n));
+      if (isOperator(req)) {
+        // ?held=1: exactly the lines no prompt sees because they name another project — the list the
+        // operator moves into those projects' own memories (or briefs) before rewriting this one.
+        if (req.query.held !== undefined) {
+          const { held, lines } = agentMemory.visibleMemory(n);
+          return res.json({ agent: name, workspace_id: scope, held, lines });
+        }
+        return res.json(publicNote(n));
+      }
       // A Robert reads back what his prompt shows him: the shared memory without other projects' lines.
       const { body, held } = agentMemory.visibleMemory(n);
       res.json({ ...publicNote({ ...n, body }), ...(held ? { held } : {}) });

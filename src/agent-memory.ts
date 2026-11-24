@@ -144,33 +144,34 @@ export function namedWorkspace(text: string, homeId: string): string | null {
 
 /**
  * `body` minus every line that names a workspace other than `homeId`, and every section under a heading
- * that does. `held` counts the non-blank lines left out. The note itself is untouched: this is the view
- * a prompt — or a Robert reading it back — gets of the shared memory.
+ * that does. `held` counts the non-blank lines left out, `lines` are those lines verbatim (what the
+ * operator moves to their own projects). The note itself is untouched: this is the view a prompt — or a
+ * Robert reading it back — gets of the shared memory.
  */
-export function heldBack(body: string, homeId: string): { body: string; held: number } {
+export function heldBack(body: string, homeId: string): { body: string; held: number; lines: string[] } {
   const re = otherWorkspaceMatcher(homeId);
-  if (!re) return { body, held: 0 };
+  if (!re) return { body, held: 0, lines: [] };
   const keep: string[] = [];
-  let held = 0;
+  const lines: string[] = [];
   let heldLevel = 0; // the level of the heading being held; every line under it is held too
   for (const line of body.split("\n")) {
     const h = /^(#{1,6})\s/.exec(line);
-    if (h && heldLevel && h[1].length > heldLevel) { held++; continue; }
+    if (h && heldLevel && h[1].length > heldLevel) { lines.push(line); continue; }
     if (h) heldLevel = 0;
-    if (heldLevel) { if (line.trim()) held++; continue; }
+    if (heldLevel) { if (line.trim()) lines.push(line); continue; }
     if (re.test(line)) {
-      held++;
+      lines.push(line);
       if (h) heldLevel = h[1].length;
       continue;
     }
     keep.push(line);
   }
-  return { body: keep.join("\n"), held };
+  return { body: keep.join("\n"), held: lines.length, lines };
 }
 
 /** The note as a prompt (or a Robert) may see it: the shared memory held back, a project's own as it is. */
-export function visibleMemory(note: Note): { body: string; held: number } {
-  return isSharedHome({ id: note.workspace_id }) ? heldBack(note.body, note.workspace_id) : { body: note.body, held: 0 };
+export function visibleMemory(note: Note): { body: string; held: number; lines: string[] } {
+  return isSharedHome({ id: note.workspace_id }) ? heldBack(note.body, note.workspace_id) : { body: note.body, held: 0, lines: [] };
 }
 
 /** Fingerprint for "has this memory (or what it is shown as) changed since the warm process spawned". */

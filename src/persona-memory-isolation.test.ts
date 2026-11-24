@@ -233,6 +233,12 @@ test("over the API: the operator reads and rewrites any memory raw — the split
   assert.equal(raw.status, 200);
   assert.match(raw.json.body, new RegExp(SHARED_ACME));
   assert.equal(raw.json.held, undefined);
+  // …and, to split it, exactly what no prompt sees.
+  const held = await call("GET", "/agents/robert/memory?held=1", admin);
+  assert.equal(held.json.held, 5);
+  assert.ok(held.json.lines.some((l: string) => l.includes(SHARED_INITECH)) && held.json.lines.some((l: string) => l.includes(SHARED_ACME)));
+  assert.ok(!held.json.lines.some((l: string) => l.includes(OPERATOR)));
+  assert.equal((await call("GET", "/agents/robert/memory?held=1", asRobert(null))).json.lines, undefined, "the list is the operator's");
   assert.equal((await call("PUT", "/agents/robert/memory", admin, { body: `# Memory — robert\n\n- ${OPERATOR}\n` })).status, 200);
   assert.equal((await call("POST", `/workspaces/${A.id}/agents/robert/memory`, admin, { fact: SHARED_ACME, heading: "Moved from the shared memory" })).status, 201);
   assert.match(mem.agentMemoryNote("robert", false, A.id)!.body, new RegExp(SHARED_ACME));
