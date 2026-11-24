@@ -292,61 +292,40 @@
   body.no-terms:not(.mode-fleet) .chat-log, body.no-terms:not(.mode-fleet) .chat-ask, body.no-terms:not(.mode-fleet) .chat-work,
   body.no-terms:not(.mode-fleet) .chat-hint, body.no-terms:not(.mode-fleet) .chat-head { padding-left:max(14px, calc((100% - 820px) / 2)); padding-right:max(14px, calc((100% - 820px) / 2)); }
   .empty { color:var(--faint); padding:26px 10px; text-align:center; font-size:14px; }
-  /* Parked: a thought that is not a terminal yet. One line each; the body opens on click. */
-  .row.jot .t { font-weight:500; }
-  .row.jot .t .txt { flex:1; min-width:0; }
-  .row.jot.open .t .txt { white-space:normal; }
-  .row.jot .meta { font-size:12px; color:var(--faint); margin-top:1px; font-variant-numeric:tabular-nums; }
-  /* When an agent comes back to this note (src/jot-followup.ts): quiet when scheduled, amber when
-     due, green while the follow-up terminal is working on it. */
-  .row.jot .fu { flex:none; font:inherit; font-size:12px; font-weight:650; color:var(--accent); background:var(--accent-soft); border:0;
-    border-radius:999px; padding:0 8px; line-height:18px; cursor:pointer; white-space:nowrap; font-variant-numeric:tabular-nums; }
-  .row.jot .fu.due { color:var(--warn); background:color-mix(in srgb, var(--warn) 15%, transparent); }
-  .row.jot .fu.live { color:var(--ok); background:color-mix(in srgb, var(--ok) 15%, transparent); }
-  /* How close it is, readable before the title: due = amber, today = filled accent, later = outline. */
-  .row.jot .fu.today { color:var(--surface); background:var(--accent); }
-  .row.jot .fu.later { color:var(--muted); background:transparent; box-shadow:inset 0 0 0 1px var(--line); }
-  .row.jot.fu-due { background:color-mix(in srgb, var(--warn) 7%, transparent); }
-  .row.jot.fu-today { background:color-mix(in srgb, var(--accent) 6%, transparent); }
-  /* Folded, the Notes section still shows what is coming up — only the follow-ups, nothing else. */
-  .rail section#sec-parked.fold .rows { display:flex; }
-  #sec-parked.fold .row.jot:not(.has-fu), #sec-parked.fold .jot-day, #sec-parked.fold .empty { display:none; }
-  .row.jot:not(.open) .jot-more { display:none; }
-  .jot-check { margin:6px 0 0; font-size:12.5px; line-height:1.4; color:var(--muted); }
-  .jot-check b { color:var(--faint); font-weight:700; font-size:11px; text-transform:uppercase; letter-spacing:.03em; margin-right:5px; }
-  .jot-bar { display:flex; gap:4px; margin-top:8px; flex-wrap:wrap; }
-  .jot-bar button { border:1px solid var(--line); background:var(--surface); color:var(--muted); border-radius:7px; padding:2px 9px;
-    font:inherit; font-size:12.5px; font-weight:600; cursor:pointer; }
-  .jot-bar button:hover { color:var(--accent); border-color:var(--accent); }
-  .row.jot.editing .jot-view, .row.jot.editing .jot-check, .row.jot.editing .jot-bar { display:none; }
-  .jot-edit { display:flex; flex-direction:column; gap:6px; margin-top:6px; cursor:auto; }
-  .jot-edit input, .jot-edit textarea { font:inherit; font-size:13.5px; color:var(--ink); background:var(--bg); border:1px solid var(--accent);
-    border-radius:7px; padding:6px 8px; }
-  .jot-edit textarea { min-height:140px; resize:vertical; line-height:1.45; }
-  .jot-edit .row-btns { display:flex; gap:6px; justify-content:flex-end; align-items:center; }
-  .jot-edit .row-btns .hint { margin-right:auto; font-size:11.5px; color:var(--faint); }
-  .parked-q { display:block; width:calc(100% - 8px); margin:0 4px 6px; border:1px solid var(--line); background:var(--surface); color:var(--ink);
-    border-radius:8px; padding:5px 9px; font:inherit; font-size:13.5px; }
-  .rail section.fold .parked-q, .parked-q[hidden] { display:none; }
+  /* Waiting (rail): what is parked until something happens. A row is the work, then what it waits for;
+     on the right, when it next moves (accent), that it is due (amber), or how long it has waited (grey).
+     Fire now / Cancel take that spot on hover, so a glance down the list reads only the times. */
+  .wrow { display:grid; grid-template-columns:3px 16px minmax(0,1fr) auto; column-gap:8px; align-items:start; padding:6px 8px 6px 6px;
+    border-radius:9px; cursor:pointer; }
+  .wrow:hover, .wrow:focus-visible { background:var(--surface-2); outline:0; }
+  .wrow .stripe { align-self:stretch; border-radius:2px; background:var(--ws,var(--line)); margin:2px 0; }
+  .wrow .wi { font-size:13px; line-height:20px; text-align:center; color:var(--muted); }
+  .wrow .wm { min-width:0; }
+  .wrow .wt { font-size:14px; font-weight:600; line-height:20px; color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .wrow .wy { font-size:12.5px; line-height:17px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .wrow .wy .ws { font-size:10px; margin-right:6px; }
+  .wrow .wr { display:flex; align-items:center; min-height:20px; }
+  .wrow .wn { font-size:12.5px; line-height:20px; color:var(--faint); font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .wrow .wn.soon { color:var(--accent); font-weight:650; }
+  .wrow .wn.due { color:var(--warn); font-weight:650; }
+  .wrow .wn.now { color:var(--ok); font-weight:650; }
+  .wrow .wa { display:none; gap:2px; }
+  .wrow:hover .wa, .wrow:focus-within .wa { display:flex; }
+  .wrow:hover .wa:not(:empty) + .wn, .wrow:focus-within .wa:not(:empty) + .wn { display:none; }
+  .wrow .wa button { border:0; background:none; color:var(--muted); font:inherit; font-size:12.5px; font-weight:600; line-height:20px; padding:0 6px; border-radius:5px; white-space:nowrap; }
+  .wrow .wa button:hover { color:var(--accent); background:var(--accent-soft); }
+  .wrow .wa button.arm { color:var(--danger); background:var(--danger-soft); }
+  /* The workspace triggers (`mc trigger`) fold under the list: one line, the rows (static/desk-triggers.js) on a click. */
+  .wtrig { display:flex; align-items:center; gap:6px; width:100%; border:0; background:none; padding:6px 8px 4px 33px; font:inherit; font-size:12.5px;
+    font-weight:600; color:var(--muted); cursor:pointer; text-align:left; border-radius:8px; }
+  .wtrig:hover { color:var(--accent); }
+  #sec-wait .lp-row { padding:7px 6px; }
+  #sec-wait .lp-t { font-size:14px; }
+  #sec-wait .lp-then, #sec-wait .lp-meta { font-size:12.5px; }
   .fu-presets { display:flex; flex-wrap:wrap; gap:6px; }
   .fu-presets button { border:1px solid var(--line); background:var(--bg); color:var(--ink); border-radius:999px; padding:4px 12px;
     font:inherit; font-size:14px; cursor:pointer; }
   .fu-presets button.on { border-color:var(--accent); color:var(--accent); background:var(--accent-soft); }
-  .row.jot .acts { display:none; gap:2px; }
-  .row.jot:hover .acts { display:flex; }
-  .row.jot .acts button { border:0; background:none; color:var(--muted); font-size:12.5px; padding:0 5px; border-radius:4px; }
-  .row.jot .acts button:hover { color:var(--accent); background:var(--accent-soft); }
-  .row.jot .acts .del:hover { color:var(--danger); background:var(--danger-soft); }
-  .jot-view { margin:5px 0 2px; font-size:13px; line-height:1.45; color:var(--muted); white-space:pre-wrap; word-break:break-word; }
-  .jot-view .h { display:block; margin:6px 0 1px; font-size:11.5px; font-weight:700; letter-spacing:.03em; text-transform:uppercase; color:var(--faint); }
-  .jot-view .li { display:block; padding-left:12px; text-indent:-9px; }
-  .jot-view a { color:var(--accent); text-decoration:none; }
-  .jot-view code { font:12.5px ui-monospace,Menlo,monospace; background:var(--surface-2); padding:0 3px; border-radius:3px; }
-  .row.jot:not(.open) .jot-view { display:none; }
-  .jot-day[hidden] { display:none; }
-  .row.jot.pri-low .txt { opacity:.62; }
-  .jot-day { margin:8px 6px 2px; font-size:12px; font-weight:600; color:var(--muted); display:flex; align-items:center; gap:8px; }
-  .jot-day .rule { flex:1; height:1px; background:var(--line); }
 
   /* ── the stage ──────────────────────────────────────────────────────────────────────────── */
   .stage { flex:1; min-width:0; display:flex; flex-direction:column; background:var(--bg); border-top:3px solid var(--ws,transparent); }
@@ -459,155 +438,142 @@
   .fempty { color:var(--faint); font-size:14px; }
   .skel { background:linear-gradient(90deg, var(--surface-2), var(--line), var(--surface-2)); border-radius:6px; height:18px; margin:8px 0; opacity:.7; }
 
-  /* ── Focus: status · goal · talk · hand-off · what needs you ──────────────────────────────────
-     2026-10-28: the whole board in one view, full width, no scrolling to reach a button. Top: the
-     status strip — what it is doing right now, always in the same place. Middle: three columns read
-     left to right — the goal and its finish line, the talk, the hand-off(s); each scrolls inside and
-     ⤢ expands it over the board (Esc / ⤡ back). Bottom: the dock — every answer, approval and ship
-     button lives there and nowhere else. No timeline, no commands, no files: the raw terminal is ⌘E. */
-  .fx { margin:0; background:var(--surface); border:1px solid var(--line); border-radius:14px; padding:12px 16px 14px;
-    display:flex; flex-direction:column; min-height:0; min-width:0; overflow:hidden; }
-  .fx-body { flex:1 1 auto; min-height:0; overflow-y:auto; overscroll-behavior:contain; }
-  .fx-top { display:flex; align-items:center; gap:9px; flex-wrap:wrap; flex:none; margin-bottom:8px; font-size:12.5px; color:var(--muted); font-variant-numeric:tabular-nums; }
-  .fx-lbl { font-size:11.5px; font-weight:750; letter-spacing:.1em; text-transform:uppercase; color:var(--muted); }
+  /* ── Focus: what needs you · goal · talk ──────────────────────────────────────────────────────
+     2026-11-24, second pass: one status block on top — the state, what it is on, how far along, and the
+     one thing that needs you with the button that answers it — then the goal column (a filed hand-off
+     leads it) and Talk filling the rest. No card scrolls inside another: the goal column scrolls as one
+     when it outgrows the window, Talk scrolls itself, ⤢ gives a card the whole board (Esc / ⤡ back).
+     Type: 12 meta · 13 secondary · 15 body · 16–17.5 headline. Spacing on 4 / 8 / 12 / 16. Buttons, one
+     system: filled (.go) for the one that answers or ships, outline for the alternatives, a segmented
+     control and a switch for settings, plain links (.fx-link / .fx-exp) to move. Theme tokens only. */
+  .fx { margin:0; background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:12px 16px 14px;
+    display:flex; flex-direction:column; min-height:0; min-width:0; }
+  .fx-body { flex:1 1 auto; min-height:0; }
+  .fx-top { display:flex; align-items:center; gap:8px; flex-wrap:wrap; flex:none; margin-bottom:8px; font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums; }
+  .fx-lbl { font-size:11.5px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); }
   .fx-top .sp { flex:1; }
   .fx-top time, .fx-top .n { font:12px ui-monospace,Menlo,monospace; color:var(--faint); }
-  .fx-exp { border:1px solid var(--line); background:var(--bg); color:var(--muted); border-radius:7px; height:24px; padding:0 8px; font:inherit; font-size:12px; font-weight:650; cursor:pointer; }
-  .fx-exp:hover { color:var(--accent); border-color:var(--accent); }
-  .fx-chip { font-size:11.5px; font-weight:650; padding:2px 8px; border-radius:6px; background:var(--surface-2); color:var(--muted); }
+  .fx-exp, .fx-link { border:0; background:none; padding:0; color:var(--muted); font:inherit; font-size:12.5px; font-weight:600; cursor:pointer; white-space:nowrap; }
+  .fx-exp:hover, .fx-link:hover { color:var(--accent); }
+  .fx-btn { display:inline-flex; align-items:center; gap:6px; height:30px; padding:0 12px; border-radius:8px; border:1px solid var(--line); background:var(--surface);
+    color:var(--ink); font:inherit; font-size:13px; font-weight:600; cursor:pointer; white-space:nowrap; }
+  .fx-btn:hover { border-color:var(--accent); color:var(--accent); }
+  .fx-btn.sm { height:26px; padding:0 10px; font-size:12.5px; border-radius:7px; }
+  .fx-chip { font-size:11px; font-weight:700; letter-spacing:.04em; padding:2px 7px; border-radius:6px; background:var(--surface-2); color:var(--muted); }
   .fx-chip.ok { background:var(--accent-soft); color:var(--accent); }
   .fx-chip.warn { background:var(--warn-soft); color:var(--warn); }
-  .fx-sub { font-size:11.5px; font-weight:750; letter-spacing:.09em; text-transform:uppercase; color:var(--faint); margin:12px 0 6px; }
-  .fx a { color:var(--accent); overflow-wrap:anywhere; }
-  .fx code, .fx-dock code { font-family:ui-monospace,"SF Mono",Menlo,monospace; font-size:.9em; background:var(--surface-2); padding:0 4px; border-radius:4px; }
-  .fx-none { color:var(--faint); font-size:14.5px; }
-  .fx-warn { color:var(--warn); font-size:14.5px; }
-  /* The board: three columns on a wide stage, two below 1280px (talk over hand-off), one below 700px. */
-  .fx-grid { flex:1 1 0; min-height:0; display:grid; gap:12px; grid-template-columns:minmax(300px,.85fr) minmax(0,1.15fr) minmax(0,1.15fr); grid-template-rows:minmax(0,1fr); }
+  .fx-sub { font-size:11.5px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--faint); margin:12px 0 6px; }
+  .fx a, .fx-status a { color:var(--accent); overflow-wrap:anywhere; }
+  .fx code, .fx-status code { font-family:ui-monospace,"SF Mono",Menlo,monospace; font-size:.9em; background:var(--surface-2); padding:0 4px; border-radius:4px; }
+  .fx-none { color:var(--faint); font-size:14px; }
+  .fx-warn { color:var(--warn); font-size:14px; }
+  /* The board: the goal column and Talk. One column below 700px. */
+  .fx-grid { flex:1 1 0; min-height:0; display:grid; gap:12px; grid-template-columns:clamp(300px, 32%, 420px) minmax(0,1fr); grid-template-rows:minmax(0,1fr); }
   .fx-col { display:flex; flex-direction:column; gap:12px; min-height:0; min-width:0; }
-  .fx-col > .fx { flex:0 1 auto; }
-  .fx-col > .fx-talk, .fx-col > .fx-out { flex:1 1 0; }
-  .fx-col > .fx-out.wait { flex:0 1 auto; }
-  .fx-grid:not(.has-out) > .c2 { grid-column:2 / -1; }
-  @container (max-width:1280px) {
-    .fx-grid { grid-template-columns:minmax(280px,.8fr) minmax(0,1.2fr); grid-template-rows:minmax(0,1fr) minmax(0,1fr); }
-    .fx-grid:not(.has-out) { grid-template-rows:minmax(0,1fr); }
-    .fx-grid:not(.has-out) > .c1 { grid-row:1; }
-    .fx-grid > .c1 { grid-column:1; grid-row:1 / span 2; }
-    .fx-grid > .c2 { grid-column:2; grid-row:1; }
-    .fx-grid > .c3 { grid-column:2; grid-row:2; }
-  }
+  .fx-col.c1, .fx-col.c3 { overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; }
+  .fx-col.c1 > .fx, .fx-col.c3 > .fx { flex:none; }
+  .fx-col > .fx-talk { flex:1 1 0; overflow:hidden; }
+  .fx-talk .fx-body { overflow-y:auto; overscroll-behavior:contain; }
   @container (max-width:700px) {
     .fx-grid { display:flex; flex-direction:column; flex:none; }
-    .fx, .fx-body { overflow:visible; }
-    .fx-col > .fx-talk .fx-body, .fx-col > .fx-out .fx-body { max-height:60vh; overflow-y:auto; }
-    .fx-dock { position:sticky; bottom:0; }
+    .fx-col.c1, .fx-col.c3 { overflow:visible; }
+    .fx-col > .fx-talk { flex:none; }
+    .fx-talk .fx-body { max-height:60vh; }
   }
   /* A chat: nothing to finish, so no goal card — the talk is the board, a filed hand-off beside it. */
-  .fx-grid.fx-chat { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr); }
+  .fx-grid.fx-chat { grid-template-columns:minmax(0,1fr); }
   .fx-grid.fx-chat.has-out { grid-template-columns:minmax(0,1.7fr) minmax(0,1fr); }
   .fx-grid.fx-chat > .c2 { grid-column:1; grid-row:1; }
   .fx-grid.fx-chat > .c3 { grid-column:2; grid-row:1; }
   .fx-grid.fx-chat:not(.has-out) .fx-talk .fx-body { padding-inline:max(0px, calc((100% - 960px) / 2)); }
-  /* One card expanded: it takes the whole board; the status strip and the dock stay where they are. */
+  /* One card expanded: it takes the whole board; the status block stays where it is. */
   .fx-grid.exp { display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr); flex:1 1 0; }
-  .fx-grid.exp > .fx-col { grid-column:1; grid-row:1; }
+  .fx-grid.exp > .fx-col { grid-column:1; grid-row:1; overflow:hidden; }
   .fx-grid.exp > .fx-col:not(.holds-exp), .fx-grid.exp .fx-col > .fx:not(.exp) { display:none; }
-  .fx-grid.exp .fx.exp { flex:1 1 0; }
-  .fx-grid.exp .fx.exp .fx-body { max-height:none; overflow-y:auto; }
-  /* The status strip: what it is doing right now. Always on top, never scrolled away. */
-  .fx-status { flex:none; display:flex; align-items:center; gap:14px; min-height:58px; padding:9px 16px; border-radius:14px; background:var(--surface);
+  .fx-grid.exp .fx.exp { flex:1 1 0; overflow:hidden; }
+  .fx-grid.exp .fx.exp .fx-body { overflow-y:auto; overscroll-behavior:contain; }
+  /* The status block: always on top, never scrolled away. A filled pill and a tinted block when something
+     needs you; the need rows under a hairline; a quiet line last — is it printing, and the moves. */
+  .fx-status { flex:none; display:flex; flex-direction:column; gap:10px; padding:12px 16px; border-radius:12px; background:var(--surface);
     border:1px solid var(--line); border-left:4px solid var(--nc,var(--line)); }
-  .fx-status .st-l { flex:none; display:flex; align-items:center; gap:6px; font:12px ui-monospace,Menlo,monospace; color:var(--faint); }
-  .fx-status .st-l .ph { font-size:12px; line-height:22px; padding:0 9px; margin:0; }
-  .fx-status .st-m { flex:1; min-width:0; }
-  .fx-status .st-line { font-size:17px; font-weight:650; line-height:1.35; color:var(--ink); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .fx-status .fx-pulse { margin-top:2px; }
-  .fx-status .st-r { flex:none; display:flex; align-items:center; gap:10px; font-size:13.5px; color:var(--muted); font-variant-numeric:tabular-nums; }
-  .fx-status .st-r b { color:var(--ink); }
-  .fx-status .st-r .over { color:var(--warn); }
-  .fx-status.need { border-color:var(--nc); background:color-mix(in srgb, var(--nc) 9%, var(--surface)); }
-  .fx-status.need .st-line { color:var(--nc); }
-  .st-others { border:0; border-radius:999px; height:26px; padding:0 11px; background:var(--danger-soft); color:var(--danger); font:inherit; font-size:12.5px; font-weight:700; cursor:pointer; white-space:nowrap; }
-  .st-others:hover { background:var(--danger); color:var(--surface); }
-  /* The goal: the biggest words on the board. */
-  .fx-goal { border-top:3px solid var(--nc,var(--line)); }
-  .fx-title { margin:0; font-size:21px; line-height:1.3; font-weight:700; color:var(--ink); overflow-wrap:anywhere; }
-  .fx-title.none { color:var(--warn); font-weight:600; font-size:18px; }
-  .fx-from { margin-top:6px; font-size:13.5px; color:var(--muted); overflow-wrap:anywhere; }
-  .fx-checks { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:3px; }
-  .fx-checks li { display:grid; grid-template-columns:22px 1fr auto; column-gap:2px; font-size:15px; line-height:1.45; color:var(--ink); overflow-wrap:anywhere;
-    padding:2px 4px; margin:0 -4px; border-radius:6px; cursor:pointer; }
-  .fx-checks li:hover { background:var(--surface-2); }
-  .fx-checks li::before { content:"☐"; color:var(--faint); }
-  .fx-checks li.ok::before, .fx-goal.reached .fx-checks li::before { content:"✓"; color:var(--accent); font-weight:700; }
-  .fx-checks li.ok { color:var(--muted); }
-  .fx-checks li time { font:11.5px ui-monospace,Menlo,monospace; color:var(--faint); padding-top:3px; }
-  .fx-queue { list-style:none; margin:12px 0 0; padding:0; display:flex; flex-direction:column; gap:3px; }
-  .fx-queue li { font-size:13.5px; color:var(--muted); cursor:pointer; border-radius:5px; padding:1px 4px; margin-left:-4px; overflow-wrap:anywhere; }
-  .fx-queue li:hover { background:var(--surface-2); color:var(--ink); }
-  .fx-queue li.done { text-decoration:line-through; opacity:.55; }
-  .fx-queue li.now { color:var(--ink); font-weight:650; }
-  .fx-gadd { margin-top:6px; background:none; border:none; padding:2px 0; color:var(--faint); font:inherit; font-size:12.5px; cursor:pointer; }
-  .fx-gadd:hover { color:var(--accent); }
-  /* Progress: the agent's own step count — or, when it gave none, how many checks are met. */
-  .fx-foot { flex:none; }
-  .fx-prog { margin-top:12px; }
-  .fx-bar { height:10px; border-radius:6px; background:var(--surface-2); overflow:hidden; }
-  .fx-bar i { display:block; height:100%; background:var(--nc,var(--accent)); border-radius:6px; }
-  .fx-bar.unknown i { width:0; }
-  .fx-pmeta { display:flex; align-items:baseline; gap:10px; flex-wrap:wrap; margin-top:7px; font-size:14px; color:var(--muted); font-variant-numeric:tabular-nums; }
-  .fx-pmeta b { color:var(--ink); font-weight:700; }
-  .fx-pmeta .step { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .fx-pmeta .stale { color:var(--warn); }
-  /* What it may do at the end — the operator's to grant, per terminal, at spawn or here. */
-  .fx-ship { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-top:12px; padding-top:10px; border-top:1px solid var(--line); font-size:13.5px; color:var(--muted); }
-  .fx-ship .seg button { font-size:13.5px; padding:4px 11px; }
-  .fx-ship .seg button.arm { color:var(--warn); }
-  .fx-ship .fx-ac button.on { color:var(--accent); }
-  /* Decided so far: the questions already answered. */
-  .fx-hist { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:7px; }
-  .fx-hist li { display:grid; grid-template-columns:44px 1fr; column-gap:8px; font-size:14px; line-height:1.45; color:var(--muted); overflow-wrap:anywhere; }
-  .fx-hist time { font:12px ui-monospace,Menlo,monospace; color:var(--faint); padding-top:2px; }
-  .fx-hist .a { color:var(--ink); font-weight:600; }
-  .fx-more { border:0; background:none; color:var(--accent); font:inherit; font-size:12.5px; font-weight:650; padding:6px 0 0; cursor:pointer; }
-  /* The dock: everything that needs you, always at the bottom of the board. */
-  .fx-dock { flex:none; max-height:46%; overflow-y:auto; display:flex; flex-direction:column; gap:0; padding:4px 16px; border-radius:14px;
-    background:var(--surface); border:1px solid var(--line); }
-  .fx-dock.on { border-color:var(--dk,var(--p-decide)); box-shadow:0 0 0 1px var(--dk,var(--p-decide)); }
-  .fx-dock .dk-none { padding:10px 0; font-size:14px; color:var(--faint); }
-  .fx-q { padding:10px 0; border-top:1px solid var(--line); }
-  .fx-q:first-child { border-top:0; }
-  .fx-q .who { font-size:12.5px; color:var(--muted); margin-bottom:3px; }
+  .fx-status.hot { background:color-mix(in srgb, var(--nc) 5%, var(--surface)); border-color:color-mix(in srgb, var(--nc) 40%, var(--line)); border-left-color:var(--nc); }
+  .st-main { display:flex; align-items:center; gap:12px; min-width:0; }
+  .st-pill { flex:none; display:inline-flex; align-items:center; gap:6px; height:26px; padding:0 11px; border-radius:999px; font-size:13px; font-weight:700;
+    color:var(--nc); background:color-mix(in srgb, var(--nc) 13%, transparent); white-space:nowrap; }
+  .st-pill i { width:7px; height:7px; border-radius:50%; background:currentColor; }
+  .st-pill time { font:600 11.5px ui-monospace,Menlo,monospace; opacity:.75; }
+  .fx-status.hot .st-pill { background:var(--nc); color:var(--surface); }
+  body.blink .st-pill.live i { opacity:.3; }
+  .st-now { flex:1; min-width:0; font-size:16px; font-weight:650; line-height:1.35; color:var(--ink); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; cursor:pointer; }
+  .st-time { flex:none; display:flex; align-items:center; gap:12px; font-size:13px; color:var(--muted); font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .st-time .over { color:var(--warn); }
+  .st-prog { display:flex; align-items:center; gap:8px; }
+  .st-bar { width:96px; height:6px; border-radius:4px; background:var(--surface-2); overflow:hidden; }
+  .st-bar i { display:block; height:100%; background:var(--nc,var(--accent)); border-radius:4px; }
+  .st-prog b { color:var(--ink); font-weight:700; }
+  .st-prog b.stale { color:var(--warn); }
+  .st-meta { display:flex; align-items:center; gap:12px; min-width:0; font-size:12.5px; color:var(--muted); }
+  .st-meta .sp { flex:1; }
+  .st-meta .fx-pulse { min-width:0; }
+  .st-others { border:0; background:none; padding:0; color:var(--danger); font:inherit; font-size:12.5px; font-weight:700; cursor:pointer; white-space:nowrap; }
+  .st-others:hover { text-decoration:underline; }
+  .st-need { display:flex; flex-direction:column; border-top:1px solid color-mix(in srgb, var(--nc,var(--line)) 30%, var(--line)); max-height:min(46vh, 520px); overflow-y:auto; overscroll-behavior:contain; }
+  /* A narrow board: what it is on gets a line of its own under the pill and the clock; the story scrolls. */
+  @container (max-width:700px) {
+    .st-main { flex-wrap:wrap; row-gap:6px; }
+    .st-now { flex-basis:100%; order:2; white-space:normal; }
+    .st-need { max-height:none; overflow:visible; }
+    .st-meta { flex-wrap:wrap; }
+  }
+  /* A thing that needs you: who is asking, the question, its answers — the first filled. */
+  .fx-q { padding:12px 0 2px; }
+  .fx-q + .fx-q { border-top:1px solid var(--line); margin-top:10px; }
+  .fx-q .who { font-size:12.5px; color:var(--muted); margin-bottom:4px; }
   .fx-q .who b { color:var(--p-decide,var(--warn)); font-weight:700; }
   .fx-q.blocked .who b { color:var(--danger); }
   .fx-q.approve .who b { color:var(--accent); }
   /* Claude asking to use a tool: what it would run, as it would run it. */
   .fx-q .cmd { margin-top:6px; padding:7px 10px; border-radius:8px; background:var(--surface-2); color:var(--ink); font-family:ui-monospace,"SF Mono",Menlo,monospace;
-    font-size:13.5px; line-height:1.45; white-space:pre-wrap; overflow-wrap:anywhere; max-height:9em; overflow-y:auto; }
-  .fx-q .q { font-size:16.5px; line-height:1.4; font-weight:600; color:var(--ink); white-space:pre-wrap; overflow-wrap:anywhere; max-height:7.2em; overflow-y:auto; }
-  .fx-q .rec { margin-top:5px; font-size:14px; color:var(--muted); overflow-wrap:anywhere; }
+    font-size:13px; line-height:1.45; white-space:pre-wrap; overflow-wrap:anywhere; max-height:9em; overflow-y:auto; }
+  .fx-q .q { font-size:15px; line-height:1.45; font-weight:600; color:var(--ink); white-space:pre-wrap; overflow-wrap:anywhere; max-height:7.2em; overflow-y:auto; }
+  .fx-q .rec { margin-top:5px; font-size:13.5px; color:var(--muted); overflow-wrap:anywhere; }
   .fx-q .rec b { font-weight:650; color:var(--ink); }
-  /* Robert's auto-pick countdown on a question (src/autopick.ts), and "change" to call it off. */
-  .fx-q .auto { margin-top:6px; font-size:14px; color:var(--muted); overflow-wrap:anywhere; }
+  /* Robert's auto-pick countdown on a question (src/autopick.ts), and "change" — a plain link — to call it off
+     or, after he picked, to answer it yourself instead. */
+  .fx-q .auto { margin-top:6px; font-size:13.5px; color:var(--muted); overflow-wrap:anywhere; }
   .fx-q .auto b { font-weight:650; color:var(--ink); }
-  .fx-q .auto button, .fx-hist .chg { border:0; background:none; padding:0; color:var(--accent); font:inherit; font-size:13.5px; cursor:pointer; text-decoration:underline; }
-  .fx-opts { display:flex; flex-wrap:wrap; gap:8px; margin-top:9px; }
-  .fx-opts button { min-height:38px; padding:6px 16px; border-radius:9px; border:1px solid var(--line); background:var(--surface); color:var(--ink);
-    font-size:15px; font-weight:600; text-align:left; max-width:100%; overflow-wrap:anywhere; cursor:pointer; }
+  .fx-q .auto button, .fx-hist .chg, .g-pick .chg { border:0; background:none; padding:0; color:var(--accent); font:inherit; font-size:13px; font-weight:600;
+    cursor:pointer; text-decoration:underline; text-underline-offset:2px; }
+  /* What its last turn asked of you (its 80/20): the ask on one line, its answer beside it. */
+  .fx-q.turn { display:flex; align-items:center; gap:8px 16px; flex-wrap:wrap; }
+  .fx-q.turn .who { flex:none; margin:0; }
+  .fx-q.turn .q { flex:1 1 260px; min-width:0; white-space:normal; max-height:none; font-weight:500; }
+  .fx-q.turn .q b { font-weight:700; }
+  .fx-q.turn .q ol { margin:0; padding-left:20px; }
+  .fx-q.turn .tn-more { display:block; font-size:12.5px; font-weight:500; color:var(--muted); }
+  .fx-q.turn .fx-opts { margin:0; flex:none; }
+  .fx-q.approve .ho-prs { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; margin-top:6px; font-size:12.5px; }
+  .fx-q.approve .ho-prs .vchip { height:24px; font-size:12.5px; }
+  .fx-q.approve .ho-prs .ci { font-weight:650; color:var(--muted); }
+  .fx-q.approve .ho-prs .ci.passing { color:var(--accent); } .fx-q.approve .ho-prs .ci.failing { color:var(--danger); } .fx-q.approve .ho-prs .ci.pending { color:var(--warn); }
+  .fx-opts { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+  .fx-opts button { min-height:34px; padding:6px 14px; border-radius:8px; border:1px solid var(--line); background:var(--surface); color:var(--ink);
+    font:inherit; font-size:14px; font-weight:600; line-height:1.3; text-align:left; max-width:100%; overflow-wrap:anywhere; cursor:pointer; }
   .fx-opts button:hover { border-color:var(--accent); color:var(--accent); background:var(--accent-soft); }
   .fx-opts button.go { background:var(--accent); border-color:var(--accent); color:var(--accent-ink); }
+  .fx-opts button.go:hover { background:color-mix(in srgb, var(--accent) 88%, var(--ink)); color:var(--accent-ink); }
   .fx-opts button.no:hover { border-color:var(--danger); color:var(--danger); background:var(--danger-soft); }
   .fx-opts button kbd { font:inherit; font-size:11.5px; color:var(--faint); margin-right:6px; }
-  .fx-opts input { flex:1; min-width:180px; min-height:38px; padding:6px 12px; border-radius:9px; border:1px solid var(--line); background:var(--bg); color:var(--ink); font:inherit; font-size:15px; }
+  .fx-opts button.go kbd { color:inherit; opacity:.7; }
+  .fx-opts input { flex:1; min-width:180px; min-height:34px; padding:6px 12px; border-radius:8px; border:1px solid var(--line); background:var(--bg); color:var(--ink); font:inherit; font-size:14px; }
   .fx-opts input:focus { outline:0; border-color:var(--accent); }
   /* A question dialog open in its CLI: a button per answer, its description under it, side by side. */
-  .fx-choices { display:grid; grid-template-columns:repeat(auto-fit, minmax(230px, 1fr)); gap:8px; margin-top:9px; }
+  .fx-choices { display:grid; grid-template-columns:repeat(auto-fit, minmax(230px, 1fr)); gap:8px; margin-top:10px; }
   .fx-choice { display:flex; flex-wrap:wrap; align-content:flex-start; align-items:baseline; gap:3px 10px; padding:9px 13px; border-radius:10px; border:1px solid var(--line); background:var(--surface);
     color:var(--ink); font:inherit; text-align:left; cursor:pointer; }
-  .fx-choice b { font-size:15px; font-weight:650; }
-  .fx-choice em { font-style:normal; font-size:11.5px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--accent); }
-  .fx-choice span { flex-basis:100%; font-size:13.5px; line-height:1.4; color:var(--muted); overflow-wrap:anywhere; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
+  .fx-choice b { font-size:14.5px; font-weight:650; }
+  .fx-choice em { font-style:normal; font-size:11px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--accent); }
+  .fx-choice span { flex-basis:100%; font-size:13px; line-height:1.4; color:var(--muted); overflow-wrap:anywhere; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
   .fx-choice:hover:not([disabled]) { border-color:var(--accent); background:var(--accent-soft); }
   .fx-choice.best { border-color:var(--accent); }
   .fx-choice[disabled] { cursor:default; opacity:.6; }
@@ -616,14 +582,14 @@
   .fx-choice.tick.on { border-color:var(--accent); background:var(--accent-soft); }
   .fx-choice.tick.on b::before { content:"☑ "; color:var(--accent); }
   /* Shipping: merge/deploy was approved and it is on it — a turning glyph off the page's 1Hz clock. */
-  .fx-q.ship .q { display:flex; align-items:baseline; gap:10px; font-size:16px; }
+  .fx-q.ship .q { display:flex; align-items:baseline; gap:10px; font-size:15px; }
   .fx-q.ship .spin { font-style:normal; color:var(--accent); font-size:18px; width:18px; text-align:center; }
   .fx-q.ship .q span { font-weight:500; color:var(--muted); font-size:14px; }
   /* A command it asked you to run (`mc ask-run`): its why, the command in a box you can edit, Run / Don't;
      then "running…" and its exit code with the end of the output. Theme tokens only. */
-  .fx-q.runask .q { font-size:15.5px; }
+  .fx-q.runask .q { font-size:15px; }
   .fx-q.runask textarea { display:block; width:100%; box-sizing:border-box; margin-top:7px; padding:8px 10px; border-radius:8px; border:1px solid var(--line);
-    background:var(--surface-2); color:var(--ink); font-family:ui-monospace,"SF Mono",Menlo,monospace; font-size:13.5px; line-height:1.45; resize:vertical; min-height:3.4em; max-height:18em; }
+    background:var(--surface-2); color:var(--ink); font-family:ui-monospace,"SF Mono",Menlo,monospace; font-size:13px; line-height:1.45; resize:vertical; min-height:3.4em; max-height:18em; }
   .fx-q.runask textarea:focus { outline:0; border-color:var(--accent); }
   .fx-q.runask .ra-note { margin-top:5px; font-size:12.5px; color:var(--muted); overflow-wrap:anywhere; }
   .fx-q.runask .ra-note.left { color:var(--p-decide,var(--warn)); font-weight:650; }
@@ -631,10 +597,81 @@
   .fx-q.runask .fx-opts button[disabled] { cursor:default; background:var(--surface); border-color:var(--line); color:var(--faint); }
   .fx-q.runask.running .who b, .fx-q.runask.done .who b { color:var(--ok); }
   .fx-q.runask.failed .who b { color:var(--danger); }
-  .fx-q.runask.running .q, .fx-q.runask.done .q, .fx-q.runask.failed .q { font-family:ui-monospace,"SF Mono",Menlo,monospace; font-size:13.5px; font-weight:500; }
+  .fx-q.runask.running .q, .fx-q.runask.done .q, .fx-q.runask.failed .q { font-family:ui-monospace,"SF Mono",Menlo,monospace; font-size:13px; font-weight:500; }
   .fx-q.runask .spin { font-style:normal; color:var(--accent); margin-right:8px; }
   .fx-q.runask pre.ra-tail { margin:7px 0 0; padding:7px 10px; border-radius:8px; background:var(--surface-2); color:var(--ink); font-family:ui-monospace,"SF Mono",Menlo,monospace;
     font-size:12.5px; line-height:1.4; white-space:pre-wrap; overflow-wrap:anywhere; max-height:11em; overflow-y:auto; }
+  /* The goal: the title leads at 17.5px, two lines until you open it; nothing in the card scrolls. */
+  .fx-goal { border-top:3px solid var(--nc,var(--line)); }
+  .g-head { display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:8px; }
+  .g-head .n, .g-head .g-fold { margin-left:auto; }
+  .g-head .n { font:12px ui-monospace,Menlo,monospace; color:var(--faint); }
+  .fx-goal.compact { cursor:pointer; padding-bottom:12px; }
+  .fx-goal.compact:hover { border-color:var(--muted); }
+  .fx-goal.compact .g-head { margin-bottom:4px; }
+  .fx-goal.compact .g-car { margin-left:8px; font-size:12px; color:var(--faint); }
+  .fx-goal.compact .g-n { margin-left:auto; }
+  .fx-title.one { display:block; font-size:15px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .fx-title { margin:0; font-size:17.5px; line-height:1.35; font-weight:650; color:var(--ink); overflow-wrap:anywhere; cursor:pointer;
+    display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .fx-title.full { display:block; overflow:visible; }
+  .fx-title.short { cursor:default; }
+  .fx-title.none { display:block; color:var(--warn); font-weight:600; font-size:16px; cursor:default; }
+  .fx-from { margin-top:6px; font-size:13px; color:var(--muted); overflow-wrap:anywhere; }
+  .g-asked { display:flex; align-items:baseline; gap:8px; width:100%; min-width:0; margin-top:6px; padding:0; border:0; background:none; font:inherit; font-size:13px;
+    color:var(--muted); text-align:left; cursor:pointer; }
+  .g-asked .q { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .g-asked.open .q { white-space:normal; overflow-wrap:anywhere; }
+  .g-asked .k { flex:none; font-size:12px; color:var(--faint); }
+  .g-asked:hover .k { color:var(--accent); }
+  .g-sec { display:flex; align-items:baseline; gap:8px; margin:16px 0 6px; }
+  .g-n { margin-left:auto; font:600 12.5px ui-monospace,Menlo,monospace; color:var(--muted); }
+  .g-n.ok { color:var(--accent); }
+  .fx-checks { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:2px; }
+  .fx-checks li { display:grid; grid-template-columns:20px minmax(0,1fr) auto; column-gap:4px; font-size:14px; line-height:1.45; color:var(--ink); overflow-wrap:anywhere;
+    padding:3px 4px; margin:0 -4px; border-radius:6px; cursor:pointer; }
+  .fx-checks li:hover { background:var(--surface-2); }
+  .fx-checks li::before { content:"○"; color:var(--faint); }
+  .fx-checks li.ok::before { content:"✓"; color:var(--accent); font-weight:700; }
+  .fx-checks li.ok { color:var(--muted); }
+  .fx-checks li time { font:11.5px ui-monospace,Menlo,monospace; color:var(--faint); padding-top:2px; }
+  .g-more { margin-top:4px; }
+  .fx-queue { list-style:none; margin:12px 0 0; padding:0; display:flex; flex-direction:column; gap:3px; }
+  .fx-queue li { font-size:13px; color:var(--muted); cursor:pointer; border-radius:5px; padding:1px 4px; margin-left:-4px; overflow-wrap:anywhere; }
+  .fx-queue li:hover { background:var(--surface-2); color:var(--ink); }
+  .fx-queue li.done { text-decoration:line-through; opacity:.55; }
+  .fx-queue li.now { color:var(--ink); font-weight:650; }
+  .fx-gadd { margin-top:6px; align-self:flex-start; background:none; border:none; padding:2px 0; color:var(--faint); font:inherit; font-size:12.5px; cursor:pointer; }
+  .fx-gadd:hover { color:var(--accent); }
+  /* What was decided: one line until opened. */
+  .g-dec { margin-top:14px; padding-top:12px; border-top:1px solid var(--line); }
+  .g-dec-t { display:flex; align-items:baseline; gap:8px; width:100%; padding:0; border:0; background:none; font:inherit; cursor:pointer; text-align:left; }
+  .g-dec-t .g-n { margin-left:0; }
+  .g-dec-t .g-car { margin-left:auto; font-size:12px; color:var(--faint); }
+  .g-dec-t:hover .fx-lbl, .g-dec-t:hover .g-car { color:var(--accent); }
+  .g-pick { margin-top:6px; font-size:13px; line-height:1.45; color:var(--muted); overflow-wrap:anywhere; }
+  .g-pick b { font-weight:650; color:var(--ink); }
+  .fx-goal.compact .g-pick { margin-top:4px; }
+  .fx-hist { list-style:none; margin:8px 0 0; padding:0; display:flex; flex-direction:column; gap:6px; }
+  .fx-hist li { display:grid; grid-template-columns:44px 1fr; column-gap:8px; font-size:13.5px; line-height:1.45; color:var(--muted); overflow-wrap:anywhere; }
+  .fx-hist time { font:12px ui-monospace,Menlo,monospace; color:var(--faint); padding-top:2px; }
+  .fx-hist .a { color:var(--ink); font-weight:600; }
+  .fx-more { border:0; background:none; color:var(--accent); font:inherit; font-size:12.5px; font-weight:650; padding:6px 0 0; cursor:pointer; }
+  /* Settings: what it may do at the end (segmented), whether Robert closes it (a switch). */
+  .g-set { display:flex; flex-direction:column; gap:10px; margin-top:14px; padding-top:12px; border-top:1px solid var(--line); }
+  .g-field { display:flex; flex-direction:column; gap:6px; }
+  .g-row { display:flex; align-items:center; gap:8px; min-width:0; }
+  .g-k { flex:none; font-size:12.5px; color:var(--muted); }
+  .g-v { margin-left:auto; font-size:12.5px; color:var(--faint); }
+  .g-ship { display:flex; width:100%; }
+  .g-ship button { flex:1 1 auto; font-size:12.5px; padding:4px 8px; text-align:center; white-space:nowrap; }
+  .g-ship button.on { background:var(--surface); color:var(--ink); font-weight:700; box-shadow:0 0 0 1px var(--line), var(--shadow); }
+  .g-ship button.arm { color:var(--warn); }
+  .fx-tgl { position:relative; flex:none; width:34px; height:20px; padding:0; border:0; border-radius:999px; background:var(--line); cursor:pointer; }
+  .fx-tgl i { position:absolute; top:2px; left:2px; width:16px; height:16px; border-radius:50%; background:var(--surface); box-shadow:var(--shadow); }
+  .fx-tgl[aria-checked="true"] { background:var(--accent); }
+  .fx-tgl[aria-checked="true"] i { left:16px; }
+  .fx-tgl:focus-visible, .g-ship button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
   /* Talk: a chat — your lines on the right, everything it says on the left, each with its time; what it
      ran between two messages is one quiet line; while it works, what it is on now is the last line. */
   .fx-talk .fx-body { display:flex; flex-direction:column; gap:12px; }
@@ -691,10 +728,8 @@
   .fx-act li.err span { color:var(--danger); }
   .fx-act li.ch { margin:6px 0 2px; }
   .fx-act li.ch span { font-size:11.5px; font-weight:750; letter-spacing:.08em; text-transform:uppercase; color:var(--faint); }
-  .fx-status .st-m { cursor:pointer; }
-  .fx-status .fx-how { white-space:nowrap; }
   /* Is it working: printing now (the dot blinks off the page's 1Hz clock) or quiet since when. */
-  .fx-pulse { display:flex; align-items:baseline; gap:8px; font-size:13px; color:var(--muted); font-variant-numeric:tabular-nums; min-width:0; }
+  .fx-pulse { display:flex; align-items:baseline; gap:8px; font-size:12.5px; color:var(--muted); font-variant-numeric:tabular-nums; min-width:0; }
   .fx-pulse i { flex:none; width:8px; height:8px; border-radius:50%; background:var(--faint); align-self:center; }
   .fx-pulse.on i { background:var(--p-work,var(--accent)); }
   body.blink .fx-pulse.on i { opacity:.3; }
@@ -703,8 +738,8 @@
   .fx-pulse .what { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-family:ui-monospace,Menlo,monospace; font-size:12.5px; }
   .fx-pulse time { flex:none; font:12px ui-monospace,Menlo,monospace; color:var(--faint); }
   /* The hand-off(s): the newest in full, the earlier ones folded under it. */
-  .fx-out.ready { border-color:var(--accent); }
-  .fx-sum { font-size:16.5px; line-height:1.5; color:var(--ink); overflow-wrap:anywhere; }
+  .fx-out.ready { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); }
+  .fx-sum { font-size:15px; line-height:1.5; color:var(--ink); overflow-wrap:anywhere; }
   .fx-sum p { margin:0 0 6px; } .fx-sum p:last-child { margin:0; }
   .fx-list { margin:0; padding-left:20px; display:flex; flex-direction:column; gap:4px; font-size:14.5px; line-height:1.45; color:var(--ink); }
   .fx-proof { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:4px; }
@@ -989,9 +1024,8 @@
   .log-asked, .log-sum { font-size:13px; color:var(--muted); margin-top:3px; }
   .log-right { display:flex; align-items:center; gap:8px; }
   .log-cost { font-size:13px; color:var(--faint); font-variant-numeric:tabular-nums; }
-  /* Open loops (⏰ in the bar): what is still open that no live terminal is asking about — parked work,
-     booked follow-ups, unanswered questions, then what runs on a clock (folded). One list, soonest first. */
-  #dlg-loops { width:min(820px,94vw); }
+  /* List rows (the artifacts dialog; trigger rows under the rail's Waiting): an icon, the words, then the
+     row's own buttons. Born in the ⏰ Open loops dialog, which the rail's Waiting list replaced. */
   .loops { display:flex; flex-direction:column; max-height:72vh; overflow-y:auto; overscroll-behavior:contain; margin:0 -6px; }
   .lp-sec { display:flex; align-items:center; gap:8px; margin:14px 6px 4px; font-size:11.5px; font-weight:750; letter-spacing:.09em; text-transform:uppercase; color:var(--faint); }
   .lp-sec:first-child { margin-top:2px; }
@@ -1017,7 +1051,7 @@
   .lp-opts button:hover { border-color:var(--accent); color:var(--accent); background:var(--accent-soft); }
   .lp-opts input { flex:1; min-width:180px; height:30px; padding:0 10px; border-radius:8px; border:1px solid var(--line); background:var(--bg); color:var(--ink); font:inherit; font-size:13.5px; }
   .lp-none { padding:18px 6px; font-size:14.5px; color:var(--faint); }
-  /* Workspace triggers in Open loops (static/desk-triggers.js): one switch per row; an off row reads dimmed. */
+  /* Workspace triggers (static/desk-triggers.js), under the rail's Waiting: one switch per row; an off row reads dimmed. */
   .tg-off .lp-t, .tg-off .lp-then { color:var(--faint); }
   .lp-acts button.tg-sw { min-width:52px; }
   .lp-acts button.tg-sw.on { border-color:var(--ok); color:var(--ok); background:var(--accent-soft); }
@@ -1054,14 +1088,6 @@
   .plan-row textarea { width:100%; min-height:40px; resize:vertical; font-size:14.5px; line-height:1.4; font-family:inherit; padding:5px 7px; border:1px solid var(--line); border-radius:6px; background:var(--surface-2); color:var(--ink); }
   .plan-row textarea:focus { outline:0; border-color:var(--accent); }
   .plan-row.off textarea { display:none; }
-  /* Start the day lists every workspace, so a row is one line: the tick, the name, the steer beside it. */
-  .plan-rows.compact { gap:5px; max-height:60vh; }
-  .plan-rows.compact .plan-row { flex-direction:row; align-items:center; gap:10px; padding:5px 9px; }
-  .plan-rows.compact .plan-row label.head { flex:0 0 190px; min-width:0; }
-  .plan-rows.compact .plan-row label.head .prof { display:none; }
-  .plan-rows.compact .plan-row textarea { flex:1; min-height:0; height:32px; resize:none; }
-  .plan-rows.compact .plan-row.off textarea { display:block; visibility:hidden; }
-  .plan-rows.compact .plan-row.off label.head { color:var(--faint); }
 
   #dlg-quick { width:min(620px,94vw); }
   .qa-rows { display:flex; flex-direction:column; gap:8px; max-height:54vh; overflow:auto; }
@@ -1788,9 +1814,7 @@
   <button class="mchip" id="mac" hidden></button>
   <div class="usage" id="usage" title="Subscription usage — click for every profile and window"></div>
   <div class="tools">
-    <button class="icon" id="btn-startday" title="Start the day — one terminal per workspace proposes today's work">☀️</button>
     <button class="icon" id="btn-robert" title="Robert (⌘K)" data-an="title">🤖</button><span class="fab-unread" id="fab-unread" hidden></span>
-    <button class="icon" id="btn-loops" title="Open loops — work parked on something, follow-ups, unanswered questions, what runs on a clock (L)">⏰</button><span class="fab-unread loops-n" id="loops-n" hidden></span>
     <button class="icon" id="btn-more" title="More">⋯</button>
   </div>
 </header>
@@ -1807,7 +1831,10 @@
     <!-- Terminals the daemon opened on its own that need nothing from you yet (src/background.ts). Folded by
          default; one comes up onto the rail by itself the moment it needs you. -->
     <section id="sec-bg" class="fold" hidden><h3 title="Opened on their own (inbox, job check, Ship, triggers, follow-ups) and nothing for you yet. One moves up to the rail by itself when it needs you; one that finishes with nothing for you closes itself and shows in Recent."><span>Background</span><span class="n" id="bg-n"></span><span class="rule"></span></h3><div class="rows" id="bg"></div></section>
-    <section id="sec-parked" class="fold"><h3><span>Notes</span><span class="n" id="parked-n"></span><span class="rule"></span><button class="add" id="btn-note" title="Park a thought">+ note</button></h3><input class="parked-q" id="parked-q" type="search" placeholder="Filter notes…" autocomplete="off" hidden><div class="rows" id="parked"></div></section>
+    <!-- Waiting: what is parked until something happens — work waiting on a condition (`mc when`), a
+         follow-up booked for a time, a terminal waiting on something outside it. One row each, soonest
+         first; hidden when nothing waits. L comes here. -->
+    <section id="sec-wait" hidden><h3 tabindex="0" title="Parked until something happens: a PR, another terminal, a time, a script, a follow-up. Click a row to open its terminal (L)"><span>Waiting</span><span class="n" id="wait-n"></span><span class="rule"></span></h3><div class="rows" id="wait"></div></section>
     <!-- The terminals that have ended, newest first. Not triage — the rail stays live-only — but the
          20 you most likely want to reread or reopen, folded away until you ask for them. -->
     <section id="sec-recent" class="fold"><h3><span>Recent</span><span class="n" id="recent-n"></span><span class="rule"></span></h3><div class="rows" id="recent"></div></section>
@@ -1965,20 +1992,6 @@
   </form>
 </dialog>
 
-<dialog id="dlg-note">
-  <form class="dlg" method="dialog" id="form-note">
-    <h3>Park a thought</h3>
-    <label>Client <select name="workspace_id" id="n-ws"></select></label>
-    <label>What is it? <input name="title" required autocomplete="off"></label>
-    <label>Everything you know so far <span class="hint">— handed to the agent as its first prompt when you run it</span>
-      <textarea name="body" rows="4"></textarea></label>
-    <label>Follow up <span class="hint">— an agent opens a terminal on it then, checks, and writes back</span>
-      <select name="follow" id="n-follow"></select></label>
-    <label id="n-check-l" hidden>What should it check? <span class="hint">— optional</span><input name="check" autocomplete="off"></label>
-    <div class="actions"><button class="btn" type="button" id="n-cancel">Cancel</button><button class="btn primary" value="ok">Park</button></div>
-  </form>
-</dialog>
-
 <dialog id="dlg-follow">
   <form class="dlg" method="dialog" id="form-follow">
     <h3>⏰ Follow up</h3>
@@ -2056,13 +2069,6 @@
   </div>
 </dialog>
 
-<dialog id="dlg-loops">
-  <div class="dlg">
-    <h3>Open loops <span class="hint" id="loops-sum"></span><button class="icon" id="loops-close" title="Close (⎋)" style="margin-left:auto">✕</button></h3>
-    <div id="loops-body" class="loops"></div>
-  </div>
-</dialog>
-
 <dialog id="dlg-keys">
   <div class="dlg">
     <h3>Keys</h3>
@@ -2076,7 +2082,7 @@
       <div><kbd>S</kbd><span>¿Cómo venimos? — it sends you a status summary in Talk, even mid-step</span></div>
       <div><kbd>C</kbd><span>continue a finished turn · <kbd>E</kbd> Esc into it (interrupts the turn)</span></div>
       <div><kbd>N</kbd><span>new terminal: pick CLI + model, type what it should do, ⏎ · empty ⏎ = blank · <kbd>⇧N</kbd> the full dialog</span></div>
-      <div><kbd>L</kbd><span>open loops: parked work, follow-ups, unanswered questions, what runs on a clock</span></div>
+      <div><kbd>L</kbd><span>waiting: the rail's list of work parked until something happens — a PR, another terminal, a time, a follow-up</span></div>
       <div><kbd>P</kbd><span>artifacts: every page agents published — sort them, find one, drag them into your own order</span></div>
       <div><kbd>⇧L</kbd><span>new terminal, as a Lead — opens and drives its own terminals for this goal</span></div>
       <div><kbd>X</kbd><span>close the terminal you are in (goal done + kill; twice while it is working)</span></div>
@@ -2128,25 +2134,6 @@
     <div class="actions">
       <button class="btn" type="button" id="plan-cancel">Cancel</button>
       <button class="btn primary" value="ok" id="plan-ok">Plan</button>
-    </div>
-  </form>
-</dialog>
-
-<!-- Start the day. One terminal per workspace you leave ticked (all of them, until you untick one);
-     each reads what happened since you last worked there and proposes today's work, then waits. -->
-<dialog id="dlg-startday">
-  <form class="dlg" method="dialog" id="form-startday">
-    <h3>Start the day
-      <label style="margin-left:auto;display:flex;flex-direction:row;align-items:center;gap:6px;font-size:13px;font-weight:500;text-transform:none;letter-spacing:0;cursor:pointer">
-        <input type="checkbox" id="start-all"> all
-      </label>
-    </h3>
-    <div class="hint" style="font-size:13.5px;color:var(--muted)">Each ticked workspace gets a terminal. It reads the inbox, the tracker,
-      Slack and that client's other tools, the last work here and the PRs, then proposes today's work and waits for you.</div>
-    <div class="plan-rows compact" id="start-rows"></div>
-    <div class="actions">
-      <button class="btn" type="button" id="start-cancel">Cancel</button>
-      <button class="btn primary" value="ok" id="start-ok">Start</button>
     </div>
   </form>
 </dialog>
@@ -2421,11 +2408,10 @@ const S = {
   notified: new Map(), notifyCount: new Map(), answered: new Map(),
   dismissed: new Set(readJson("desk-dismissed", [])),
   leadOpen: new Set(readJson("desk-lead-open", [])), // Leads whose workers are unfolded on the rail
-  jotOpen: new Set(),
   focus: new Map(),                   // session id → last plain-English line from the Focus feed
   panes: new Map(),                   // at most one: the stage's xterm
   font: Number(localStorage.getItem("desk-font")) || 15,
-  fold: readJson("desk-fold", { parked: true, recent: true }),
+  fold: readJson("desk-fold", { recent: true }),          // folded rail sections: recent (default), bg, wait
   armDone: 0,                         // "close all done" asks once; the second click within 3s does it
   ended: [],                          // the newest ended terminals, for the rail's Recent section
   stickEnded: false,                  // you chose an ended terminal (Recent, the log, a link): keep it on the stage
@@ -2606,18 +2592,18 @@ async function load() {
 function render() {
   renderCounts();
   renderRail();
-  renderParked();
+  renderWait();
   renderRecent();
   loadRecent();
   ensureActive();
   renderStage();
   syncBadge();
-  loopsBadge();
   DeskCockpit.refresh(4000); // a terminal opened or ended: its PRs may have moved (renderCounts repaints the rest)
 }
 function renderCounts() {
   const live = S.sessions.filter((s) => s.live && !S.dismissed.has(s.id) && !bgOf(s));
-  const n = (...ph) => live.filter((s) => ph.includes(phaseOf(s))).length;
+  // One whose last turn's 80/20 asks you is counted once — as needing you, not also by its phase.
+  const n = (...ph) => live.filter((s) => ph.includes(phaseOf(s)) && !needOf(s)?.turn).length;
   const need = live.filter((s) => needOf(s)).length, blocked = n("blocked"), turn = n("your_turn"), waiting = n("waiting"), working = n("working"), stalled = n("stalled");
   AskCard.recount();
   const parts = [];
@@ -2709,13 +2695,14 @@ function paintRow(el, s) {
     fold.setAttribute("aria-expanded", String(open));
     fold.title = (open ? "Fold" : "Show") + " the " + kids.length + " worker" + (kids.length === 1 ? "" : "s") + " under this Lead" + (hot ? ` · ${hot} need${hot === 1 ? "s" : ""} you` : "");
   } else if (s.role === "lead" && s.workers) { wk.hidden = false; wk.textContent = "⧗ " + s.workers; wk.title = s.workers + " worker" + (s.workers === 1 ? "" : "s") + " under this Lead"; }
-  const l = oneLiner(s);
+  // While its last turn's 80/20 asks you for something, the row says so, as Focus does (shownChip).
+  const l = need?.turn ? { text: plainLine(need.turn.text), cls: "decide" } : oneLiner(s);
   const line = qs(".l", el);
   line.className = "l " + l.cls; line.title = l.text;
   if (s.live) {
     const txt = document.createElement("span"); txt.className = "lt"; txt.textContent = l.text;
-    line.replaceChildren(phChip(ph), txt);
-    line.title = (PH_WORD[ph] || ph) + (l.text ? " — " + l.text : "");
+    line.replaceChildren(shownChip(s, need), txt);
+    line.title = (need?.turn ? "needs you" : PH_WORD[ph] || ph) + (l.text ? " — " + l.text : "");
   } else line.textContent = l.text;
   const q = qs(".asks", el);
   q.hidden = !need;
@@ -2908,7 +2895,7 @@ function renderStage() {
   const u = s.usage || {};
   const ph = phaseOf(s);
   const bits = [
-    s.live ? `${phChip(ph).outerHTML}<span title="in this state for">${esc(age(new Date(phaseSince(s)).toISOString()))}</span>` : `<b>ended</b> ${esc(age(s.ended_at || s.created_at))}`,
+    s.live ? `${shownChip(s).outerHTML}<span title="in this state for">${esc(age(new Date(phaseSince(s)).toISOString()))}</span>` : `<b>ended</b> ${esc(age(s.ended_at || s.created_at))}`,
   ].filter(Boolean);
   if (s.live && s.status?.subagents) bits.push(`<span title="Running in the background — you can still talk to it">⧗ ${s.status.subagents} in the background</span>`);
   if (s.live && s.status?.progress) bits.push(`${s.status.progress.n}/${s.status.progress.of}`);
@@ -3042,16 +3029,20 @@ function tidyLinks(root) {
     a.target = "_blank"; a.rel = "noopener";
   }
 }
-// ── Focus: goal → decisions → talk → hand-off ────────────────────────────────────────────────
-// Four cards, read top down (2026-10-28): what this terminal is for and how we will know it is
-// done — with how far along it is, how long it has run, and whether it is printing right now — then
-// every decision it needs from you, then Talk (each line you sent it beside what it answered: a
-// question mid-run, a brainstorm), then the hand-off you approve the merge/deploy from. The agent
-// feeds them with `mc` calls (FOCUS_CONTRACT in src/terminal.ts says which and when): `mc goal set
-// --done-when`, `mc progress --eta`, `mc ask-robert` or its CLI's question tool, `mc outcome`.
+// ── Focus: what needs you → goal → talk ──────────────────────────────────────────────────────
+// One status block on top, then two columns (2026-11-24, second pass): the status says the state, what it
+// is on, how far along, and — when something needs you — that one thing with the button that answers it,
+// fed by the same sources the agent answers to: its open asks and dialogs, a wall, its hand-off, and the
+// 👉 Next / ❓ Decide lines of the "## 80/20" block its last turn closed with. Under it, the goal on the
+// left (the finish line, what was decided, what it may do at the end; a filed hand-off leads the column)
+// and Talk on the right. The agent feeds them with `mc` calls (FOCUS_CONTRACT in src/terminal.ts says which
+// and when): `mc goal set --done-when`, `mc progress --eta`, `mc ask-robert` or its CLI's question tool,
+// `mc outcome`.
 //
-// What is NOT here any more: the timeline, the commands, the files it touched, the narration. "I
-// don't need the raw terminal to see what the agent is doing" — the raw terminal is ⌘E away.
+// What is NOT here: the timeline, the commands, the files it touched, the narration — the raw terminal is
+// ⌘E away. No card scrolls inside another, and settings never look like buttons: one filled button per
+// block (the one that answers or ships), outlines for the alternatives, a segmented control and a switch
+// for what it may do, plain links to move.
 const runSince = (s) => Date.parse(s.created_at) || 0;
 const elapsedOf = (at) => (at ? TermCompanion.elapsed(Date.now() - at) : "");
 const etaWord = (at) => {
@@ -3064,12 +3055,6 @@ const SHIP_TIP = {
   ask: "It opens the PR and stops — you approve the merge and any deploy from its hand-off",
   merge: "It may merge its own PR once checks are green — it still asks before a deploy",
   deploy: "It may merge its own PR once checks are green AND deploy it, without asking",
-};
-// What lands in the hand-off when it is done, by shape of work — so an empty card still says what to expect.
-const EXPECT = {
-  pr: "Lands here when it is done: a plain summary, what changed, proof for each check above (screenshots for anything you can see), and the PR — with the buttons to approve it.",
-  investigation: "Lands here when it is done: the answer, and the evidence behind it.",
-  qa: "Lands here when it is done: the verdict — what passed, what failed, and how to reproduce each failure.",
 };
 // What the hand-off buttons approve. The page names only the button; the daemon resolves what it covers —
 // the PRs on that hand-off and the commit each is at — records it, and types a line naming them into the
@@ -3102,7 +3087,8 @@ async function goalsLoad(id, total) {
 const D = { id: null, asks: [], outcome: null, earlier: [], shown: [], dialog: null, dialogAuto: null, dialogPicks: [], override: null, at: 0, busy: false, sig: "", all: false, armShip: 0, drafts: new Map() };
 // The board's layout: which card is expanded over it (null = the whole board), which earlier hand-offs
 // are open, and where each scrolling card was — a repaint rebuilds the cards and must not jump them.
-const FX = { id: null, exp: null, hopen: new Set(), scroll: new Map(), zoom: new Set(), actAll: false, pin: new Map() };
+const FX = { id: null, exp: null, hopen: new Set(), scroll: new Map(), zoom: new Set(), actAll: false, pin: new Map(),
+  gopen: false, gfull: false, gasked: false, gchecks: false, gdec: false }; // the goal card's folds: open under a hand-off, whole title, your words, every check, decisions
 const decisionsSig = (s) => [s.id, s.status?.phase, s.status?.asks || 0, s.status?.line || "", s.outcome_at || "", s.shown_at || "", s.state, s.prompt?.question || ""].join("|");
 async function decisionsLoad(s, force) {
   if (!s) return;
@@ -3121,9 +3107,12 @@ async function decisionsLoad(s, force) {
   }
 }
 
-// ① The goal: what it is for, the finish line ticked check by check, how far along, and what it may
-// do at the end. What it is doing right now is the status strip's, above the board.
-function focusGoal(s) {
+// ① The goal: what it is for, its finish line check by check, what was decided, and what it may do at the
+// end. No scroll of its own and no clipped lines: the title takes two lines (all of it on a click), every
+// check shows (past five, "+N more"), the decisions fold to one line. How far along and what it is doing
+// right now are the status block's, above the board.
+const GOAL_CHECKS = 5;
+function focusGoal(s, under) {
   const ph = phaseOf(s);
   const started = s.spawn_goal || s.first_prompt || "";
   const goal = s.goal || "";
@@ -3134,26 +3123,36 @@ function focusGoal(s) {
   const reached = !!done && (ph === "review" || !s.live);
   const checks = Array.isArray(s.done_when) ? s.done_when : [];
   const met = checks.map((_, i) => (Array.isArray(s.done_checked) ? s.done_checked[i] : null) || null);
-  const nMet = met.filter(Boolean).length;
-  const st = (s.live && s.status) || {};
-  const p = st.progress && st.progress.of > 0 ? st.progress : null;
-  // The bar is the agent's own step count; with none, the share of the finish line that is met.
-  const pct = reached ? 100 : p ? Math.max(0, Math.min(100, Math.round((p.n / p.of) * 100))) : checks.length ? Math.round((nMet / checks.length) * 100) : 0;
-  const top = [
-    `<span class="fx-lbl">Goal</span>`,
-    s.goal_kind ? `<span class="fx-chip" title="${esc(KIND_TIP[s.goal_kind] || "")}">${esc(s.goal_kind === "investigation" ? "investigation" : s.goal_kind.toUpperCase())}</span>` : "",
-    done ? `<span class="fx-chip ok" title="the agent ticked this goal off">✓ reached ${esc(TermCompanion.hhmm(done))}</span>` : "",
-    s.goals_total > 1 ? `<span class="n" title="goals ticked off">${s.goals_done}/${s.goals_total}</span>` : "",
-  ].join("");
-  const title = goal || started;
-  const titleHtml = title
-    ? `<h2 class="fx-title">${esc(clip(title, 300))}</h2>`
-    : `<h2 class="fx-title none">What is this terminal for?</h2>`;
+  const nMet = reached ? checks.length : met.filter(Boolean).length;
+  const head = (s.goal_kind
+    ? `<span class="fx-chip" title="${esc(KIND_TIP[s.goal_kind] || "")}">${esc(s.goal_kind === "investigation" ? "Investigation" : s.goal_kind.toUpperCase())}</span>`
+    : `<span class="fx-lbl">Goal</span>`)
+    + (done ? `<span class="fx-chip ok" title="the agent ticked this goal off">✓ reached ${esc(TermCompanion.hhmm(done))}</span>` : "")
+    + (s.goals_total > 1 ? `<span class="n" title="goals ticked off">${s.goals_done}/${s.goals_total} goals</span>` : "");
+  const t = goal || started;
+  const hist = decidedRows(s);
+  // Under a filed hand-off the goal is one line — the hand-off's proof answers its finish line — and opens on a click.
+  if (under && !FX.gopen)
+    return `<section class="fx fx-goal compact" style="--nc:${COMP_PH_COLOR[ph] || "var(--line)"}" data-gopen title="The goal: its finish line, what was decided, what it may do at the end">`
+      + `<div class="g-head">${head}${checks.length ? `<span class="g-n${nMet === checks.length ? " ok" : ""}" title="finish-line checks met">${nMet}/${checks.length}</span>` : ""}<span class="g-car">▸</span></div>`
+      + `<div class="fx-title one">${esc(clip(t || "What is this terminal for?", 300))}</div>${pickLine(hist, s)}</section>`;
+  // Two lines hold about sixty characters at this size: only a longer title opens on a click.
+  const titleHtml = !t ? `<h2 class="fx-title none">What is this terminal for?</h2>`
+    : t.length > 60 ? `<h2 class="fx-title${FX.gfull ? " full" : ""}" data-gfull title="${FX.gfull ? "Click to fold" : "Click for all of it"}">${esc(clip(t, 600))}</h2>`
+    : `<h2 class="fx-title short">${esc(t)}</h2>`;
   const undefinedNote = !goal && s.live ? `<div class="fx-from">Not confirmed yet — the agent asks you what done looks like before it starts.</div>` : "";
+  // The words you opened it with, when its goal says something else: one line, all of it on a click.
+  const asked = drift
+    ? `<button type="button" class="g-asked${FX.gasked ? " open" : ""}" data-gasked title="What you typed when you opened it"><span class="q">“${esc(clip(started, FX.gasked ? 1200 : 240))}”</span><span class="k">you asked ${FX.gasked ? "▾" : "▸"}</span></button>`
+    : "";
+  const all = FX.gchecks || checks.length <= GOAL_CHECKS + 1; // "+1 more" would hide one line behind a line
+  const shown = all ? checks : checks.slice(0, GOAL_CHECKS);
   const finish = checks.length
-    ? `<div class="fx-sub">Done when · ${reached ? checks.length : nMet}/${checks.length}</div><ul class="fx-checks">${checks.map((c, i) =>
-      `<li class="${met[i] ? "ok" : ""}" data-check="${i + 1}" title="${met[i] ? "met " + esc(TermCompanion.hhmm(Date.parse(met[i]) || 0)) + " — click to untick" : "click to tick it off yourself"}"><span>${esc(c)}</span>${met[i] ? `<time>${esc(TermCompanion.hhmm(Date.parse(met[i]) || 0))}</time>` : ""}</li>`).join("")}</ul>`
-    : `<div class="fx-sub">Done when</div><div class="fx-warn">${s.live ? "No finish line yet — the agent sets it with you before it starts." : "No finish line was written."}</div>`;
+    ? `<div class="g-sec"><span class="fx-lbl">Finish line</span><span class="g-n${nMet === checks.length ? " ok" : ""}" title="checks met">${nMet}/${checks.length}</span></div>`
+      + `<ul class="fx-checks">${shown.map((c, i) =>
+        `<li class="${met[i] || reached ? "ok" : ""}" data-check="${i + 1}" title="${met[i] ? "met " + esc(TermCompanion.hhmm(Date.parse(met[i]) || 0)) + " — click to untick" : "click to tick it off yourself"}"><span>${esc(c)}</span>${met[i] ? `<time>${esc(TermCompanion.hhmm(Date.parse(met[i]) || 0))}</time>` : ""}</li>`).join("")}</ul>`
+      + (checks.length > GOAL_CHECKS + 1 ? `<button type="button" class="fx-link g-more" data-gchecks>${FX.gchecks ? "fewer" : `+${checks.length - GOAL_CHECKS} more`}</button>` : "")
+    : `<div class="g-sec"><span class="fx-lbl">Finish line</span></div><div class="fx-warn">${s.live ? "None yet — the agent sets it with you before it starts." : "No finish line was written."}</div>`;
   if (s.goals_total > 1) goalsLoad(s.id, s.goals_total);
   const queue = GOALS.id === s.id && s.goals_total > 1 ? GOALS.items : [];
   const nowSeq = queue.find((x) => !x.done_at)?.seq ?? -1;
@@ -3161,34 +3160,26 @@ function focusGoal(s) {
     ? `<ol class="fx-queue">` + queue.map((g) => `<li class="${g.done_at ? "done" : g.seq === nowSeq ? "now" : ""}" data-gtick="${esc(g.id)}" title="${g.done_at ? "click to untick" : "click to tick this one off"}">${g.done_at ? "✓" : "·"} ${esc(clip(g.text, 160))}</li>`).join("") + `</ol>`
     : "";
   const addRow = s.live && goal ? `<button type="button" class="fx-gadd" data-gadd>+ another goal</button>` : "";
-  const step = p ? `<b>${esc(p.n)}/${esc(p.of)}</b><span class="step" title="${esc(p.label || "")}">${esc(p.label || "")}</span>`
-    : reached ? `<b>done</b><span class="step"></span>`
-    : checks.length && nMet ? `<b>${nMet}/${checks.length}</b><span class="step">checks met</span>`
-    : `<span class="step">${s.live ? "no steps reported yet" : ""}</span>`;
-  // How long since it last moved its board: a bar that has not moved in a while is a bar to distrust.
-  const tickAt = Math.max(0, ...met.map((t) => (t ? Date.parse(t) || 0 : 0)));
-  const moved = Math.max(p?.at || 0, tickAt);
-  const fresh = s.live && !reached && moved
-    ? `<span class="${Date.now() - moved > 10 * 60000 ? "stale" : ""}" title="when it last moved its progress or ticked a check">updated <time data-clock="ago" data-at="${moved}" data-suffix=" ago">${esc(elapsedOf(moved))} ago</time></span>`
-    : "";
-  const prog = `<div class="fx-prog"><div class="fx-bar${p || reached || nMet ? "" : " unknown"}" title="the agent's own step count (mc progress), else the checks it has met (mc goal check)"><i style="width:${pct}%"></i></div>`
-    + `<div class="fx-pmeta">${step}${fresh}</div></div>`;
-  const cur = s.ship || "ask";
-  const armed = Date.now() - D.armShip < 2500;
-  const ship = s.live
-    ? `<div class="fx-ship"><span>When it's done</span><span class="seg">`
-      + ["ask", "merge", "deploy"].map((k) => `<button type="button" data-ship="${k}" class="${cur === k ? "on" : ""}${k === "deploy" && armed ? " arm" : ""}" title="${esc(SHIP_TIP[k])}">${k === "deploy" && armed ? "Deploy too? click again" : SHIP_WORD[k]}</button>`).join("")
-      + `</span>`
-      // Auto-close (src/auto-close.ts): Robert checks it when it says it is done, and closes it.
-      + `<span class="seg fx-ac"><button type="button" data-autoclose class="${s.auto_close ? "on" : ""}" title="${esc(s.auto_close ? "On: when it says its goal is done, Robert checks it and closes it. Click to keep it open." : "Off: click and Robert closes it once he has checked its goal is met. Typing auto-close to it does the same.")}">${s.auto_close ? "✓ Close when done" : "Close when done"}</button></span>`
+  // What was decided (decidedRows): one line until you open it — with Robert's newest pick on it while folded,
+  // and its "change". Your own lines are in Talk, each beside what it said back.
+  const decided = hist.length
+    ? `<div class="g-dec${FX.gdec ? " open" : ""}"><button type="button" class="g-dec-t" data-gdec title="${FX.gdec ? "Fold" : "What it asked and what was answered"}"><span class="fx-lbl">Decisions</span><span class="g-n">${hist.length}</span><span class="g-car">${FX.gdec ? "▾" : "▸"}</span></button>`
+      + (FX.gdec ? `<ul class="fx-hist">` + hist.map((h) => `<li><time>${esc(h.at ? TermCompanion.hhmm(h.at) : "")}</time><span>${h.html}</span></li>`).join("") + `</ul>` : pickLine(hist, s))
       + `</div>`
     : "";
-  return `<section class="fx fx-goal${reached ? " reached" : ""}" style="--nc:${COMP_PH_COLOR[ph] || "var(--line)"}"><div class="fx-top">${top}</div>`
-    + `<div class="fx-body" data-keep="goal">` + titleHtml + undefinedNote
-    + (drift ? `<div class="fx-from">You asked: “${esc(clip(started, 220))}”</div>` : "")
-    + finish + queueHtml + addRow + `</div>`
-    // The bar and the permission are the card's footer: a long finish line scrolls, they never do.
-    + `<div class="fx-foot">${prog}${ship}</div></section>`;
+  // What it may do at the end, and whether Robert closes it then: settings, so a segmented control and a
+  // switch — never buttons that look like the ones that act.
+  const cur = s.ship || "ask";
+  const armed = Date.now() - D.armShip < 2500;
+  const set = s.live
+    ? `<div class="g-set"><div class="g-field"><span class="g-k" id="g-ship-k">When it's done</span><span class="seg g-ship" role="radiogroup" aria-labelledby="g-ship-k">`
+      + ["ask", "merge", "deploy"].map((k) => `<button type="button" role="radio" aria-checked="${cur === k}" data-ship="${k}" class="${cur === k ? "on" : ""}${k === "deploy" && armed ? " arm" : ""}" title="${esc(SHIP_TIP[k])}">${k === "deploy" && armed ? "Deploy too? again" : SHIP_WORD[k]}</button>`).join("")
+      + `</span></div>`
+      // Auto-close (src/auto-close.ts): Robert checks it when it says it is done, and closes it.
+      + `<div class="g-row"><span class="g-k" id="g-ac-k">Close when done</span><span class="g-v">${s.auto_close ? "Robert closes it" : "stays open"}</span><button type="button" class="fx-tgl" role="switch" aria-checked="${!!s.auto_close}" aria-labelledby="g-ac-k" data-autoclose title="${esc(s.auto_close ? "On: when it says its goal is done, Robert checks it and closes it. Click to keep it open." : "Off: click and Robert closes it once he has checked its goal is met. Typing auto-close to it does the same.")}"><i></i></button></div></div>`
+    : "";
+  return `<section class="fx fx-goal${reached ? " reached" : ""}" style="--nc:${COMP_PH_COLOR[ph] || "var(--line)"}"><div class="g-head">${head}${under ? `<button type="button" class="fx-link g-fold" data-gopen title="Fold it back to a line">fold ▴</button>` : ""}</div>`
+    + titleHtml + undefinedNote + asked + finish + queueHtml + addRow + decided + set + `</section>`;
 }
 
 const DAEMON_LINE = /^\s*(?:\/[a-z]|\[chronos\b)/i;
@@ -3220,9 +3211,21 @@ function needOf(s) {
   if (his) return { k: "decide", word: rn(his > 1 ? `Robert asks ${his}` : "Robert asks"), robert: true };
   if (ph === "decide" || asks) return { k: "decide", word: asks > 1 ? asks + " questions" : "answer" };
   if (s.handoff && !SHIPPING.has(s.id)) return { k: "approve", word: "approve" };
+  // Its last turn's 80/20 asked you for something: it needs you, whatever its phase reads (turnAskShown).
+  const ta = turnAskShown(s);
+  if (ta) return { k: "decide", word: ta.kind === "decide" ? "your call" : "your move", turn: ta };
   return null;
 }
-const NEED_COLOR = { blocked: "var(--danger)", decide: "var(--p-decide)", approve: "var(--accent)" };
+// The chip a terminal wears on its rail row and in the header: its phase — or "needs you" while its last turn's
+// 80/20 asks you for something, the word Focus's status block says (2026-11-24: "WORKING" on the row and in the
+// header over a block that said "Needs you" was the very inconsistency he flagged).
+function shownChip(s, need = needOf(s)) {
+  const ph = phaseOf(s);
+  if (!need?.turn || ph === "blocked" || ph === "decide") return phChip(ph);
+  const el = phChip("decide");
+  el.lastChild.textContent = "needs you";
+  return el;
+}
 
 // Merge / deploy approved from the dock: the agent is on it. Kept per terminal (and across a reload)
 // until its hand-off says it shipped, its PRs are merged, or the terminal ends — so the click never
@@ -3245,35 +3248,140 @@ function shipState(s) {
   return { ...x, stale: Date.now() - x.at > 45 * 60000 };
 }
 
-// The status strip: what it is doing right now, always on top of the board. When it needs you, it says
-// so in the need's colour and points at the dock; when other terminals need you, it says how many.
+// What the last turn asked of you, in its own closing block: the 👉 Next lines (what you must do) and the
+// ❓ Decide lines (your call) of the "## 80/20" it ended with — the block src/focus.ts splits off as the
+// turn's "result" event and reads the ✅ Result line from (PR #157). It stands until you type to it again:
+// your next line answers it or moves on, and its next turn closes with a new block. So the board never says
+// "nothing needs you" while the agent's last words asked you for something (2026-11-24: "Nothing needs you
+// right now" sat under "👉 Next: Connect the VPN and tell me 'listo'").
+const NEXT_RE = /^👉\ufe0f?\s*(?:[*_]*\s*next\s*[*_]*\s*:?\s*[*_]*)?\s*/i;
+const DECIDE_RE = /^❓\ufe0f?\s*(?:[*_]*\s*decide\s*[*_]*\s*:?\s*[*_]*)?\s*/i;
+const BLOCK_LINE_RE = /^(?:✅|👉|❓|⚠|🔀)/;
+function block8020(text) {
+  const out = { next: [], decide: [] };
+  let cur = null;
+  for (const raw of String(text || "").split("\n")) {
+    const l = raw.trim();
+    if (!l) continue;
+    if (l.startsWith("👉")) { cur = out.next; const r = l.replace(NEXT_RE, ""); if (r) cur.push(r); continue; }
+    if (l.startsWith("❓")) { cur = out.decide; const r = l.replace(DECIDE_RE, ""); if (r) cur.push(r); continue; }
+    if (BLOCK_LINE_RE.test(l)) { cur = null; continue; } // ✅ Result, ⚠️ Watch out, 🔀 Git end a list
+    if (cur) cur.push(l.replace(/^(?:\d+[.)]|[-*•])\s+/, ""));
+  }
+  return out;
+}
+function turnAsk(evs) {
+  for (let i = (evs || []).length - 1; i >= 0; i--) {
+    const e = evs[i];
+    if (e.kind === "user") { if (SYS_LINE.test(e.text) || DAEMON_LINE.test(e.text)) continue; return null; }
+    if (e.kind === "result") { const b = block8020(e.text); return b.next.length || b.decide.length ? { ...b, at: e.ts || 0 } : null; }
+  }
+  return null;
+}
+// The terminal on stage's ask, as Focus shows it: a line of yours still on its way into the transcript already
+// answered it.
+function turnAskFor(s) {
+  const t = F.id === s.id ? turnAsk(F.events) : null;
+  return t && !(T.id === s.id && T.pending.some((x) => x.at >= (t.at || 0))) ? t : null;
+}
+// The ask any terminal's last turn left you, { kind, text }: the terminal on stage reads its own events (exactly
+// what Focus shows); any other row reads the daemon's status.turn_ask (src/term-status.ts turnAskOf).
+function turnAskShown(s) {
+  if (!s?.live) return null;
+  if (F.id === s.id && F.loaded) {
+    const t = turnAskFor(s);
+    return t ? { kind: t.decide.length ? "decide" : "next", text: (t.decide.length ? t.decide : t.next)[0] } : null;
+  }
+  return s.status?.turn_ask || null;
+}
+// Its bold words are the answer (the contract asks for bold actions and bold options, its pick first).
+const mdInline = (t) => esc(String(t || "")).replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/`([^`]+)`/g, "<code>$1</code>");
+// One button per option, in its order: an option it bolds again ("I'd **dual-write**") is not a second button.
+const decideOptions = (t) => { const seen = new Map(); for (const m of String(t || "").matchAll(/\*\*([^*]{2,80})\*\*/g)) { const o = m[1].trim().replace(/[.?!:]+$/, ""); if (o && !seen.has(o.toLowerCase())) seen.set(o.toLowerCase(), o); } return [...seen.values()].slice(0, 4); };
+// "Listo" is how the operator closes a 👉 Next that was his to do; the agent carries on from there.
+const DONE_SAY = "Listo, seguí.";
+function turnNeedHtml(t) {
+  const decide = t.decide.length > 0;
+  const items = decide ? t.decide : t.next;
+  const list = items.length === 1 ? mdInline(items[0])
+    : `<ol>${items.slice(0, 3).map((x) => `<li>${mdInline(x)}</li>`).join("")}</ol>` + (items.length > 3 ? `<span class="tn-more">+${items.length - 3} more in Talk</span>` : "");
+  const opts = decide ? decideOptions(items.join(" ")) : [];
+  const btns = !decide ? `<button type="button" class="go" data-tsay="${esc(DONE_SAY)}" title="Tell it you did it — it carries on">Listo, seguí</button>`
+    : opts.length >= 2 ? opts.map((o, i) => `<button type="button" class="${i === 0 ? "go" : ""}" data-tsay="${esc(o)}" title="Answer “${esc(o)}”">${esc(o)}</button>`).join("")
+    : `<button type="button" class="go" data-ftype>Reply…</button>`;
+  return `<div class="fx-q turn"><div class="who"><b>${decide ? "Your call" : "Your move"}</b></div><div class="q">${list}</div><div class="fx-opts">${btns}</div></div>`;
+}
+// Everything that needs you on this terminal now, most blocking first: a command only you can run, its
+// questions and dialogs, a wall, a merge being shipped, its hand-off — and, when none of those speaks for
+// it, what its last turn asked of you. `k` is the strongest: "blocked" | "decide" | "approve" | "ship" | null.
+function needRows(s) {
+  if (!s.live) return { rows: [], k: null };
+  let items = openDecisions(s);
+  const t = turnAskFor(s);
+  // A wall it declared, with its own 80/20 saying what to do about it: the 80/20 is the clearer ask.
+  if (t && items.length === 1 && items[0].k === "blocked") items = [];
+  const rows = items.map((x) => x.html);
+  let k = items.some((x) => x.k === "blocked") ? "blocked" : items.length ? "decide" : null;
+  const ho = handoffDock(s), ran = raResultHtml(s);
+  if (ran) rows.push(ran);
+  if (ho) { rows.push(ho.html); k = k || ho.k; }
+  // Its 80/20's ask, unless the hand-off it filed for that turn already asks for the approval.
+  if (t && !items.length && !(ho?.k === "approve" && ho.filed)) { rows.push(turnNeedHtml(t)); k = k || "decide"; }
+  return { rows, k, turn: t };
+}
+// The status block: the state, what it is on, how far along — and, when something needs you, that one
+// thing with the button that answers it. Always on top of the board, never scrolled away.
+const ST_WORD = { blocked: "Blocked", decide: "Needs you", approve: "Needs you", ship: "Shipping", review: "Done", working: "Working",
+  waiting: "Waiting", your_turn: "Your turn", stalled: "Stalled", ended: "Ended" };
+const ST_COLOR = { blocked: "var(--danger)", decide: "var(--p-decide)", approve: "var(--accent)", ship: "var(--accent)", review: "var(--accent)",
+  working: "var(--p-work)", waiting: "var(--p-wait)", your_turn: "var(--warn)", stalled: "var(--muted)", ended: "var(--faint)" };
 function focusStatus(s) {
   const ph = phaseOf(s);
-  const need = needOf(s);
-  const sh = s.live ? shipState(s) : null;
+  const need = needRows(s);
   const st = (s.live && s.status) || {};
   const p = st.progress && st.progress.of > 0 ? st.progress : null;
+  // The state: a wall wins, then anything that needs you, then the phase.
+  const k = !s.live ? "ended" : ph === "blocked" ? "blocked" : need.k || (ph in ST_WORD ? ph : "working");
+  const hot = k === "blocked" || k === "decide" || k === "approve";
+  const color = ST_COLOR[k] || COMP_PH_COLOR[ph] || "var(--line)";
+  // What it is on, in one line: its wall, its own step while it works, else what its last turn said.
   const said = oneLiner(s).text || "";
-  let line;
-  if (!s.live) line = s.end_reason ? "↪ " + s.end_reason : "Ended " + age(s.ended_at || s.created_at) + " ago";
-  else if (need?.k === "blocked") line = "Blocked — " + (st.line || s.state_label || REASON[s.blocked_reason] || "it needs you") + "  ↓";
-  else if (need?.k === "decide") line = "Waiting for you — " + (said || "it asked you something") + "  ↓";
-  else if (need?.k === "approve") line = "Hand-off ready — approve it below  ↓";
-  else if (sh) line = SHIP_KIND[sh.kind] + (said ? " — " + said : "…");
-  else line = said || (ph === "working" ? "Working…" : ph === "review" ? "Done — nothing left to do" : "");
-  const chip = s.live
-    ? phChip(ph).outerHTML + `<time data-clock="phase" data-at="${phaseSince(s)}" title="in this phase for">${esc(elapsedOf(phaseSince(s)))}</time>`
-    : `<span class="ph ended">ended</span>`;
-  const ran = s.live ? `<b data-clock="run">${esc(elapsedOf(runSince(s)))}</b>` : `<b>${esc(TermCompanion.elapsed((Date.parse(s.ended_at || "") || Date.now()) - runSince(s)))}</b>`;
-  const eta = s.live && p?.eta_at && ph !== "review" ? `<span data-clock="eta" data-at="${p.eta_at}" class="${p.eta_at < Date.now() ? "over" : ""}">${esc(etaWord(p.eta_at))}</span>` : "";
+  const res = plainLine(String(F.id === s.id ? F.headline || "" : "").split("\n")[0]);
+  const sh = s.live ? shipState(s) : null;
+  const now = !s.live ? (s.end_reason ? "↪ " + s.end_reason : "Ended " + age(s.ended_at || s.created_at) + " ago") + (res ? " · " + res : "")
+    : sh ? SHIP_KIND[sh.kind] + (said ? " — " + said : "…")
+    : ph === "blocked" ? st.line || s.state_label || REASON[s.blocked_reason] || "it hit a wall"
+    : ph === "working" ? p?.label || st.line || said || "Working…"
+    : res || p?.label || st.line || said || (ph === "review" ? "Done — nothing left to do" : "");
+  // How far along — ONE measure: its own step count (mc progress), else how much of the finish line is met.
+  // The finish line itself, check by check, is the goal card's.
+  const checks = Array.isArray(s.done_when) ? s.done_when : [];
+  const met = checks.map((_, i) => (Array.isArray(s.done_checked) ? s.done_checked[i] : null) || null);
+  const reached = !!s.goal_done_at && (ph === "review" || !s.live);
+  const nMet = met.filter(Boolean).length;
+  const meas = reached ? { pct: 100, word: "done", tip: "goal reached" }
+    : p ? { pct: Math.round((p.n / p.of) * 100), word: `${p.n}/${p.of}`, tip: "steps of its own plan (mc progress)" + (p.label ? ": " + p.label : "") }
+    : checks.length ? { pct: Math.round((nMet / checks.length) * 100), word: `${nMet}/${checks.length}`, tip: "finish-line checks met" } : null;
+  // A count that has not moved in a while is a count to distrust: it says so in amber.
+  const moved = Math.max(p?.at || 0, ...met.map((x) => (x ? Date.parse(x) || 0 : 0)));
+  const stale = s.live && !reached && meas && meas.pct < 100 && moved && Date.now() - moved > 10 * 60000;
+  const prog = meas
+    ? `<span class="st-prog" title="${esc(meas.tip + (moved ? " · last moved " + elapsedOf(moved) + " ago" : ""))}"><span class="st-bar"><i style="width:${Math.max(0, Math.min(100, meas.pct))}%"></i></span><b class="${stale ? "stale" : ""}">${esc(meas.word)}</b></span>`
+    : "";
+  const ran = s.live ? `<span data-clock="run" title="how long this terminal has been running">${esc(elapsedOf(runSince(s)))}</span>`
+    : `<span title="how long it ran">${esc(TermCompanion.elapsed((Date.parse(s.ended_at || "") || Date.now()) - runSince(s)))}</span>`;
+  const eta = s.live && p?.eta_at && ph !== "review" ? `<span data-clock="eta" data-at="${p.eta_at}" class="${p.eta_at < Date.now() ? "over" : ""}" title="its own guess of the time left">${esc(etaWord(p.eta_at))}</span>` : "";
+  const pill = `<span class="st-pill${k === "working" ? " live" : ""}" title="${esc((PH_WORD[ph] || ph) + " — in this phase for " + elapsedOf(phaseSince(s)))}"><i></i>${ST_WORD[k] || k}`
+    + (s.live ? `<time data-clock="phase" data-at="${phaseSince(s)}">${esc(elapsedOf(phaseSince(s)))}</time>` : "") + `</span>`;
   const others = needsNow().filter((x) => x.id !== s.id).length;
-  const color = need ? NEED_COLOR[need.k] : COMP_PH_COLOR[ph] || "var(--line)";
-  return `<section class="fx-status${need ? " need" : ""}" style="--nc:${color}">`
-    + `<div class="st-l">${chip}</div>`
-    + `<div class="st-m" data-fexp="act" title="Everything it has done — live, by the second (click)"><div class="st-line" title="${esc(line)}">${esc(line)}</div>${pulseHtml(s)}</div>`
-    + `<div class="st-r"><span title="how long this terminal has been running">⏱ ${s.live ? "" : "ran "}${ran}</span>${eta}`
-    + (s.live ? `<button type="button" class="fx-exp fx-how" data-fhow title="Ask it where it stands — it answers in Talk, even mid-step (S)">💬 ${STATUS_ASK}</button>` : "")
-    + (F.id === s.id && F.events.length ? `<button type="button" class="fx-exp" data-fexp="act" title="${FX.exp === "act" ? "Back to the whole board (Esc)" : "Everything it has done — live, by the second"}">${FX.exp === "act" ? "⤡ Back to board" : "⤢ Activity"}</button>` : "")
+  const acting = FX.exp === "act";
+  return `<section class="fx-status${hot ? " hot" : ""}" style="--nc:${color}">`
+    + `<div class="st-main">${pill}<span class="st-now" data-fexp="act" title="${esc(now)} — click for everything it has done, by the second">${esc(now)}</span>`
+    + `<span class="st-time">${prog}${ran}${eta}</span></div>`
+    + (need.rows.length ? `<div class="st-need" data-keep="need">${need.rows.join("")}</div>` : "")
+    + `<div class="st-meta">${pulseHtml(s)}<span class="sp"></span>`
+    + (s.live ? `<button type="button" class="fx-btn sm" data-fhow title="Ask it where it stands — it answers in Talk, even mid-step (S)">💬 ${STATUS_ASK}</button>` : "")
+    + (F.id === s.id && F.events.length ? `<button type="button" class="fx-link" data-fexp="act" title="${acting ? "Back to the whole board (Esc)" : "Everything it has done — live, by the second"}">${acting ? "⤡ Back to board" : "Activity"}</button>` : "")
     + (others ? `<button type="button" class="st-others" data-fnext title="the next terminal that needs you (⌘J)">${others} more need${others === 1 ? "s" : ""} you · ⌘J</button>` : "")
     + `</div></section>`;
 }
@@ -3485,7 +3593,7 @@ function focusTalk(s) {
   const top = `<div class="fx-top"><span class="fx-lbl">${chat ? "Chat" : "Talk"}</span>`
     + (chat && s.goal ? `<span class="tk-topic" title="${esc(s.goal)}">${esc(clip(s.goal, 120))}</span>` : "")
     + `<span class="sp"></span>`
-    + (chat && s.live ? `<button type="button" class="fx-exp" data-ftask title="Ask it to turn this into a task: a goal, a finish line, a hand-off">Make it a task</button>` : "")
+    + (chat && s.live ? `<button type="button" class="fx-btn sm" data-ftask title="Ask it to turn this into a task: a goal, a finish line, a hand-off">Make it a task</button>` : "")
     + (chat ? "" : expBtn("talk")) + `</div>`;
   if (!items.length && !T.pending.length && !T.peek && !now)
     return s.live ? `<section class="fx fx-talk">${top}<div class="fx-body"><div class="fx-wait">Nothing said yet — what you type below shows here, with its answer under it.</div></div></section>` : "";
@@ -3667,8 +3775,8 @@ function focusActivity(s) {
     + `</div></section>`;
 }
 // ② What it needs from you now — its asks (answerable here even while Robert still has them), the
-// question dialog or menu on its screen, a wall. These are the dock's: the bottom of the board, the
-// one place every answer lives. Each entry is one `.fx-q`.
+// question dialog or menu on its screen, a wall. They lead the status block (needRows), the one place
+// every answer lives. Each entry is one `.fx-q`, tagged with what it is: { k, html }.
 function openDecisions(s) {
   const p = s.prompt && typeof s.prompt === "object" ? s.prompt : null;
   const ph = phaseOf(s);
@@ -3677,43 +3785,41 @@ function openDecisions(s) {
   if (!s.live) return open;
   // A command it asked you to run (`mc ask-run`): what it is blocked on, so it leads the dock.
   const ra = RA.open.get(s.id);
-  if (ra) open.push(RunAsk.cardHtml(ra, D.drafts.has("run:" + ra.id) ? D.drafts.get("run:" + ra.id) : null));
+  if (ra) open.push({ k: "runask", html: RunAsk.cardHtml(ra, D.drafts.has("run:" + ra.id) ? D.drafts.get("run:" + ra.id) : null) });
   for (const a of asks) {
     if (a.status !== "open") continue;
     const who = a.for_operator
       ? `<b>For you</b>${a.escalated ? ` · ${rnH()} handed it up` : ""}`
       : a.route === "lead" ? `<b>Its Lead is deciding</b> — answer now to decide it yourself` : `<b>${rnH()} is deciding</b> — answer now to decide it yourself`;
     const draft = D.drafts.get(a.id) || "";
-    open.push(`<div class="fx-q"><div class="who">${who} · ${esc(age(a.created_at))}</div><div class="q">${esc(a.question)}</div>`
+    open.push({ k: "ask", html: `<div class="fx-q"><div class="who">${who} · ${esc(age(a.created_at))}</div><div class="q">${esc(a.question)}</div>`
       + (a.triage ? `<div class="rec"><b>${rnH()}:</b> ${esc(a.triage)}</div>` : "")
       + autoHtml(a.autopick)
       + `<div class="fx-opts">${(a.options || []).map((o, i) => `<button type="button" data-aans="${esc(a.id)}" data-v="${esc(o)}" class="${i === 0 ? "go" : ""}">${esc(o)}</button>`).join("")}`
-      + `<input data-atext="${esc(a.id)}" value="${esc(draft)}" placeholder="${(a.options || []).length ? "or say something else" : "your answer"} · ⏎" autocomplete="off"></div></div>`);
+      + `<input data-atext="${esc(a.id)}" value="${esc(draft)}" placeholder="${(a.options || []).length ? "or say something else" : "your answer"} · ⏎" autocomplete="off"></div></div>` });
   }
   // Claude's PermissionRequest for its own question dialog is not a tool to allow (an older `mc` sent it).
   const perm = s.status?.permission && !ASK_TOOL_RE.test(s.status.permission.tool || "") ? s.status.permission : null;
   const dlg = !perm && s.state !== "working" ? dialogOf(s, p, ph) : null;
-  if (perm) open.push(permissionHtml(perm));
-  else if (dlg) open.push(dialogHtml({ ...dlg, under: D.id === s.id ? autoHtml(D.dialogAuto) : "" }, s));
+  if (perm) open.push({ k: "perm", html: permissionHtml(perm) });
+  else if (dlg) open.push({ k: "dialog", html: dialogHtml({ ...dlg, under: D.id === s.id ? autoHtml(D.dialogAuto) : "" }, s) });
   else if ((s.state === "waiting" || s.state === "blocked") && p?.question && p.kind !== "turn") {
     let opts = "";
     if (p.kind === "select" && p.options?.length) opts = p.options.map((o, i) => `<button type="button" data-fopt="${i}" class="${i === 0 ? "go" : i === p.options.length - 1 && p.options.length > 1 ? "no" : ""}"><kbd>${i === 0 ? "y" : i === 1 ? "a" : i === p.options.length - 1 ? "n" : ""}</kbd>${esc(o.label)}</button>`).join("");
     else if (p.kind === "yn") opts = `<button type="button" data-fyn="y" class="go"><kbd>y</kbd>Yes</button><button type="button" data-fyn="n" class="no"><kbd>n</kbd>No</button>`;
-    else opts = `<button type="button" data-ftype class="go">Reply ⌨</button>`;
-    open.push(`<div class="fx-q"><div class="who"><b>${p.kind === "select" ? "Pick one" : p.kind === "yn" ? "Yes or no" : "It asked you"}</b></div><div class="q">${esc(p.question)}</div><div class="fx-opts">${opts}</div></div>`);
+    else opts = `<button type="button" data-ftype class="go">Reply…</button>`;
+    open.push({ k: "prompt", html: `<div class="fx-q"><div class="who"><b>${p.kind === "select" ? "Pick one" : p.kind === "yn" ? "Yes or no" : "It asked you"}</b></div><div class="q">${esc(p.question)}</div><div class="fx-opts">${opts}</div></div>` });
   } else if (ph === "blocked") {
     const why = s.status?.line || s.state_label || REASON[s.blocked_reason] || String(s.blocked_reason || "blocked").replace(/_/g, " ");
-    open.push(`<div class="fx-q blocked"><div class="who"><b>Blocked</b></div><div class="q">${esc(why)}</div><div class="fx-opts"><button type="button" data-ftype class="go">Reply ⌨</button><button type="button" data-fterm>Open the terminal (⌘E)</button></div></div>`);
+    open.push({ k: "blocked", html: `<div class="fx-q blocked"><div class="who"><b>Blocked</b></div><div class="q">${esc(why)}</div><div class="fx-opts"><button type="button" data-ftype class="go">Reply…</button><button type="button" data-fterm>Open the terminal (⌘E)</button></div></div>` });
   }
-  // Never "decide" with nothing in the dock to decide: whatever it stopped on that this page could
-  // not read (a dialog shape it does not know yet) still gets its line and a way in.
+  // Never "decide" with nothing here to decide: whatever it stopped on that this page could not read
+  // (a dialog shape it does not know yet) still gets its line and a way in.
   if (!open.length && ph === "decide")
-    open.push(`<div class="fx-q"><div class="who"><b>Waiting on you</b></div><div class="q">${esc(s.status?.line || "It stopped for you, but its question did not reach this card.")}</div><div class="fx-opts"><button type="button" data-ftype class="go">Reply ⌨</button><button type="button" data-fterm>Open the terminal (⌘E)</button></div></div>`);
+    open.push({ k: "stopped", html: `<div class="fx-q"><div class="who"><b>Waiting on you</b></div><div class="q">${esc(s.status?.line || "It stopped for you, but its question did not reach this card.")}</div><div class="fx-opts"><button type="button" data-ftype class="go">Reply…</button><button type="button" data-fterm>Open the terminal (⌘E)</button></div></div>` });
   return open;
 }
-// What was decided: answered asks, oldest first — a small card under the goal. The lines you typed
-// into it are in Talk, each beside what it said back.
-// One of Robert's auto-picks on this terminal, as a Decided line: what he picked, or what you changed it to,
+// One of Robert's auto-picks on this terminal, as a Decisions row: what he picked, or what you changed it to,
 // and "change" — which opens the options right there; your answer replaces his and the terminal is told.
 function pickedHtml(ap, options, s) {
   if (ap.status === "overridden") return ` <span>(you changed ${rnH()}'s pick “${esc(clip(ap.label, 80))}”)</span>`;
@@ -3723,23 +3829,31 @@ function pickedHtml(ap, options, s) {
   return ` <span>(${rnH()} picked it)</span><div class="fx-opts">${opts.map((o) => `<button type="button" data-apopt="${esc(ap.id)}" data-v="${esc(o)}">${esc(o)}</button>`).join("")}`
     + `<input data-aptext="${esc(ap.id)}" value="${esc(D.drafts?.get("ap:" + ap.id) || "")}" placeholder="your answer instead · ⏎" autocomplete="off"></div>`;
 }
-function focusDecided(s) {
+// What was decided, oldest first — its answered questions, and the question dialogs Robert picked for you (they
+// leave no asks row behind) — as the rows of the goal card's Decisions line. `ap`: Robert's pick on the row, if any.
+// The lines you typed to it are in Talk, each beside what it said back.
+function decidedRows(s) {
   const asks = D.id === s.id ? D.asks : [];
   const hist = [];
   for (const a of asks) if (a.status === "answered") {
     const ap = a.autopick && (a.autopick.status === "picked" || a.autopick.status === "overridden") && a.answered_by === "robert" ? a.autopick : null;
     const said = ap?.status === "overridden" ? ap.override_answer : a.answer;
-    hist.push({ at: Date.parse(a.answered_at || a.created_at) || 0, html: `${esc(clip(a.question, 220))} → <span class="a">${esc(clip(said || "", 220))}</span>`
+    hist.push({ at: Date.parse(a.answered_at || a.created_at) || 0, ap, html: `${esc(clip(a.question, 220))} → <span class="a">${esc(clip(said || "", 220))}</span>`
       + (ap ? pickedHtml(ap, a.options, s) : a.answered_by && a.answered_by !== "operator" && a.answered_by !== "human" ? ` <span>(${esc(a.answered_by)})</span>` : "") });
   }
-  // Its own question dialogs Robert picked for you (they leave no asks row behind).
   for (const ap of D.id === s.id ? D.dialogPicks : [])
-    hist.push({ at: Date.parse(ap.decided_at || ap.created_at) || 0, html: `${esc(clip(ap.question, 220))} → <span class="a">${esc(clip(ap.status === "overridden" ? ap.override_answer || "" : ap.label, 220))}</span>` + pickedHtml(ap, ap.options, s) });
-  if (!hist.length) return "";
-  hist.sort((a, b) => a.at - b.at);
-  return `<section class="fx fx-dec"><div class="fx-top"><span class="fx-lbl">Decided</span><span class="n">${hist.length}</span></div>`
-    + `<div class="fx-body" data-keep="dec" data-stick><ul class="fx-hist">`
-    + hist.map((h) => `<li><time>${esc(h.at ? TermCompanion.hhmm(h.at) : "")}</time><span>${h.html}</span></li>`).join("") + `</ul></div></section>`;
+    hist.push({ at: Date.parse(ap.decided_at || ap.created_at) || 0, ap, html: `${esc(clip(ap.question, 220))} → <span class="a">${esc(clip(ap.status === "overridden" ? ap.override_answer || "" : ap.label, 220))}</span>` + pickedHtml(ap, ap.options, s) });
+  return hist.sort((x, y) => x.at - y.at);
+}
+// Robert's newest pick, said on the folded Decisions line so a pick never hides behind a fold: what he picked
+// and "change" while it can still be changed, or what you changed it to.
+function pickLine(hist, s) {
+  const h = [...hist].reverse().find((x) => x.ap);
+  if (!h) return "";
+  const ap = h.ap;
+  return ap.status === "overridden"
+    ? `<div class="g-pick">you changed ${rnH()}'s pick to <b>${esc(clip(ap.override_answer || "", 80))}</b></div>`
+    : `<div class="g-pick">${rnH()} picked <b>${esc(clip(ap.label, 80))}</b>${s.live ? ` · <button type="button" class="chg" data-apover="${esc(ap.id)}" title="Answer it yourself instead — the terminal is told">change</button>` : ""}</div>`;
 }
 
 // ③ The hand-off(s): the agent's `mc outcome` — summary, what changed, proof, screenshots, its PRs.
@@ -3780,23 +3894,17 @@ function outcomeBody(o, prs) {
     + (o.shipped?.length ? `<div class="fx-shipped">Shipped: ${esc(o.shipped.join(" · "))}</div>` : "");
 }
 const ASK_WORD = { merge: "approve the merge", deploy: "approve the deploy", "merge+deploy": "approve merge + deploy", review: "a read", none: "nothing" };
+// The hand-off card leads the goal column once one is filed — and only then: an empty "not yet" card spent
+// the board's room on instructions. A terminal that never files one still has its last answer in Talk and
+// on the status block, and its open PRs in the approve row.
 function focusOutcome(s) {
   const h = handoffOf(s);
   const { o, prs } = h;
+  if (!o) return "";
   const u = s.usage || {};
   const la = s.lines_added || u.lines_added, lr = s.lines_removed || u.lines_removed;
   const diff = la || lr ? `<div class="drow" style="margin-top:8px"><span class="vchip diff"><b>+${la || 0}</b> <i>−${lr || 0}</i></span></div>` : "";
-  const prHtml = prs.length ? `<div class="fx-sub">Pull request${prs.length === 1 ? "" : "s"}</div>` + prsHtml(prs) + diff : diff;
-  const inTalk = !o && !!F.headline && T.id === s.id && norm(T.shows).includes(norm(stripLead(F.headline, "summary")));
-  if (!o && !(h.fallback && h.stopped)) {
-    if (!s.live) return "";
-    return `<section class="fx fx-out wait"><div class="fx-top"><span class="fx-lbl">Hand-off</span><span class="sp"></span><span class="n">not yet</span></div>`
-      + `<div class="fx-body" data-keep="out"><div class="fx-wait">${esc(EXPECT[s.goal_kind] || EXPECT.pr)}</div>${prHtml}</div></section>`;
-  }
   const n = h.earlier.length + 1;
-  const body = o ? outcomeBody(o, prs) + diff
-    : inTalk ? `<div class="fx-wait">No hand-off filed — its last answer is open in Talk.</div>` + prHtml
-    : `<div class="fx-sum">${mdSay(stripLead(h.fallback, "summary"))}</div>` + prHtml;
   // The earlier hand-offs, newest first, each a line you can open.
   const prev = h.earlier.length
     ? `<div class="fx-prev"><div class="fx-sub" style="margin-top:2px">Earlier hand-off${h.earlier.length === 1 ? "" : "s"}</div>` + h.earlier.map((x, i) => ({ x, i })).reverse().map(({ x, i }) => {
@@ -3805,50 +3913,37 @@ function focusOutcome(s) {
         + (on ? `<div class="ho-b">${outcomeBody(x, null)}</div>` : "") + `</div>`;
     }).join("") + `</div>`
     : "";
-  return `<section class="fx fx-out${o ? " ready" : ""}${FX.exp === "out" ? " exp" : ""}"><div class="fx-top"><span class="fx-lbl">${o ? "Hand-off" : "Result"}</span>`
-    + (o && n > 1 ? `<span class="fx-chip" title="this terminal handed off ${n} times — the newest is on top">#${n} of ${n}</span>` : "")
-    + (o ? `<time>${esc(TermCompanion.hhmm(Date.parse(o.at) || 0))}</time>` : `<span class="fx-chip">no hand-off filed</span>`)
-    + `<span class="sp"></span>` + (o && h.ask !== "none" ? `<span class="fx-chip ok">asks: ${esc(ASK_WORD[h.ask] || h.ask)}</span>` : "")
-    + expBtn("out") + `</div>`
-    + `<div class="fx-body" data-keep="out">` + body + prev + `</div></section>`;
+  return `<section class="fx fx-out ready${FX.exp === "out" ? " exp" : ""}"><div class="fx-top"><span class="fx-lbl">Hand-off</span>`
+    + (n > 1 ? `<span class="fx-chip" title="this terminal handed off ${n} times — the newest is on top">#${n} of ${n}</span>` : "")
+    + `<time>${esc(TermCompanion.hhmm(Date.parse(o.at) || 0))}</time><span class="sp"></span>` + expBtn("out") + `</div>`
+    + `<div class="fx-body" data-keep="out">` + outcomeBody(o, prs) + diff + prev + `</div></section>`;
 }
-// The hand-off's buttons, in the dock: approve what it asks for, or ask for changes. Once approved,
-// the row turns into "Merging + deploying…" until it reports it shipped (shipState).
+// The hand-off's answer, on the status block: approve what it asks for (the filled button), the other way to
+// ship it, or ask for changes. Once approved, the row turns into "Merging + deploying…" until it reports it
+// shipped (shipState). A hand-off filed for a read asks nothing here — its card is the read. { k, html } or null.
 function handoffDock(s) {
-  if (!s.live) return "";
+  if (!s.live) return null;
   const h = handoffOf(s);
   const sh = shipState(s);
   if (sh) {
     const said = oneLiner(s).text || "";
-    return `<div class="fx-q ship approve"><div class="who"><b>Shipping</b> · you approved it <time data-clock="ago" data-at="${sh.at}" data-suffix=" ago">${esc(elapsedOf(sh.at))} ago</time></div>`
+    return { k: "ship", html: `<div class="fx-q ship approve"><div class="who"><b>Shipping</b> · you approved it <time data-clock="ago" data-at="${sh.at}" data-suffix=" ago">${esc(elapsedOf(sh.at))} ago</time></div>`
       + `<div class="q">${sh.stale ? "⚠" : `<i class="spin" data-spin>◐</i>`}${esc(SHIP_KIND[sh.kind] || "Shipping")}${sh.stale ? " — no word back in 45 minutes" : "…"}${said ? `<span>${esc(clip(said, 160))}</span>` : ""}</div>`
-      + `<div class="fx-opts"><button type="button" data-fterm>Open the terminal (⌘E)</button><button type="button" data-shipclear>${sh.stale ? "Stop waiting" : "Hide"}</button></div></div>`;
+      + `<div class="fx-opts"><button type="button" data-fterm>Open the terminal (⌘E)</button><button type="button" data-shipclear>${sh.stale ? "Stop waiting" : "Hide"}</button></div></div>` };
   }
-  if (!h.o && !(h.fallback && h.stopped)) return "";
+  if (!h.o && !(h.fallback && h.stopped)) return null;
   const acts = [];
   if ((h.ask === "merge" || h.ask === "merge+deploy") && h.open.length) {
     if (h.ask === "merge+deploy") acts.push(`<button type="button" class="go" data-ok="merge+deploy">✓ Merge + deploy</button>`, `<button type="button" data-ok="merge">Merge only</button>`);
     else acts.push(`<button type="button" class="go" data-ok="merge">✓ Approve merge</button>`, `<button type="button" data-ok="merge+deploy">Merge + deploy</button>`);
   } else if (h.ask === "deploy" || h.ask === "merge+deploy") acts.push(`<button type="button" class="go" data-ok="deploy">✓ Approve deploy</button>`);
-  const asking = acts.length > 0;
+  if (!acts.length) return null;
   acts.push(`<button type="button" data-ok="changes">✎ Ask for changes</button>`);
-  const what = h.o ? clip(plainLine(h.o.summary), 220) : clip(plainLine(stripLead(h.fallback, "summary")), 220);
-  return `<div class="fx-q approve"><div class="who"><b>${asking ? "Hand-off — asks you to " + esc(ASK_WORD[h.ask] || h.ask) : h.o?.shipped?.length ? "Shipped" : "Hand-off — for a read"}</b></div>`
-    + `<div class="q">${esc(what)}</div><div class="fx-opts">${acts.join("")}</div></div>`;
-}
-// The dock: every answer and every approval, always at the bottom of the board. Nothing waiting on you
-// and it says so in one quiet line — the place stays where it is.
-function focusDock(s) {
-  if (!s.live) return "";
-  const rows = openDecisions(s);
-  const ho = handoffDock(s);
-  const urgent = rows.length > 0 || needOf(s)?.k === "approve" || !!SHIPPING.get(s.id);
-  const ran = raResultHtml(s);
-  if (ran) rows.push(ran);
-  if (ho) rows.push(ho);
-  return `<section class="fx-dock${urgent ? " on" : ""}" data-keep="dock" style="--dk:${NEED_COLOR[needOf(s)?.k] || (SHIPPING.get(s.id) ? "var(--accent)" : "var(--p-decide)")}">`
-    + (rows.length ? rows.join("") : `<div class="dk-none">Nothing needs you right now${phaseOf(s) === "working" ? " — it's working" : ""}.</div>`)
-    + `</section>`;
+  const prs = h.open.map((p) => `<a class="vchip" href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.repo ? p.repo.split("/").pop() + " " : "")}#${esc(p.num)} ↗</a>${p.ci ? `<span class="ci ${esc(p.ci)}">${CI_WORD[p.ci] || ""}</span>` : ""}`).join("");
+  // The words are already on the board — a filed hand-off's in its card under this, a bare PR's last answer
+  // on the status line above — so the row is who asks, which PR, and the buttons.
+  return { k: "approve", filed: !!h.o, html: `<div class="fx-q approve"><div class="who"><b>${h.o ? "Hand-off" : "Its PR"}</b> · asks you to ${esc(ASK_WORD[h.ask] || h.ask)}</div>`
+    + (prs ? `<div class="ho-prs">${prs}</div>` : "") + `<div class="fx-opts">${acts.join("")}</div></div>` };
 }
 
 // Screenshots come through the admin-gated route as blobs (an <img src> cannot carry the header).
@@ -3910,26 +4005,26 @@ function renderStory() {
     : act?.matches?.("#story input[data-aptext]") ? { sel: `input[data-aptext="${CSS.escape(act.dataset.aptext)}"]`, pos: act.selectionStart }
     : act?.matches?.("#story textarea[data-rcmd]") ? { sel: `textarea[data-rcmd="${CSS.escape(act.dataset.rcmd)}"]`, pos: act.selectionStart, end: act.selectionEnd, top: act.scrollTop } : null;
   const same = FX.id === s.id;
-  if (!same) Object.assign(FX, { id: s.id, exp: FX.exp === "act" ? "act" : null, hopen: new Set(), scroll: new Map(), zoom: new Set(), actAll: false, pin: new Map() });
-  // Where each scrolling card was. Talk, Decided and Activity follow their newest line instead while
-  // FX.pin says you are on it (pinTo, below).
+  if (!same) Object.assign(FX, { id: s.id, exp: FX.exp === "act" ? "act" : null, hopen: new Set(), scroll: new Map(), zoom: new Set(), actAll: false, pin: new Map(),
+    gopen: false, gfull: false, gasked: false, gchecks: false, gdec: false });
+  // Where each scrolling area was (the goal column, Talk, the hand-off, Activity). Talk and Activity follow
+  // their newest line instead while FX.pin says you are on it (pinTo, below).
   for (const el of qsa("[data-keep]", body)) if (el.clientHeight) FX.scroll.set(el.dataset.keep, { top: el.scrollTop });
   // A narrow board scrolls the whole story, not its cards — keep that too.
   const storyTop = body.scrollTop;
   const pool = same ? imgPool(body) : null;
+  // The board: the goal column (its hand-off on top, once filed) and Talk. A chat (goal kind "chat") has
+  // nothing to finish, so no goal card — the talk is the board, a filed hand-off beside it. Activity (the
+  // status block's line) takes the board like any expanded card.
   const out = focusOutcome(s);
-  const ready = !!out && !out.includes("fx-out wait");
-  // No hand-off yet: its "lands here when done" line sits under the goal and Talk takes the room.
-  // A chat (goal kind "chat"): nothing to finish, so no goal card — the talk is the board, with a
-  // hand-off beside it if one is filed. Activity (the status strip's ⤢) takes the board like any card.
   const chat = s.goal_kind === "chat";
   const c2 = `<div class="fx-col c2${FX.exp === "talk" ? " holds-exp" : ""}">${focusTalk(s)}</div>`;
-  const c3 = ready ? `<div class="fx-col c3${FX.exp === "out" ? " holds-exp" : ""}">${out}</div>` : "";
   const grid = FX.exp === "act"
     ? `<div class="fx-grid exp"><div class="fx-col c1 holds-exp">${focusActivity(s)}</div></div>`
-    : `<div class="fx-grid${chat ? " fx-chat" : ""}${ready ? " has-out" : ""}${FX.exp ? " exp" : ""}">`
-      + (chat ? "" : `<div class="fx-col c1">${focusGoal(s)}${focusDecided(s)}${ready ? "" : out}</div>`) + c2 + c3 + `</div>`;
-  body.innerHTML = focusStatus(s) + grid + focusDock(s);
+    : chat
+      ? `<div class="fx-grid fx-chat${out ? " has-out" : ""}${FX.exp ? " exp" : ""}">${c2}${out ? `<div class="fx-col c3${FX.exp === "out" ? " holds-exp" : ""}" data-keep="right">${out}</div>` : ""}</div>`
+      : `<div class="fx-grid${FX.exp ? " exp" : ""}"><div class="fx-col c1${FX.exp === "out" ? " holds-exp" : ""}" data-keep="left">${out}${focusGoal(s, !!out)}</div>${c2}</div>`;
+  body.innerHTML = focusStatus(s) + grid;
   if (pool) imgReuse(body, pool);
   // An expanded card that is not on the board any more (no Talk yet, no hand-off) gives the board back.
   if (FX.exp && !qs(".fx.exp", body)) { FX.exp = null; return renderStory(); }
@@ -4049,7 +4144,8 @@ qs("#story").addEventListener("click", (e) => {
   const rh = e.target.closest("[data-rhide]"); if (rh) { RA.hidden.add(rh.dataset.rhide); return renderStory(); }
   const a = e.target.closest("[data-aans]"); if (a) return answerAskFromFocus(s, a.dataset.aans, a.dataset.v);
   const apc = e.target.closest("[data-apcancel]"); if (apc) return autopickCancel(s, apc.dataset.apcancel);
-  const apo = e.target.closest("[data-apover]"); if (apo) { D.override = D.override === apo.dataset.apover ? null : apo.dataset.apover; return renderStory(); }
+  const apo = e.target.closest("[data-apover]");
+  if (apo) { D.override = D.override === apo.dataset.apover ? null : apo.dataset.apover; if (D.override) Object.assign(FX, { gdec: true, gopen: true }); return renderStory(); }
   const apv = e.target.closest("[data-apopt]"); if (apv) return autopickOverride(s, apv.dataset.apopt, apv.dataset.v);
   const dq = e.target.closest("[data-dopt]"); if (dq) return answerDialog(s, Number(dq.dataset.dopt), null);
   const dt = e.target.closest("[data-dtick]");
@@ -4071,6 +4167,14 @@ qs("#story").addEventListener("click", (e) => {
   if (e.target.closest("[data-actall]")) { FX.actAll = !FX.actAll; return renderStory(); }
   if (e.target.closest("[data-ftask]")) return talkSend(s, TASK_LINE);
   if (e.target.closest("[data-fhow]")) return askStatus(s);
+  // The answer its last turn asked for (its 80/20): "Listo, seguí" for a 👉 Next, the option for a ❓ Decide.
+  const ts = e.target.closest("[data-tsay]"); if (ts) return talkSend(s, ts.dataset.tsay);
+  // The goal card's folds.
+  if (e.target.closest("[data-gopen]")) { FX.gopen = !FX.gopen; return renderStory(); }
+  if (e.target.closest("[data-gfull]") && !String(window.getSelection?.() || "")) { FX.gfull = !FX.gfull; return renderStory(); }
+  if (e.target.closest("[data-gasked]") && !String(window.getSelection?.() || "")) { FX.gasked = !FX.gasked; return renderStory(); }
+  if (e.target.closest("[data-gchecks]")) { FX.gchecks = !FX.gchecks; return renderStory(); }
+  if (e.target.closest("[data-gdec]")) { FX.gdec = !FX.gdec; return renderStory(); }
   // An image zooms.
   const z = e.target.closest("[data-shotzoom]");
   if (z) { const k = z.dataset.shotzoom; if (k && !FX.zoom.delete(k)) FX.zoom.add(k); z.classList.toggle("zoom"); return; }
@@ -5684,24 +5788,10 @@ async function restart(id) {
   setTimeout(async () => { await load(); toast(byId(id)?.live ? "reopened" : "couldn't reopen — its transcript is gone; open a new terminal"); }, 3000);
 }
 
-// ── parked: thoughts that are not terminals yet ──────────────────────────────────────────────
-function mdLite(md) {
-  const inline = (s) => esc(s)
-    .replace(/`([^`]+)`/g, "<code>$1</code>")
-    .replace(/https?:\/\/[^\s<)]+/g, (u) => { const tail = /[.,;:]+$/.exec(u)?.[0] ?? ""; const url = u.slice(0, u.length - tail.length); return '<a href="' + url + '" target="_blank" rel="noopener">' + url + "</a>" + tail; })
-    .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>");
-  return md.split(/\r?\n/).map((line) => {
-    const h = /^#{1,3}\s+(.*)$/.exec(line);
-    if (h) return '<span class="h">' + inline(h[1]) + "</span>";
-    const li = /^\s*[-*]\s+(.*)$/.exec(line);
-    if (li) return '<span class="li">• ' + inline(li[1]) + "</span>";
-    return line.trim() === "" ? "" : inline(line) + "\n";
-  }).join("");
-}
-// ── notes (jots) ─────────────────────────────────────────────────────────────────────────────
-// A note is a thought parked against a client. It can carry a follow-up: at that time the daemon
-// opens a terminal on it (src/jot-followup.ts) that writes back what it found. The chip on the row
-// says when; the expanded row is where you read it, edit it, and schedule it.
+// ── follow-ups (jots) ────────────────────────────────────────────────────────────────────────
+// Notes are out of the Desk (2026-11-24: "las notas no las estoy usando") — they stay for agents (`mc jot`,
+// `mc pad`, /api/jots). What is left here is the one thing about a note the Desk still shows: a follow-up
+// booked for a time (src/jot-followup.ts), a row in Waiting — edit its time, run it now, or cancel it.
 const liveSession = (id) => !!id && S.sessions.some((x) => x.id === id && x.live);
 function fuWhen(iso) {
   const d = new Date(iso), now = new Date();
@@ -5712,28 +5802,6 @@ function fuWhen(iso) {
   if (diff === 1) return "tmrw " + t;
   if (diff > 1 && diff < 7) return d.toLocaleDateString([], { weekday: "short" }) + " " + t;
   return d.toLocaleDateString([], { month: "short", day: "numeric" });
-}
-// Countdown for the badge: "due 2h", "in 40m", "in 5h", then "tmrw 09:00" / "Fri 09:00" / "Oct 3".
-function fuRel(iso) {
-  const ms = Date.parse(iso) - Date.now(), m = Math.round(Math.abs(ms) / 60000);
-  const span = m < 60 ? m + "m" : m < 1440 ? Math.round(m / 60) + "h" : Math.round(m / 1440) + "d";
-  if (ms <= 0) return m < 1 ? "due now" : "due " + span;
-  if (m < 60 * 12) return "in " + span;
-  return fuWhen(iso);
-}
-function fuProximity(j) {
-  const st = jotFollowState(j);
-  if (st !== "set") return st;
-  return Date.parse(j.follow_up_at) - Date.now() < 86400000 ? "today" : "later";
-}
-function jotFollowState(j) {
-  if (!j.follow_up_at && liveSession(j.follow_up_session)) return "live";
-  if (!j.follow_up_at) return "";
-  return Date.parse(j.follow_up_at) <= Date.now() ? "due" : "set";
-}
-async function runJotNow(j, btn) {
-  // Opens the spawn picker (CLI / model / where / kind) — same controls as New terminal.
-  openRunJot(j, "run", btn);
 }
 let rjJot = null, rjMode = "run", rjBtn = null, rjCheck = null;
 function syncRunJotCli() {
@@ -5800,171 +5868,6 @@ qs("#form-run-jot").addEventListener("submit", async (e) => {
     if (btn) { btn.disabled = false; btn.textContent = btn.dataset.label || (mode === "follow" ? "▶ Now…" : "▶ run"); }
   }
 });
-async function patchJot(id, body) {
-  try { await api("/jots/" + id, { method: "PATCH", body: JSON.stringify(body) }); } catch (e) { toast(e.message); }
-  load();
-}
-function editJot(el, j) {
-  if (el.classList.contains("editing")) return;
-  S.jotOpen.add(j.id); el.classList.add("open", "editing");
-  const f = document.createElement("div");
-  f.className = "jot-edit";
-  f.innerHTML = '<input class="et" maxlength="400"><textarea class="eb" placeholder="Everything you know so far — handed to the agent as its brief"></textarea>' +
-    '<div class="row-btns"><span class="hint">⌘↵ save · esc cancel</span><button class="btn" type="button" data-e="cancel">Cancel</button><button class="btn primary" type="button" data-e="save">Save</button></div>';
-  qs(".et", f).value = j.title; qs(".eb", f).value = j.body || "";
-  qs(".jot-more", el).appendChild(f);
-  const close = () => { f.remove(); el.classList.remove("editing"); };
-  const save = async () => {
-    const title = qs(".et", f).value.trim(), body = qs(".eb", f).value.trim();
-    if (!title) return toast("a note needs a title");
-    const patch = {};
-    if (title !== j.title) patch.title = title;
-    if (body !== (j.body || "").trim()) patch.body = body || null;
-    close();
-    if (Object.keys(patch).length) patchJot(j.id, patch);
-  };
-  qs('[data-e="cancel"]', f).onclick = close;
-  qs('[data-e="save"]', f).onclick = save;
-  f.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
-    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); save(); }
-  });
-  setTimeout(() => qs(".eb", f).focus(), 20);
-}
-function jotEl(j) {
-  const el = document.createElement("div");
-  el.className = "row jot"; el.dataset.sid = j.id;
-  el.innerHTML = '<span class="stripe"></span><div class="main"><div class="t"><span class="ws"></span><button class="fu" hidden></button><span class="txt"></span></div>' +
-    '<div class="meta"></div><div class="jot-more"><div class="jot-view"></div><div class="jot-check" hidden></div>' +
-    '<div class="jot-bar"><button data-a="edit">✏️ Edit</button><button data-a="follow">⏰ Follow up…</button><button data-a="run" data-label="▶ Run">▶ Run</button><button data-a="done">✓ Done</button></div></div></div>' +
-    '<span class="acts"><button class="fub" title="Follow up…">⏰</button><button class="run" title="Open a terminal on this">▶ run</button><button class="ok" title="Mark done">✓</button><button class="del" title="Delete (click twice)">✕</button></span>';
-  const cur = () => S.jots.find((x) => x.id === j.id) || j;
-  el.onclick = (e) => {
-    if (e.target.closest(".acts, a, .jot-bar, .jot-edit, .fu")) return;
-    if (el.classList.contains("editing")) return;
-    S.jotOpen.has(j.id) ? S.jotOpen.delete(j.id) : S.jotOpen.add(j.id); el.classList.toggle("open", S.jotOpen.has(j.id));
-  };
-  qs(".fu", el).onclick = () => {
-    const x = cur();
-    if (jotFollowState(x) === "live") return select(x.follow_up_session);
-    openFollow(x);
-  };
-  qs(".fub", el).onclick = () => openFollow(cur());
-  qs(".run", el).onclick = () => runJotNow(cur(), qs(".run", el));
-  qs(".ok", el).onclick = () => patchJot(j.id, { status: "done" });
-  qs(".del", el).onclick = () => arm(qs(".del", el), "sure?", async () => { try { await api("/jots/" + j.id, { method: "DELETE" }); } catch (e) { toast(e.message); } load(); });
-  qs(".jot-bar", el).onclick = (e) => {
-    const b = e.target.closest("button"); if (!b) return;
-    const x = cur();
-    if (b.dataset.a === "edit") editJot(el, x);
-    if (b.dataset.a === "follow") openFollow(x);
-    if (b.dataset.a === "run") runJotNow(x, b);
-    if (b.dataset.a === "done") patchJot(x.id, { status: "done" });
-  };
-  return el;
-}
-const PRI_LABEL = { high: "High", normal: "Normal", low: "Low" };
-function paintJot(el, j) {
-  el.classList.toggle("planned", j.source === "nextday");
-  el.classList.toggle("by-agent", j.source === "agent");
-  el.classList.toggle("pri-high", j.priority === "high");
-  el.classList.toggle("pri-low", j.priority === "low");
-  el.title = [j.priority ? `${PRI_LABEL[j.priority] || j.priority}${j.rank_why ? " — " + j.rank_why : ""}` : "", j.source === "agent" && j.planned_by ? "Parked by terminal " + j.planned_by.slice(0, 8) : ""].filter(Boolean).join("\n");
-  el.classList.toggle("open", S.jotOpen.has(j.id));
-  el.style.setProperty("--ws", wsColor(j.workspace_id));
-  qs(".ws", el).textContent = wsName(j.workspace_id);
-  qs(".txt", el).textContent = j.title;
-  const st = jotFollowState(j), fu = qs(".fu", el), prox = fuProximity(j);
-  fu.hidden = !st;
-  fu.className = "fu" + (prox ? " " + prox : "");
-  fu.textContent = st === "live" ? "🔄 on it" : st ? "⏰ " + fuRel(j.follow_up_at) : "";
-  el.classList.toggle("has-fu", !!st);
-  el.classList.toggle("fu-due", prox === "due");
-  el.classList.toggle("fu-today", prox === "today");
-  fu.title = st === "live" ? "A follow-up terminal is on it — open it" : st ? "Follow-up " + new Date(j.follow_up_at).toLocaleString() + (j.follow_up_check ? "\nCheck: " + j.follow_up_check : "") : "";
-  // Notes already carry the client's colour stripe, so "high" is said in words, not another bar.
-  const meta = [j.priority === "high" ? "▲ high priority" : "", j.source === "agent" ? "agent" : j.source === "nextday" ? "planned" : "", age(j.created_at)];
-  if (j.follow_up_count) meta.push(j.follow_up_count === 1 ? "followed up once" : "followed up " + j.follow_up_count + "×");
-  // A headless note worker (src/note-workers.ts) has it; the mark clears when its run reports back.
-  if (j.worker_run_id) meta.unshift("⚙ worker on it");
-  qs(".meta", el).textContent = meta.filter(Boolean).join(" · ");
-  qs('.jot-bar [data-a="follow"]', el).textContent = st === "due" ? "⏰ Due — reschedule…" : j.follow_up_at ? "⏰ " + fuWhen(j.follow_up_at) + "…" : "⏰ Follow up…";
-  if (el.classList.contains("editing")) return; // never repaint under the operator's typing
-  const view = qs(".jot-view", el);
-  const html = j.body ? mdLite(j.body) : "";
-  if (view.innerHTML !== html) view.innerHTML = html;
-  view.hidden = !j.body;
-  const chk = qs(".jot-check", el);
-  chk.hidden = !(j.follow_up_at && j.follow_up_check);
-  chk.innerHTML = chk.hidden ? "" : "<b>Check</b>" + esc(j.follow_up_check);
-}
-// Follow-ups first (soonest first; one being worked on at the very top), then plain notes, then the
-// plan-tomorrow day blocks. A rule labels each block once there is more than one.
-// Plain notes are grouped per client, clients with the most high-priority notes first; inside a
-// client, notes filed since the last cleanup come first (newest first), then the cleanup's order.
-function jotGroup(j) {
-  const st = jotFollowState(j);
-  if (st) return "fu";
-  return j.for_date ? "day:" + j.for_date : "notes:" + j.workspace_id;
-}
-function renderParked() {
-  const q = (qs("#parked-q").value || "").trim().toLowerCase();
-  const all = S.jots.filter((j) => j.status === "open");
-  const wsW = {};
-  for (const j of all) if (jotGroup(j).startsWith("notes:")) { const w = (wsW[j.workspace_id] ||= [0, 0]); w[0] += j.priority === "high"; w[1]++; }
-  const rows = all
-    .filter((j) => !q || (j.title + "\n" + (j.body || "") + "\n" + wsName(j.workspace_id)).toLowerCase().includes(q))
-    .sort((a, b) => {
-      const ga = jotGroup(a), gb = jotGroup(b);
-      const rank = (g) => (g === "fu" ? 0 : g.startsWith("notes:") ? 1 : 2);
-      if (rank(ga) !== rank(gb)) return rank(ga) - rank(gb);
-      if (rank(ga) === 1) {
-        if (ga !== gb) {
-          const x = wsW[a.workspace_id], y = wsW[b.workspace_id];
-          return y[0] - x[0] || y[1] - x[1] || wsName(a.workspace_id).localeCompare(wsName(b.workspace_id));
-        }
-        if ((a.rank == null) !== (b.rank == null)) return a.rank == null ? -1 : 1;
-        if (a.rank != null) return a.rank - b.rank;
-      }
-      if (ga === "fu") {
-        // Soonest first — overdue ones are simply the soonest. One already being worked sinks to the
-        // bottom of the block: its terminal is on the rail, it needs nothing from you here.
-        const k = (j) => (jotFollowState(j) === "live" ? "~" : j.follow_up_at || "~");
-        return k(a).localeCompare(k(b));
-      }
-      if (ga !== gb) return ga.localeCompare(gb);
-      return (b.created_at || "").localeCompare(a.created_at || "");
-    });
-  const sec = qs("#sec-parked");
-  sec.hidden = all.length === 0 && !S.workspaces.length;
-  sec.classList.toggle("fold", !!S.fold.parked);
-  const nFu = all.filter((j) => jotFollowState(j)).length, nDue = all.filter((j) => jotFollowState(j) === "due").length;
-  qs("#parked-n").textContent = all.length ? String(all.length) + (nFu ? " · ⏰" + nFu : "") : "";
-  qs("#parked-n").classList.toggle("hot", nDue > 0);
-  qs("#parked-q").hidden = all.length < 7 && !q;
-  const host = qs("#parked");
-  reconcile(host, rows, jotEl, paintJot);
-  // Rows take the odd slots so each block's rule (even slot) sits just ahead of its first row.
-  rows.forEach((j, i) => { const el = qs('[data-sid="' + j.id + '"]', host); if (el) el.style.order = String(2 * i + 1); });
-  const groups = new Set(rows.map(jotGroup));
-  const labelled = new Set();
-  rows.forEach((j, i) => {
-    const g = jotGroup(j);
-    if (labelled.has(g)) return;
-    labelled.add(g);
-    let rule = qs('[data-day="' + g + '"]', host);
-    if (!rule) { rule = document.createElement("div"); rule.className = "jot-day"; rule.dataset.day = g; host.appendChild(rule); }
-    const label = g === "fu" ? "⏰ Follow-ups" : g.startsWith("notes:") ? "📝 " + esc(wsName(g.slice(6)) || "Notes") : "🌙 Next Day " + esc(g.slice(9));
-    rule.innerHTML = label + '<span class="rule"></span>';
-    rule.hidden = groups.size < 2;
-    rule.style.order = String(2 * i);
-  });
-  for (const el of [...host.children]) if (el.dataset.day && !labelled.has(el.dataset.day)) el.remove();
-  if (q && !rows.length && !qs(".empty", host)) host.insertAdjacentHTML("beforeend", '<div class="empty">No note matches.</div>');
-  if (!(q && !rows.length)) qs(".empty", host)?.remove();
-}
-qs("#parked-q").addEventListener("input", () => renderParked());
-qs("#parked-q").addEventListener("keydown", (e) => { if (e.key === "Escape") { e.target.value = ""; renderParked(); } });
 
 // ── follow-up dialog ─────────────────────────────────────────────────────────────────────────
 let fuJot = null;
@@ -6020,10 +5923,6 @@ qs("#form-follow").addEventListener("submit", (e) => {
   if (d.getTime() <= Date.now()) { e.preventDefault(); return toast("pick a time in the future — or ▶ Now"); }
   sendFollow(d.toISOString());
 });
-qs("#sec-parked h3").onclick = (e) => {
-  if (e.target.closest("button")) return;
-  S.fold.parked = !S.fold.parked; localStorage.setItem("desk-fold", JSON.stringify(S.fold)); render();
-};
 // ── recent ───────────────────────────────────────────────────────────────────────────────────
 // The rail is the triage queue and stays live-only (PR #313). Recent is the other thing you do with
 // a terminal: reread what it did, or reopen it. Same rows, same ⋯ menu, folded until you ask.
@@ -6063,34 +5962,6 @@ qs("#sec-recent h3").onclick = (e) => {
   clearTimeout(recentT); recentT = 0; // unfolding asks now, not in two seconds
   render();
 };
-qs("#btn-note").onclick = () => {
-  const sel = qs("#n-ws");
-  sel.innerHTML = S.workspaces.map((w) => '<option value="' + w.id + '">' + esc(w.name) + "</option>").join("");
-  sel.value = byId(S.active)?.workspace_id || S.workspaces[0]?.id || "";
-  qs("#form-note").reset(); sel.value = sel.value || S.workspaces[0]?.id || "";
-  qs("#n-check-l").hidden = true;
-  // The same presets as the ⏰ dialog, resolved here so "In 3 days" means the same 9:00 in both places.
-  qs("#n-follow").innerHTML = '<option value="">No — just park it</option>' +
-    fuPresets().map(([label, d]) => '<option value="' + d.toISOString() + '">' + esc(label) + "</option>").join("");
-  qs("#dlg-note").showModal();
-  setTimeout(() => qs('#form-note [name="title"]').focus(), 40);
-};
-qs("#n-cancel").onclick = () => qs("#dlg-note").close("cancel");
-qs("#n-follow").onchange = (e) => { qs("#n-check-l").hidden = !e.target.value; };
-qs("#form-note").addEventListener("submit", async (e) => {
-  const f = new FormData(e.target);
-  const t = String(f.get("title") || "").trim(); if (!t) return;
-  try {
-    const follow = String(f.get("follow") || "");
-    await api("/workspaces/" + f.get("workspace_id") + "/jots", { method: "POST", body: JSON.stringify({
-      title: t, body: String(f.get("body") || "").trim() || null,
-      ...(follow ? { follow_up_at: follow, follow_up_check: String(f.get("check") || "").trim() || null } : {}),
-    }) });
-    S.fold.parked = false; localStorage.setItem("desk-fold", JSON.stringify(S.fold));
-    await load();
-  } catch (err) { toast("couldn't save: " + err.message); }
-});
-
 // ── attention: the OS, when you are not looking ──────────────────────────────────────────────
 // A terminal flipped to "your turn" while this window is not in front: tell the OS, at most three
 // times per terminal, then silence until you answer it, open it, or bring the Desk to the front.
@@ -6207,14 +6078,14 @@ qs("#h-more").onclick = () => {
 };
 
 // Right-click on a rail row: what that row can do, without selecting it first. Terminals (open, done,
-// rename, watch, copy, close), ended ones (reopen, remove), parked notes (run, done, edit, delete).
-// Destructive items arm on the first click and act on the second, same as everywhere else here.
+// rename, watch, copy, close), ended ones (reopen, remove). Destructive items arm on the first click and
+// act on the second, same as everywhere else here.
 qs("#rail").addEventListener("contextmenu", (e) => {
   const row = e.target.closest(".row[data-sid]");
   if (!row) return;
   e.preventDefault();
   const m = qs("#menu-row");
-  const acts = row.classList.contains("jot") ? jotActions(row.dataset.sid) : sessionActions(row.dataset.sid);
+  const acts = sessionActions(row.dataset.sid);
   if (!acts.length) return;
   m.innerHTML = acts.map((a, i) => (a === "-" ? '<div class="sep"></div>' : `<button data-i="${i}"${a.danger ? ' class="danger"' : ""}>${esc(a.label)}</button>`)).join("");
   for (const b of qsa("button", m)) {
@@ -6253,20 +6124,6 @@ async function promoteLead(id) {
   toast("restarting as Lead…");
   try { await api("/sessions/" + id + "/promote-lead", { method: "POST", body: JSON.stringify({}) }); await load(); select(id); toast("◆ now a Lead"); }
   catch (err) { toast("promote failed: " + err.message); }
-}
-function jotActions(id) {
-  const j = S.jots.find((x) => x.id === id);
-  if (!j) return [];
-  const patch = async (body) => { try { await api("/jots/" + j.id, { method: "PATCH", body: JSON.stringify(body) }); } catch (err) { toast(err.message); } load(); };
-  return [
-    { label: "▶ Run in a terminal", run: () => runJotNow(j) },
-    { label: j.follow_up_at ? "⏰ Follow-up " + fuWhen(j.follow_up_at) + "…" : "⏰ Follow up…", run: () => openFollow(j) },
-    { label: "✓ Mark done", run: () => patch({ status: "done" }) },
-    { label: "✏️ Edit…", run: () => { const el = qs('#parked [data-sid="' + j.id + '"]'); if (el) editJot(el, j); } },
-    { label: "📋 Copy text", run: () => copyText(j.body ? j.title + "\n\n" + j.body : j.title, "text") },
-    "-",
-    { label: "✕ Delete", danger: true, armed: "✕ Delete? click again", run: async () => { try { await api("/jots/" + j.id, { method: "DELETE" }); } catch (err) { toast(err.message); } load(); } },
-  ];
 }
 
 // ── new terminal ─────────────────────────────────────────────────────────────────────────────
@@ -6618,15 +6475,15 @@ qs("#btn-log").onclick = openLog;
 qs("#log-since").onchange = openLog;
 qs("#log-close").onclick = () => qs("#dlg-log").close();
 
-// ── open loops ───────────────────────────────────────────────────────────────────────────────
-// Everything still open that the rail does not show as a live terminal asking: work parked on a
-// condition (`mc when` — src/continuations.ts), notes with a follow-up booked (jot-followup.ts),
-// questions nobody has answered (an ask outlives its terminal), and what runs on a clock (cron jobs,
-// folded). 2026-10-30: "super important to me to see what things are still open and need
-// follow-ups". Read from the routes those features already serve; the ⏰ count is the first three.
-// Triggers (`mc trigger`, static/desk-triggers.js) are standing rules, not open loops: folded under the
-// rest like the jobs on a clock, and not counted in ⏰.
-const LOOPS = { waits: [], asks: [], jobs: [], trig: [], busy: false, jobsOpen: false, trigOpen: false, arm: "", armT: 0 };
+// ── waiting ──────────────────────────────────────────────────────────────────────────────────
+// What is parked until something happens, on the rail (2026-11-24: "sí me sirve ver únicamente qué está
+// parkeado o qué está esperando un trigger"): work waiting on a condition (`mc when` — src/continuations.ts),
+// a note's follow-up booked for a time (src/jot-followup.ts), and a terminal waiting on something outside it
+// (phase "waiting": CI, another terminal, Robert, a person, its own background work). One row each, soonest
+// first; the workspace triggers (`mc trigger`) fold under them. It replaced the ⏰ Open loops dialog, so
+// waiting things have one place and L comes here. Questions live with their terminal (its rail pill, its
+// Focus) and in Robert's chat; what runs on a clock is ⋯ → Jobs.
+const WAIT = { waits: [], trig: [], busy: false, trigOpen: false, arm: "", armT: 0 };
 const WAIT_ICON = { pr: "⇡", terminal: "▣", ask: "?", at: "⏰", script: "⚙", check: "👁", manual: "✋" };
 const spanWord = (m) => (m < 60 ? m + "m" : m < 48 * 60 ? Math.round(m / 60) + "h" : Math.round(m / 1440) + "d");
 // "today 16:02 · in 3h" / "Mon 2 Nov 09:00 · in 3d" / "today 09:10 · 40m ago".
@@ -6637,119 +6494,175 @@ function loopWhen(iso) {
   const m = Math.round((t - Date.now()) / 60000);
   return `${day} ${TermCompanion.hhmm(t)} · ${m === 0 ? "now" : m > 0 ? "in " + spanWord(m) : spanWord(-m) + " ago"}`;
 }
-const loopFollowUps = () => S.jots.filter((j) => j.status === "open" && j.follow_up_at && !j.followed_up_at);
-// When a wait next moves: an `at` fires at its time; the rest are checked on a cadence.
-const waitNext = (c) => Date.parse((c.kind === "at" ? c.target : c.next_check_at) || "") || Date.parse(c.timeout_at || "") || Infinity;
-async function loopsLoad() {
-  if (LOOPS.busy) return;
-  LOOPS.busy = true;
-  try {
-    const [w, a, j, tg] = await Promise.all([
-      api("/continuations").catch(() => null),
-      api("/asks?status=open").catch(() => null),
-      api("/jobs?kind=operator").catch(() => null),
-      api("/ws-triggers").catch(() => null),
-    ]);
-    if (Array.isArray(tg)) LOOPS.trig = DeskTriggers.sort(tg);
-    if (Array.isArray(w)) LOOPS.waits = w.sort((x, y) => waitNext(x) - waitNext(y));
-    if (Array.isArray(a)) LOOPS.asks = a.sort((x, y) => String(x.created_at).localeCompare(String(y.created_at)));
-    if (Array.isArray(j)) LOOPS.jobs = j.filter((x) => x.enabled && x.next_run).sort((x, y) => x.next_run.localeCompare(y.next_run));
-  } finally {
-    LOOPS.busy = false;
-    loopsBadge();
-    if (qs("#dlg-loops").open) loopsRender();
-  }
-}
-let loopsT = 0;
-const loopsSoon = () => { clearTimeout(loopsT); loopsT = setTimeout(loopsLoad, 800); };
-function loopsBadge() {
-  const n = LOOPS.waits.length + loopFollowUps().length + LOOPS.asks.length;
-  const b = qs("#loops-n");
-  b.textContent = n; b.hidden = !n;
-}
-// The terminal a loop belongs to, as a line: its title, and whether it is still open.
-function loopTerm(id) {
-  if (!id) return "";
-  const s = byId(id);
-  return s ? `${s.live ? "▣" : "▢"} ${esc(clip(title(s), 60))}${s.live ? "" : " (ended)"}` : `▢ terminal ${esc(id.slice(0, 8))} (ended)`;
-}
 const wsBit = (ws) => (ws ? `<span class="ws" style="color:${wsColor(ws)}">${esc(wsName(ws))}</span>` : "");
-function waitRow(c) {
-  const what = c.label || (c.kind === "script" ? "script: " + c.target : c.kind === "pr" ? "PR " + (c.target || "").replace(/^https:\/\/github\.com\//, "") + (c.until ? " → " + c.until : "") : c.target || c.kind);
-  const then = c.note || c.goal || "";
-  const meta = [wsBit(c.workspace_id), c.session_id ? loopTerm(c.session_id) : `<span>${c.on_met === "robert" ? "wakes Robert" : "opens a new terminal"}</span>`];
-  if (c.status === "met") meta.push(`<span class="soon">met — continuing</span>`);
-  else if (c.kind === "at") meta.push(`<span class="soon">fires ${esc(loopWhen(c.target))}</span>`);
-  else {
-    if (c.next_check_at) meta.push(`<span>next check ${esc(loopWhen(c.next_check_at))}</span>`);
-    if (c.checks) meta.push(`<span>checked ${c.checks}×</span>`);
+async function waitLoad() {
+  if (WAIT.busy) return;
+  WAIT.busy = true;
+  try {
+    const [w, tg] = await Promise.all([api("/continuations").catch(() => null), api("/ws-triggers").catch(() => null)]);
+    if (Array.isArray(w)) WAIT.waits = w;
+    if (Array.isArray(tg)) WAIT.trig = DeskTriggers.sort(tg);
+  } finally {
+    WAIT.busy = false;
+    renderWait();
   }
-  if (c.timeout_at) meta.push(`<span>gives up ${esc(loopWhen(c.timeout_at))}</span>`);
-  meta.push(`<span>parked by ${esc(String(c.created_by || "").replace(/^agent:/, "terminal "))} ${esc(age(c.created_at))} ago</span>`);
-  const armed = LOOPS.arm === "x" + c.id && Date.now() - LOOPS.armT < 3000;
-  return `<div class="lp-row" data-lsel="${esc(c.session_id || "")}"><span class="lp-ico" title="${esc(c.kind)}">${WAIT_ICON[c.kind] || "·"}</span>`
-    + `<div><div class="lp-t">${esc(clip(what, 240))}</div>`
-    + (then ? `<div class="lp-then"><b>then</b> ${esc(clip(then, 260))}</div>` : "")
-    + (c.last_check && c.kind !== "at" ? `<div class="lp-then">last look: ${esc(clip(c.last_check, 200))}</div>` : "")
-    + `<div class="lp-meta">${meta.join("")}</div></div>`
-    + `<div class="lp-acts">${c.status === "armed" ? `<button type="button" data-lfire="${esc(c.id)}" title="It is met — continue the work now">Fire now</button>` : ""}`
-    + `<button type="button" data-lcancel="${esc(c.id)}" class="${armed ? "arm" : ""}" title="Stop waiting — nothing continues">${armed ? "Cancel? again" : "Cancel"}</button></div></div>`;
 }
-function followRow(j) {
-  const due = Date.parse(j.follow_up_at) <= Date.now();
-  return `<div class="lp-row" data-lfollow="${esc(j.id)}"><span class="lp-ico">📝</span>`
-    + `<div><div class="lp-t">${esc(clip(j.title, 240))}</div>`
-    + (j.follow_up_check ? `<div class="lp-then"><b>check</b> ${esc(clip(j.follow_up_check, 220))}</div>` : "")
-    + `<div class="lp-meta">${wsBit(j.workspace_id)}<span class="${due ? "due" : "soon"}">${due ? "due " : "opens a terminal "}${esc(loopWhen(j.follow_up_at))}</span></div></div>`
-    + `<div class="lp-acts"><button type="button" data-lfollow="${esc(j.id)}" title="Change or clear the time">Edit</button></div></div>`;
-}
-// /asks hands options back as the stored JSON text, /decisions as an array.
-const askOptions = (a) => { if (Array.isArray(a.options)) return a.options; try { const v = JSON.parse(a.options || "[]"); return Array.isArray(v) ? v.map(String) : []; } catch { return []; } };
-function askRow(a) {
-  const who = a.for_operator ? "for you" : a.route === "lead" ? "its Lead has it" : rn("Robert has it");
-  const opts = askOptions(a).map((o) => `<button type="button" data-laans="${esc(a.id)}" data-v="${esc(o)}">${esc(clip(o, 60))}</button>`).join("");
-  return `<div class="lp-row" data-lsel="${esc(a.session_id || "")}"><span class="lp-ico">?</span>`
-    + `<div><div class="lp-t">${esc(clip(a.question, 300))}</div>`
-    + `<div class="lp-meta">${wsBit(a.workspace_id)}${a.session_id ? loopTerm(a.session_id) : a.ticket_key ? `<span>${esc(a.ticket_key)}</span>` : "<span>a job run</span>"}<span>${esc(who)}</span><span>asked ${esc(age(a.created_at))} ago</span></div></div><span></span>`
-    + `<div class="lp-opts">${opts}<input data-latext="${esc(a.id)}" placeholder="${opts ? "or say something else" : "your answer"} · ⏎" autocomplete="off"></div></div>`;
-}
-function jobRow(j) {
-  return `<div class="lp-row" data-ljob="${esc(j.id)}"><span class="lp-ico">⏱</span>`
-    + `<div><div class="lp-t">${esc(j.name)}</div><div class="lp-meta">${wsBit(j.workspace_id)}<span class="soon">next ${esc(loopWhen(j.next_run))}</span>${j.cron_expr ? `<span>${esc(j.cron_expr)}</span>` : ""}</div></div><span></span></div>`;
-}
-function loopsRender() {
-  const fu = loopFollowUps().sort((a, b) => a.follow_up_at.localeCompare(b.follow_up_at));
-  const parts = [];
-  const sec = (label, n, extra = "") => `<div class="lp-sec">${label}<span class="n">${n}</span>${extra}</div>`;
-  if (LOOPS.waits.length) parts.push(sec("Waiting on", LOOPS.waits.length), ...LOOPS.waits.map(waitRow));
-  if (fu.length) parts.push(sec("Follow-ups", fu.length), ...fu.map(followRow));
-  if (LOOPS.asks.length) parts.push(sec("Unanswered", LOOPS.asks.length), ...LOOPS.asks.map(askRow));
-  if (!parts.length) parts.push(`<div class="lp-none">Nothing open — no parked work, follow-ups or unanswered questions.</div>`);
-  if (LOOPS.trig.length) {
-    const off = LOOPS.trig.filter((t) => !t.enabled).length;
-    parts.push(`<div class="lp-sec"><button type="button" data-ltrigs>When it happens ${LOOPS.trigOpen ? "▾" : "▸"}</button><span class="n">${LOOPS.trig.length}${off ? ` · ${off} off` : ""}</span></div>`,
-      ...(LOOPS.trigOpen ? LOOPS.trig.map((t) => DeskTriggers.row(t, { wsBit, when: loopWhen })) : []));
+let waitT = 0;
+const waitSoon = () => { clearTimeout(waitT); waitT = setTimeout(waitLoad, 800); };
+/**
+ * The rows, soonest first: what moves next on top, then the rest by how long they have waited. Reads only
+ * what it is handed (and title() / phaseOf() for a terminal), so src/desk-waiting.test.ts runs it in a vm.
+ * `hide(s)` drops a waiting terminal the rail keeps out of sight: removed from the list, or a Lead's folded
+ * worker (its Lead's business). A terminal parked with `mc when` is its continuation's row, not a second one.
+ */
+function waitItems({ waits = [], jots = [], sessions = [], now = Date.now(), hide = () => false }) {
+  const out = [], parked = new Set();
+  const find = (id) => sessions.find((x) => x.id === id) || null;
+  for (const c of waits) {
+    if (c.status !== "armed" && c.status !== "met") continue;
+    const s = c.session_id ? find(c.session_id) : null;
+    if (c.session_id) parked.add(c.session_id);
+    const met = c.status === "met";
+    const at = c.kind === "at" ? Date.parse(c.target || "") || null : null;
+    out.push({
+      key: "c:" + c.id, kind: "when", id: c.id, ico: WAIT_ICON[c.kind] || "⧗", ws: c.workspace_id || s?.workspace_id || null,
+      title: s ? title(s) : c.session_id ? "terminal " + c.session_id.slice(0, 8) : c.goal || c.note || "a new terminal",
+      why: met ? "met — continuing" : c.kind === "at" ? (c.note || "a set time") : "until " + (c.label || c.kind),
+      at: met ? now : at, met, armed: c.status === "armed", since: Date.parse(c.created_at || "") || now,
+      sid: s && s.live ? s.id : null, gone: !!c.session_id && !(s && s.live), c,
+    });
   }
-  if (LOOPS.jobs.length)
-    parts.push(`<div class="lp-sec"><button type="button" data-ljobs>On a clock ${LOOPS.jobsOpen ? "▾" : "▸"}</button><span class="n">${LOOPS.jobs.length}</span></div>`, ...(LOOPS.jobsOpen ? LOOPS.jobs.map(jobRow) : []));
-  const body = qs("#loops-body");
-  const typing = document.activeElement?.matches?.("#loops-body input[data-latext]") ? { id: document.activeElement.dataset.latext, v: document.activeElement.value } : null;
-  body.innerHTML = parts.join("");
-  if (typing) { const el = body.querySelector(`input[data-latext="${CSS.escape(typing.id)}"]`); if (el) { el.value = typing.v; el.focus(); } }
-  qs("#loops-sum").textContent = [
-    LOOPS.waits.length ? LOOPS.waits.length + " waiting" : "",
-    fu.length ? fu.length + " follow-up" + (fu.length === 1 ? "" : "s") : "",
-    LOOPS.asks.length ? LOOPS.asks.length + " unanswered" : "",
-  ].filter(Boolean).join(" · ");
+  for (const j of jots) {
+    if (j.status !== "open" || !j.follow_up_at || j.followed_up_at) continue;
+    const at = Date.parse(j.follow_up_at) || null;
+    out.push({
+      key: "j:" + j.id, kind: "follow", id: j.id, ico: "⏰", ws: j.workspace_id || null, title: j.title,
+      why: "follow-up" + (j.follow_up_check ? " · " + j.follow_up_check : ""), at, due: at != null && at <= now,
+      since: Date.parse(j.created_at || "") || now, j,
+    });
+  }
+  for (const s of sessions) {
+    if (!s.live || parked.has(s.id) || phaseOf(s) !== "waiting" || hide(s)) continue;
+    out.push({
+      key: "s:" + s.id, kind: "term", id: s.id, ico: "⧗", ws: s.workspace_id || null, title: title(s),
+      why: s.status?.line || "waiting", at: s.status?.eta_at || null, since: s.status?.since || Date.parse(s.created_at || "") || now, sid: s.id,
+    });
+  }
+  return out.sort((x, y) => (x.at ?? Infinity) - (y.at ?? Infinity) || x.since - y.since);
 }
-function openLoops() {
-  const d = qs("#dlg-loops");
-  if (!d.open) d.showModal();
-  loopsRender();
-  loopsLoad();
+// The right-hand word: when it moves (accent while it is today), that it is due, or how long it has waited.
+function waitWord(it, now) {
+  if (it.met) return { t: "now", cls: "now" };
+  if (it.at != null) {
+    const m = Math.round((it.at - now) / 60000);
+    return m <= 0 ? { t: "due", cls: "due" } : { t: "in " + spanWord(m), cls: m < 12 * 60 ? "soon" : "" };
+  }
+  return { t: spanWord(Math.max(1, Math.round((now - it.since) / 60000))), cls: "" };
 }
-qs("#btn-loops").onclick = openLoops;
-qs("#loops-close").onclick = () => qs("#dlg-loops").close();
+function waitTip(it) {
+  if (it.kind === "term") return it.why + " — click to open it";
+  if (it.kind === "follow") return ["Follow-up " + loopWhen(it.j.follow_up_at) + ": a terminal opens on this note then and writes back what it found.",
+    it.j.follow_up_check ? "Check: " + it.j.follow_up_check : "", "Click to change the time."].filter(Boolean).join("\n");
+  const c = it.c;
+  return [
+    c.status === "met" ? "Met — it continues as soon as its terminal is free." : "Waits until " + (c.label || c.kind) + ".",
+    c.note ? "Then: " + c.note : "", c.goal && !c.session_id ? "Opens a new terminal: " + c.goal : "",
+    c.kind === "at" ? "Fires " + loopWhen(c.target) : c.status === "armed" && c.next_check_at ? "Next look " + loopWhen(c.next_check_at) : "",
+    c.last_check && c.kind !== "at" ? "Last look: " + c.last_check : "", c.timeout_at ? "Gives up " + loopWhen(c.timeout_at) : "",
+    "Parked by " + String(c.created_by || "?").replace(/^agent:/, "terminal ") + " " + age(c.created_at) + " ago.",
+    it.gone ? "Its terminal has ended — it reopens when this continues." : "",
+  ].filter(Boolean).join("\n");
+}
+function waitRowHtml(it, now) {
+  const w = waitWord(it, now);
+  const armed = WAIT.arm === it.key && Date.now() - WAIT.armT < 3000;
+  const cancel = `<button type="button" data-wcancel="${esc(it.key)}" class="${armed ? "arm" : ""}" title="${it.kind === "follow" ? "Cancel the follow-up" : "Stop waiting — nothing continues"}">${armed ? "Cancel?" : "Cancel"}</button>`;
+  const acts = it.kind === "when" ? (it.armed ? `<button type="button" data-wfire="${esc(it.id)}" title="It is met — continue the work now">Fire now</button>` : "") + cancel
+    : it.kind === "follow" ? `<button type="button" data-wrun="${esc(it.id)}" title="Pick the CLI and model, and open the follow-up terminal now">Run now</button>` + cancel
+    : "";
+  const ws = it.ws ? wsName(it.ws) : "";
+  return `<div class="wrow${it.gone ? " gone" : ""}" data-wkey="${esc(it.key)}" tabindex="0" title="${esc(waitTip(it))}" style="--ws:${wsColor(it.ws)}">`
+    + `<span class="stripe"></span><span class="wi">${it.ico}</span>`
+    + `<div class="wm"><div class="wt">${esc(it.title)}</div><div class="wy">${ws ? `<span class="ws">${esc(ws)}</span>` : ""}${esc(it.why)}</div></div>`
+    + `<span class="wr"><span class="wa">${acts}</span><span class="wn ${w.cls}">${esc(w.t)}</span></span></div>`;
+}
+function renderWait() {
+  const sec = qs("#sec-wait"); if (!sec) return;
+  const now = Date.now();
+  const items = waitItems({ waits: WAIT.waits, jots: S.jots, sessions: S.sessions, now, hide: (s) => S.dismissed.has(s.id) || folded(s) });
+  const trig = WAIT.trig, off = trig.filter((t) => !t.enabled).length;
+  sec.hidden = !items.length && !trig.length;
+  sec.classList.toggle("fold", S.fold.wait === true);
+  qs("#wait-n").textContent = items.length ? String(items.length) : "";
+  const html = items.map((it) => waitRowHtml(it, now)).join("")
+    + (trig.length ? `<button type="button" class="wtrig" data-wtrig title="Standing rules: when something happens in a project, the right work opens there (mc trigger)">⚡ ${trig.length} trigger${trig.length === 1 ? "" : "s"}${off ? ` · ${off} off` : ""} ${WAIT.trigOpen ? "▾" : "▸"}</button>`
+      + (WAIT.trigOpen ? trig.map((t) => DeskTriggers.row(t, { wsBit, when: loopWhen })).join("") : "") : "");
+  // Rebuilt only when it reads differently — a repaint under the pointer would drop a hover mid-click.
+  const host = qs("#wait");
+  if (host.dataset.sig !== html) { host.innerHTML = html; host.dataset.sig = html; }
+}
+// L: the list, in view and focused — unfolded, and the rail shown if it was hidden.
+function focusWait() {
+  const sec = qs("#sec-wait");
+  if (sec.hidden) return toast("nothing waiting — no parked work, follow-ups or waiting terminals");
+  if (document.body.classList.contains("rail-min")) railToggle(false);
+  if (S.fold.wait) { S.fold.wait = false; localStorage.setItem("desk-fold", JSON.stringify(S.fold)); renderWait(); }
+  sec.scrollIntoView({ block: "nearest" });
+  (qs(".wrow", sec) || qs("h3", sec)).focus();
+}
+function waitOpen(key) {
+  const id = key.slice(2);
+  if (key.startsWith("j:")) { const j = S.jots.find((x) => x.id === id); if (j) openFollow(j); return; }
+  if (key.startsWith("s:")) return pickTerminal(id);
+  const c = WAIT.waits.find((x) => x.id === id); if (!c) return;
+  const s = c.session_id && byId(c.session_id);
+  if (s && s.live) return pickTerminal(s.id);
+  toast(c.session_id ? "its terminal has ended — it reopens when this continues" : "no terminal yet — a new one opens when this continues");
+}
+qs("#sec-wait h3").onclick = () => { S.fold.wait = !S.fold.wait; localStorage.setItem("desk-fold", JSON.stringify(S.fold)); renderWait(); };
+qs("#sec-wait h3").onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } };
+qs("#wait").addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" || !e.target.matches?.(".wrow")) return;
+  e.preventDefault(); waitOpen(e.target.dataset.wkey);
+});
+qs("#wait").addEventListener("click", async (e) => {
+  const b = e.target.closest("button, .wrow, .lp-row");
+  if (!b) return;
+  if (b.dataset.wtrig != null) { WAIT.trigOpen = !WAIT.trigOpen; return renderWait(); }
+  if (b.dataset.tgsw) {
+    const on = b.dataset.on !== "1";
+    try {
+      await api("/ws-triggers/" + b.dataset.tgsw, { method: "PATCH", body: JSON.stringify(on ? { enabled: true } : { enabled: false, why: "switched off from the Desk" }) });
+      toast(on ? "on — it starts from now" : "off — it stops looking");
+    } catch (err) { toast(String(err.message).slice(0, 120)); }
+    return waitLoad();
+  }
+  if (b.dataset.ltg) {
+    // A trigger row: its last terminal, when that one is still open.
+    const s = b.dataset.tgsess && byId(b.dataset.tgsess);
+    if (s && s.live) pickTerminal(s.id);
+    else toast(b.dataset.tgsess ? "its last terminal has ended" : "it has not opened a terminal yet");
+    return;
+  }
+  if (b.dataset.wfire) {
+    try { await api("/continuations/" + b.dataset.wfire + "/fire", { method: "POST", body: JSON.stringify({ evidence: "fired by hand from the Desk" }) }); toast("fired — the work continues"); }
+    catch (err) { toast(String(err.message).slice(0, 120)); }
+    return waitLoad();
+  }
+  if (b.dataset.wrun) { const j = S.jots.find((x) => x.id === b.dataset.wrun); if (j) openRunJot(j, "follow"); return; }
+  if (b.dataset.wcancel) {
+    // Cancelling drops the work's way back: arm it, like every other click here that cannot be undone.
+    const k = b.dataset.wcancel;
+    if (WAIT.arm !== k || Date.now() - WAIT.armT > 3000) { WAIT.arm = k; WAIT.armT = Date.now(); setTimeout(renderWait, 3100); return renderWait(); }
+    WAIT.arm = "";
+    try {
+      if (k.startsWith("c:")) { await api("/continuations/" + k.slice(2) + "/cancel", { method: "POST", body: JSON.stringify({ why: "cancelled from the Desk" }) }); toast("cancelled — nothing continues"); }
+      else { await api("/jots/" + k.slice(2) + "/follow-up", { method: "POST", body: JSON.stringify({ at: null, check: null }) }); toast("follow-up cancelled"); }
+    } catch (err) { toast(String(err.message).slice(0, 120)); }
+    return k.startsWith("c:") ? waitLoad() : load();
+  }
+  if (b.dataset.wkey) return waitOpen(b.dataset.wkey);
+});
 
 // ── artifacts ────────────────────────────────────────────────────────────────────────────────
 // Every page agents published (`mc artifact put|ask`), in the order you pick. 2026-11-16: "where do I see
@@ -6844,64 +6757,6 @@ qs("#arts-sort").onclick = (e) => {
   });
   body.addEventListener("dragend", () => { ARTS.drag = null; ARTS.over = null; unmark(); artsRender(); });
 }
-qs("#loops-body").addEventListener("click", async (e) => {
-  const b = e.target.closest("button, input, .lp-row");
-  if (!b || b.tagName === "INPUT") return;
-  if (b.dataset.ljobs != null) { LOOPS.jobsOpen = !LOOPS.jobsOpen; return loopsRender(); }
-  if (b.dataset.ltrigs != null) { LOOPS.trigOpen = !LOOPS.trigOpen; return loopsRender(); }
-  if (b.dataset.tgsw) {
-    const on = b.dataset.on !== "1";
-    try {
-      await api("/ws-triggers/" + b.dataset.tgsw, { method: "PATCH", body: JSON.stringify(on ? { enabled: true } : { enabled: false, why: "switched off from the Desk" }) });
-      toast(on ? "on — it starts from now" : "off — it stops looking");
-    } catch (err) { toast(String(err.message).slice(0, 120)); }
-    return loopsLoad();
-  }
-  if (b.dataset.ltg) {
-    // The row: its last terminal, when that one is still open.
-    const s = b.dataset.tgsess && byId(b.dataset.tgsess);
-    if (s && s.live) { qs("#dlg-loops").close(); select(s.id); }
-    else toast(b.dataset.tgsess ? "its last terminal has ended" : "it has not opened a terminal yet");
-    return;
-  }
-  if (b.dataset.lfire) {
-    try { await api("/continuations/" + b.dataset.lfire + "/fire", { method: "POST", body: JSON.stringify({ evidence: "fired by hand from the Desk" }) }); toast("fired — the work continues"); }
-    catch (err) { toast(String(err.message).slice(0, 120)); }
-    return loopsLoad();
-  }
-  if (b.dataset.lcancel) {
-    // Cancelling drops the work's way back: arm it, like every other click here that cannot be undone.
-    if (LOOPS.arm !== "x" + b.dataset.lcancel || Date.now() - LOOPS.armT > 3000) { LOOPS.arm = "x" + b.dataset.lcancel; LOOPS.armT = Date.now(); setTimeout(loopsRender, 3100); return loopsRender(); }
-    LOOPS.arm = "";
-    try { await api("/continuations/" + b.dataset.lcancel + "/cancel", { method: "POST", body: JSON.stringify({ why: "cancelled from the Desk" }) }); toast("cancelled"); }
-    catch (err) { toast(String(err.message).slice(0, 120)); }
-    return loopsLoad();
-  }
-  if (b.dataset.laans) return loopAnswer(b.dataset.laans, b.dataset.v);
-  if (b.dataset.lfollow) { const j = S.jots.find((x) => x.id === b.dataset.lfollow); if (j) { qs("#dlg-loops").close(); openFollow(j); } return; }
-  if (b.dataset.ljob) { qs("#dlg-loops").close(); return openJobs(b.dataset.ljob); }
-  if (b.dataset.lsel != null) {
-    const s = b.dataset.lsel && byId(b.dataset.lsel);
-    if (!s) return toast(b.dataset.lsel ? "that terminal has ended — it reopens when this continues" : "no terminal — a new one opens when this continues");
-    qs("#dlg-loops").close();
-    select(s.id);
-  }
-});
-qs("#loops-body").addEventListener("keydown", (e) => {
-  const t = e.target.closest("input[data-latext]");
-  if (!t || e.key !== "Enter") return;
-  e.preventDefault(); e.stopPropagation();
-  loopAnswer(t.dataset.latext, t.value.trim());
-});
-async function loopAnswer(id, text) {
-  if (!text) return;
-  try {
-    await api("/asks/" + id + "/answer", { method: "POST", body: JSON.stringify({ answer: text, by: "operator" }) });
-    LOOPS.asks = LOOPS.asks.filter((a) => a.id !== id);
-    loopsRender(); loopsBadge(); toast("answered");
-  } catch (err) { toast(String(err.message).slice(0, 120)); }
-}
-
 // ── shared vars ──────────────────────────────────────────────────────────────────────────────
 // This panel never shows a value — not once, not on request. daemon → child env, and that is all.
 const hoursLeft = (iso) => Math.max(0, Math.round((Date.parse(iso) - Date.now()) / 3600000));
@@ -7017,7 +6872,7 @@ function planDefaults() {
   if (Array.isArray(saved)) return new Set(saved);
   return new Set(S.workspaces.filter((w) => w.kind === "client" && w.default_dir).map((w) => w.id));
 }
-// The rows both day dialogs share: a tick per workspace and, beside or under it, what to weigh in.
+// Plan tomorrow's rows: a tick per workspace and, under it, what to weigh in.
 function fillPlanRows(rows, on, placeholder) {
   rows.innerHTML = "";
   for (const w of S.workspaces) {
@@ -7063,45 +6918,8 @@ qs("#form-tomorrow").addEventListener("submit", async (e) => {
   finally { ok.disabled = false; ok.textContent = "Plan"; }
 });
 
-// ── start the day ────────────────────────────────────────────────────────────────────────────
-// One terminal per ticked workspace; each proposes today's work and waits for you. Every workspace
-// is ticked unless you unticked it last time, so one added since then starts ticked.
-function startDefaults() {
-  let off = null;
-  try { off = JSON.parse(localStorage.getItem("mc-start-off") || "null"); } catch {}
-  const skip = new Set(Array.isArray(off) ? off : []);
-  return new Set(S.workspaces.filter((w) => !skip.has(w.id)).map((w) => w.id));
-}
-const startBoxes = () => qsa("#start-rows .plan-row input");
-const syncStartAll = () => { qs("#start-all").checked = startBoxes().every((cb) => cb.checked); };
-function openStartDay() {
-  fillPlanRows(qs("#start-rows"), startDefaults(), () => "Anything to weigh in?");
-  syncStartAll();
-  qs("#dlg-startday").showModal();
-}
-qs("#btn-startday").onclick = openStartDay;
-qs("#start-cancel").onclick = () => qs("#dlg-startday").close("cancel");
-qs("#start-rows").addEventListener("change", syncStartAll);
-qs("#start-all").onchange = (e) => {
-  for (const cb of startBoxes()) { cb.checked = e.target.checked; cb.closest(".plan-row").classList.toggle("off", !cb.checked); }
-};
-qs("#form-startday").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const { workspaces, steering } = pickedPlanRows(qs("#start-rows"));
-  if (!workspaces.length) return toast("tick at least one workspace");
-  if (!LOCK) localStorage.setItem("mc-start-off", JSON.stringify(S.workspaces.map((w) => w.id).filter((id) => !workspaces.includes(id))));
-  const ok = qs("#start-ok");
-  ok.disabled = true; ok.textContent = "opening…";
-  try {
-    const r = await api("/startday", { method: "POST", body: JSON.stringify({ workspaces, steering }) });
-    qs("#dlg-startday").close("ok");
-    const names = (id) => wsName(id) || id.slice(0, 8);
-    toast("starting the day in " + r.started.map((p) => names(p.workspace_id)).join(", ") +
-      (r.errors.length ? " · failed: " + r.errors.map((x) => names(x.workspace_id) + " (" + x.error + ")").join(", ") : ""));
-    await load();
-  } catch (err) { toast("start failed: " + errMsg(err)); }
-  finally { ok.disabled = false; ok.textContent = "Start"; }
-});
+// ☀️ Start the day left the bar (2026-11-24: "no lo uso"). POST /api/startday and src/startday.ts stay —
+// Robert may still open the morning terminals on his own; the Desk just has no button for it.
 qs("#btn-keys").onclick = () => qs("#dlg-keys").showModal();
 qs("#keys-close").onclick = () => qs("#dlg-keys").close();
 
@@ -8609,6 +8427,8 @@ const ibMode = (id) => IB.open && IB.open.id === id ? IB.open.mode : null;
 const wsWeight = (items) => [items.filter((i) => i.priority === "high").length, items.length];
 const byWeight = ([, a], [, b]) => { const x = wsWeight(a), y = wsWeight(b); return y[0] - x[0] || y[1] - x[1]; };
 const IB_ICON = { slack: "💬", jira: "🔷", clickup: "✅", trigger: "⚡" };
+// How the cleanup ranked an inbox item, in words for its tooltip.
+const PRI_LABEL = { high: "High", normal: "Normal", low: "Low" };
 function syncInboxBadge() {
   const n = Object.values(IB.counts).reduce((a, b) => a + b, 0);
   qs("#btn-inbox").textContent = n ? `📥 Inbox log · ${n}` : "📥 Inbox log";
@@ -9926,7 +9746,7 @@ const BUS_TOPICS = [
   "artifact.created", "artifact.updated", "artifact.event",
   "service.changed", "service.alarm", "alert.raised", "playbook.run",
   "inbox.updated", "settings.changed", "budget.warn",
-  "ws_trigger.updated", "ws_trigger.fired", "run_ask.updated", "autopick.updated",
+  "ws_trigger.updated", "ws_trigger.fired", "run_ask.updated", "autopick.updated", "continuation.updated", "continuation.fired",
 ].join(",");
 function connectBus() {
   if (!TOKEN) return;
@@ -9939,8 +9759,10 @@ function connectBus() {
     if (!DeskScope.passes(e, LOCK)) return;
     if (e.topic === "alert.raised") return vcAlert(e);
     if (DW.topics.has(e.topic)) dwBus(e.topic);
-    if (e.topic === "ask.created" || e.topic === "ask.answered" || e.topic === "ws_trigger.updated" || e.topic === "ws_trigger.fired") loopsSoon();
-    // Robert's auto-pick moved on the terminal on stage: its dock and Decided card follow (src/autopick.ts).
+    // Parked work and the triggers move on the daemon's clock: their rows in Waiting follow these.
+    if (e.topic === "continuation.updated" || e.topic === "continuation.fired") return waitSoon();
+    if (e.topic === "ws_trigger.updated" || e.topic === "ws_trigger.fired") waitSoon();
+    // Robert's auto-pick moved on the terminal on stage: its needs-you row and Decisions follow (src/autopick.ts).
     if (e.topic === "autopick.updated" && e.session_id && e.session_id === D.id) { const st = byId(e.session_id); if (st) decisionsLoad(st, true); }
     AskCard.onEvent(e);
     if (AskCard.TOPICS.includes(e.topic)) return;
@@ -10163,7 +9985,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "n" || e.key === "N") { e.preventDefault(); return ask ? pick("last") : e.shiftKey ? openNew() : quickOpen(); }
   // ⇧L: the quick line, pre-armed to open as a Lead (LEADS.md) — no answer-key meaning to collide with.
   if (e.shiftKey && e.key.toLowerCase() === "l") { e.preventDefault(); return quickOpen(true); }
-  if (k === "l") { e.preventDefault(); return openLoops(); }
+  if (k === "l") { e.preventDefault(); return focusWait(); }
   if (k === "p") { e.preventDefault(); return openArtifacts(); }
   if (!f || !f.live) return;
   if (k === "x") { e.preventDefault(); return stageAction("close"); }
@@ -10177,7 +9999,7 @@ document.addEventListener("keydown", (e) => {
 });
 
 // Ages drift; nothing else here is on a timer.
-setInterval(() => { for (const s of [...railOrder(), ...bgOrder()]) repaintRow(s.id); if (S.active) renderStage(); renderParked(); }, 30000);
+setInterval(() => { for (const s of [...railOrder(), ...bgOrder()]) repaintRow(s.id); if (S.active) renderStage(); renderWait(); }, 30000);
 // The one clock every indicator blinks to (see .dot.working) — two repaints a second, no animation.
 // The companion's elapsed times ride it: a text compare per field, and the timeline diff is skipped
 // outright when no event has landed since the last paint (compRows' signature).
@@ -10603,9 +10425,9 @@ const booted = load().then(openFromHash).then(loadJobs).catch((e) => { qs("#stor
 connectBus();
 // The chat's chips name a project, so the thread paints after the client list has landed.
 booted.then(ovHistory);
-// Open loops: the ⏰ count. Parked work moves on the daemon's clock, not the bus — a minute is plenty.
-booted.then(loopsLoad);
-setInterval(() => { if (!document.hidden) loopsLoad(); }, 60000);
+// Waiting: the bus moves it (continuation.*, ws_trigger.*); a minute's poll catches a missed event and moves the clocks.
+booted.then(waitLoad);
+setInterval(() => { if (!document.hidden) waitLoad(); }, 60000);
 addEventListener("hashchange", openFromHash);
 
 // ── Robert, full screen ──────────────────────────────────────────────────────────────────────
