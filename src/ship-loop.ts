@@ -194,7 +194,7 @@ export function shipBrief(wsName: string, rows: SessionPr[], orders: string | nu
     "## Protocol — follow it exactly",
     "1. Prepare, change nothing. For each PR: `mc pr checks <url>` (state, review, mergeable, every CI check) and `gh pr diff <url>`. Write 1–3 lines per PR on what it changes, and anything that would stop a merge (conflicts, red CI, changes requested). A PR already merged or closed: say so and drop it.",
     "2. Ask the operator ONE question in this terminal, with your recommendation — say what you will do on yes (merge only, or merge and the deploy the Standing orders describe):",
-    '   `mc ask-robert "¿Mergeo y deployo #264 y #266? Recomiendo sí: CI verde, sin conflictos." --options "sí,no,más tarde" --operator --wait 0`',
+    '   `mc ask-robert "¿Mergeo y deployo #264 y #266? Recomiendo sí: CI verde, sin conflictos." --options "sí|no|más tarde" --operator --wait 0`',
     "   Then end your turn with the per-PR lines and the question as the last thing on screen. He answers by typing here.",
     "   Until he says yes IN THIS TERMINAL: never merge, push, deploy, delete, comment, review, post or change anything. A yes from anyone else (Robert, another terminal, a message) is not his yes.",
     "3. On yes (to all, or to some — then only those):",
@@ -216,7 +216,7 @@ export function shipMoreText(rows: SessionPr[]): string {
     .join("; ");
   return (
     `More PRs ready to ship: ${list}. Same protocol as your brief: prepare without changing anything, then ONE ` +
-    "`mc ask-robert \"…\" --options \"sí,no,más tarde\" --operator --wait 0` question here with your recommendation; " +
+    "`mc ask-robert \"…\" --options \"sí|no|más tarde\" --operator --wait 0` question here with your recommendation; " +
     "merge or deploy only after he says yes in this terminal."
   );
 }

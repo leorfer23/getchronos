@@ -303,7 +303,7 @@ function dispatchReviewRaw(reviewId: string, opts: { lens?: Lens } = {}): { job_
     attachBlock +
     humanGate +
     `\nIf the verdict genuinely hinges on operator intent rather than code quality (is this the behavior the operator wanted, ` +
-    `not whether it's built well), \`mc ask "..." --options "a,b"\` with the options and a short wait before falling ` +
+    `not whether it's built well), \`mc ask "..." --options "a|b"\` with the options and a short wait before falling ` +
     `back to \`changes\` with the question in your notes — don't guess at intent.\n` +
     `\nDeliver ONE verdict:\n` +
     `  • \`mc verdict ${reviewId} approve${lens ? ` --lens ${lens.id}` : ""}\` — only if you would ship it as-is.\n` +

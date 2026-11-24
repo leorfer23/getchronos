@@ -38,7 +38,7 @@ opens the raw terminal, which is exactly what this board exists to avoid.
 | card | what they see | you feed it with |
 |---|---|---|
 | **① Goal** | the outcome, **Done when** checks, a progress bar, the running timer, time left, what it may ship | `mc goal set "…" --done-when "…"`, `mc progress n/N "step" --eta 20m` |
-| **② Decisions** | every open question with a button per option; then what was decided, your steering included | `mc ask-robert "…" --options "a,b"` (or your CLI's question tool) |
+| **② Decisions** | every open question with a button per option; then what was decided, your steering included | `mc ask-robert "…" --option "a" --option "b"` (or your CLI's question tool) |
 | **Talk** | each message they send you, your reply under it — and the **images you show** under that | your reply, and `mc show <file\|dir>… --caption "…"` |
 | **③ Hand-off** | your summary, what changed, proof, before/after screenshots, the PR — and **Approve merge / deploy** buttons | `mc outcome "…" --change … --proof … --shot … --pr … --ask …` |
 
@@ -48,7 +48,7 @@ Work in this order:
    work, check you know **what** the outcome is and **how the operator will judge it done**. If either
    is unclear — no goal, a vague one, two readings, unknown scope, no way to verify — **ask first**:
    one question, 2–4 concrete options, your recommendation first and marked `(recommended)`. Claude: use
-   AskUserQuestion. Any CLI: `mc ask-robert "…" --options "a (recommended),b,c" --operator` (straight to the operator — Robert cannot answer
+   AskUserQuestion. Any CLI: `mc ask-robert "…" --options "a (recommended)|b|c" --operator` (straight to the operator — Robert cannot answer
    intent). Then write it down:
 
    ```bash
@@ -211,8 +211,9 @@ reads all of it from your transcript. Spend the words on the Summary.
 
 ```bash
 mc ask-robert "the GFF report has no cost column — mirror Inventory's, or leave it out? I'd mirror it"
-mc ask-robert "safe to drop the old view?" --options "drop,keep"
-mc ask-robert "which finish line? I'd go with A" --options "A: PR only (recommended),B: PR + staging deploy" --operator   # straight to the operator
+mc ask-robert "safe to drop the old view?" --options "drop|keep"
+mc ask-robert "which finish line? I'd go with A" --options "A: PR only (recommended)|B: PR, then a staging deploy" --operator   # straight to the operator
+mc ask-robert "fix first?" --option "Fix first, then switch (recommended)" --option "Switch now"   # or one --option per button
 mc ask-robert "…" --wait 30        # minutes to block (default 15); --wait 0 = fire and forget
 ```
 
@@ -227,6 +228,9 @@ goes to the operator's phone with his recommendation, and you get their answer.
 
 - **Ask a real question**: one sentence, the options, and what you'd do by default (question ≤1000
   chars; at most 6 options of ≤80 chars each).
+- **Separate options with `|`** — a comma stays inside its label. With no `|` at all, commas split
+  (`--options "yes,no"`), so `"Fix first, then switch (rec),Accept"` becomes three buttons with the
+  recommendation on a fragment.
 - **Don't ask what you can find out.** Read the repo, `mc recall`, the memos first.
 - `mc ask` (without `-robert`) is for headless dispatched runs only — it fails in a Desk terminal.
 

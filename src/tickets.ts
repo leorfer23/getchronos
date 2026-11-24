@@ -1108,7 +1108,7 @@ async function dispatchTicketRaw(
     stalenessGoal("build", t.key) +
     capabilitiesGoal(ws.capabilities) +
     `PROGRESS PROTOCOL (required): after reading the ticket, declare your plan as steps: \`mc steps declare "step one" "step two" ...\` (3-8 steps, concrete milestones — not "investigate"). As you work: \`mc step start <n>\` when you begin one, \`mc step done <n> "one-line evidence"\` when it's met, \`mc step skip <n> "why"\` if it becomes unnecessary. This is how the operator supervises the fleet — a run with no step updates looks stalled and may be killed.\n\n` +
-    `NEED A HUMAN DECISION? Never guess on ambiguous scope, destructive choices, or conflicting requirements — ask: \`mc ask "your question" --options "a,b"\` . It notifies the operator and waits ~5 min. If the wait times out, follow the CLI's parking instructions (commit WIP, mc note, exit cleanly) — you will be resumed automatically with the answer. Ask sparingly: one good question with options beats three vague ones.\n\n` +
+    `NEED A HUMAN DECISION? Never guess on ambiguous scope, destructive choices, or conflicting requirements — ask: \`mc ask "your question" --options "a|b"\` . It notifies the operator and waits ~5 min. If the wait times out, follow the CLI's parking instructions (commit WIP, mc note, exit cleanly) — you will be resumed automatically with the answer. Ask sparingly: one good question with options beats three vague ones.\n\n` +
     `Operator messages may arrive in the output of your \`mc step\`/\`mc note\` calls (marked 📨) — they are directives; incorporate them before continuing.\n\n` +
     `Do the work. When done:\n` +
     `1. Append a timestamped entry under the "## Work log" section of ${ticketRef} describing what you changed.\n` +

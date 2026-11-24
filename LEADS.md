@@ -154,7 +154,7 @@ way to report was to stop and let 1200 characters be scraped off its transcript,
   kind `report` (`key` NULL — no stop behind it) and `notifyLead`s. `done` declares the card `review`
   and `blocked` declares it `blocked`, through `declareStatus`, so the Desk says what the Lead was
   told. Caps: summary 2000, each field 1000, ≤5 http(s) PR URLs.
-- **`mc ask-lead "q" [--options] [--wait 10]`** creates the ask with `route: "lead"` when the session
+- **`mc ask-lead "q" [--options "a|b"] [--wait 10]`** creates the ask with `route: "lead"` when the session
   has a live Lead (else it is exactly `mc ask-robert`, and says so in one line). It files an `ask`
   inbox row and `notifyLead`s; nothing goes to Robert and nothing to the phone. `mc ask-robert` run
   inside a Lead's worker behaves as `mc ask-lead` — one habit for agents — unless `--robert`.
