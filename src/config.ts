@@ -289,8 +289,14 @@ export const CONFIG = {
   // A terminal shorter than this that produced nothing is a mistyped command, not a piece of work.
   worklogMinSessionSec: Number(process.env.CHRONOS_WORKLOG_MIN_SESSION_SEC ?? 120),
   // Slack triage: cron + cheap model for the per-workspace read-only DM/@mention → ticket agent.
-  // Business-hours gating: every 30m, Mon-Fri 10:00-18:30 in slackTriageTz (no nights/weekends).
-  slackTriageCron: process.env.CHRONOS_SLACK_TRIAGE_CRON ?? "*/30 10-18 * * 1-5",
+  // Every 30m, Mon-Fri 09:00-20:30 in slackTriageTz (no nights/weekends): the full pass, which also
+  // re-checks the open rows.
+  slackTriageCron: process.env.CHRONOS_SLACK_TRIAGE_CRON ?? "*/30 9-20 * * 1-5",
+  // The fast pass (src/slack.ts fastGoal): only what is new, every 3 minutes over the same hours
+  // (09:00-20:57) — operator-requested 2026-11-24, so a DM or mention reaches the inbox in minutes
+  // without the Slack app open. Slack has no push for an MCP client, so this is a poll with the cheap
+  // model: an empty run is ~25 s. Empty string = no fast pass.
+  slackWatchCron: process.env.CHRONOS_SLACK_WATCH_CRON ?? "*/3 9-20 * * 1-5",
   // The machine's zone, not a literal: "business hours" means the operator's, and a committed
   // timezone is just the author's. Override per deployment with CHRONOS_SLACK_TRIAGE_TZ.
   slackTriageTz: process.env.CHRONOS_SLACK_TRIAGE_TZ ?? LOCAL_TZ,

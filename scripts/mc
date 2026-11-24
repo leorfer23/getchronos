@@ -518,7 +518,7 @@ const HELP = `mc — Mission Control backlog CLI
   mc tell <ticket|run|agent> "message"   send a message to a worker's mailbox (no MC_RUN needed)
                                      ticket key is preferred — durable across park/resume/retry
   mc inbox                          manual mailbox check for this run (rarely needed — see 📨 above)
-  mc inbox add --kind dm|mention|self_note --title "…" --key <dedup> [--why "…"] [--url <link>] [--actor NAME] [--body "…"|-] [--source slack] [--thread <channel:root ts>] [--urgent]
+  mc inbox add --kind dm|mention|self_note|followed --title "…" --key <dedup> [--why "…"] [--url <link>] [--actor NAME] [--body "…"|-] [--source slack] [--thread <channel:root ts>] [--urgent]
                                      file a "needs you" row in this workspace's inbox (a notification only —
                                      work starts when the operator presses Dispatch; --urgent pings his phone).
                                      A message from a thread that already has an open row becomes an ask on it
@@ -4554,7 +4554,7 @@ function askCap(question) {
       }
       if (pos[1] === "add") {
         if (!wsId) die("inbox add needs --workspace or MC_WORKSPACE");
-        const kind = opt.kind || die('inbox add needs --kind dm|mention|self_note (tracker kinds: assigned|comment|status)');
+        const kind = opt.kind || die('inbox add needs --kind dm|mention|self_note|followed (tracker kinds: assigned|comment|status)');
         const title = opt.title || pos.slice(2).join(" ") || die('inbox add needs --title "<what is being asked>"');
         const key = opt.key || opt.url || die("inbox add needs --key <dedup key: channel:ts or the permalink>");
         const body = opt.body === "-" ? (await readStdin()).trim() : opt.body;

@@ -883,7 +883,8 @@ literal default: the value is either optional, computed, or a feature switch tha
 | `CHRONOS_SELF_DEPLOY_RETRY_MIN` | `30` | `src/config.ts` |
 | `CHRONOS_SELF_DEPLOY_TEST_MIN` | `20` | `src/config.ts` |
 | `CHRONOS_SELF_DEPLOY_WAIT_MIN` | `90` | `src/config.ts` |
-| `CHRONOS_SLACK_TRIAGE_CRON` | `"*/30 10-18 * * 1-5"` | `src/config.ts` |
+| `CHRONOS_SLACK_TRIAGE_CRON` | `"*/30 9-20 * * 1-5"` | `src/config.ts` |
+| `CHRONOS_SLACK_WATCH_CRON` | `"*/3 9-20 * * 1-5"` | `src/config.ts` |
 | `CHRONOS_SLACK_TRIAGE_MODEL` | `"haiku"` | `src/config.ts` |
 | `CHRONOS_SLACK_TRIAGE_TZ` | `LOCAL_TZ` | `src/config.ts` |
 | `CHRONOS_STALL_MINUTES` | `15` | `src/config.ts` |

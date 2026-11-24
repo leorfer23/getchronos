@@ -131,7 +131,7 @@ import * as worklog from "./worklog.js";
 import { isInternalJob } from "./job-name.js";
 import { jobsBoard, runsFeed, type JobKind } from "./jobs-board.js";
 import { storyFromEvents } from "./run-story.js";
-import { installSlackMcp, slackStatus, ensureTriageJob } from "./slack.js";
+import { installSlackMcp, slackStatus, ensureTriageJob, cleanFollow } from "./slack.js";
 import { ensureCleanupJob } from "./inbox-cleanup.js";
 import { ensureCheckJob, healthRequest } from "./job-check.js";
 import { listRequest as postmortemList, onDemandRequest as postmortemOnDemand } from "./limit-postmortem-run.js";
@@ -3694,7 +3694,8 @@ export function startServer() {
       const prev = cur.slack_config ? JSON.parse(cur.slack_config) : {};
       const enabled = req.body?.enabled !== undefined ? !!req.body.enabled : (prev.enabled ?? true);
       const triage = req.body?.triage !== undefined ? !!req.body.triage : (prev.triage ?? false);
-      const w = workspaces.update(req.params.id, { slack_config: enabled ? { enabled: true, triage } : null });
+      const follow = cleanFollow(req.body?.follow !== undefined ? req.body.follow : prev.follow);
+      const w = workspaces.update(req.params.id, { slack_config: enabled ? { enabled: true, triage, ...(follow.length ? { follow } : {}) } : null });
       if (!w) return res.status(404).json({ error: "not found" });
       installSlackMcp(w);
       ensureTriageJob(w);
