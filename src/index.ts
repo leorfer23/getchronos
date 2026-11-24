@@ -73,6 +73,7 @@ import { searchIndex } from "./store.js";
 import { installSessionSearchHooks } from "./session-search.js";
 import { startHostLink } from "./hostlink/brain-link.js";
 import { dropInheritedClaudeHome, prepareClaudeHome } from "./parity-env.js";
+import { sweepPromptFiles } from "./prompt-file.js";
 
 // Defense-in-depth: every route handler and background async path is expected to catch its own
 // errors (see api.ts) — this is the backstop for whatever still slips through. Without it, Node's
@@ -114,6 +115,11 @@ if (CONFIG.sandbox.defaultMode !== "off" && CONFIG.sandbox.projectDirs.length ==
   }
 }
 searchIndex.backfill();
+// Agents' system-prompt files a crash left behind (prompt-file.ts) — before anything spawns.
+{
+  const swept = sweepPromptFiles();
+  if (swept) console.log(`[prompts] removed ${swept} leftover system-prompt file(s)`);
+}
 installSessionSearchHooks();
 startActivity();
 startMachineGovernor();

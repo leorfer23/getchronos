@@ -13,6 +13,7 @@ import { backendReady, getBackend, hasBackend } from "./backends/index.js";
 import { CREDIT_WALL_RE } from "./backends/types.js";
 import { childEnv } from "./child-env.js";
 import { sandboxWrap, type SandboxMode } from "./sandbox.js";
+import { appendPromptToFile } from "./prompt-file.js";
 import { ensureCursorNoSend } from "./no-send.js";
 import { workspaces } from "./store.js";
 import { resultText } from "./summarize.js";
@@ -338,8 +339,12 @@ export function fallbackLaunch(
   spec: { cmd: string; args: string[]; env?: Record<string, string> },
   cwd: string,
   profileDir: string,
-): { cmd: string; cmdArgs: string[]; env: NodeJS.ProcessEnv } {
-  const { cmd, cmdArgs } = sandboxWrap(opts.sandbox ?? "guard", cwd, opts.addDirs ?? [], profileDir, opts.denyDirs ?? [], spec.cmd, spec.args, false, opts.readonlyDirs ?? [], [], { readonlyWorktrees: false, pinnedDir: opts.pinnedDir });
+): { cmd: string; cmdArgs: string[]; env: NodeJS.ProcessEnv; cleanup: () => void } {
+  // The persona (with its memory and brief) as a file only this turn may read — a claude fallback
+  // passed it as --append-system-prompt text, visible to every process on the Mac (prompt-file.ts).
+  // The caller runs `cleanup` when the process ends.
+  const prompt = appendPromptToFile(spec.args, { scope: opts.wsId ?? null });
+  const { cmd, cmdArgs } = sandboxWrap(opts.sandbox ?? "guard", cwd, opts.addDirs ?? [], profileDir, opts.denyDirs ?? [], spec.cmd, prompt.args, false, opts.readonlyDirs ?? [], [], { readonlyWorktrees: false, pinnedDir: opts.pinnedDir });
   // Workspace vars / secrets_file (CURSOR_API_KEY) — Robert's extraEnv only carries CHRONOS_ADMIN
   // + MC_*, and the daemon's own env only has what .secrets loaded. Without this, a cursor step on the
   // fallback chain died with "Authentication required… set CURSOR_API_KEY" even when the workspace
@@ -351,7 +356,7 @@ export function fallbackLaunch(
   if (backendName === "cursor-agent") ensureCursorNoSend((wsEnv ?? process.env).CURSOR_CONFIG_DIR);
   // Never the operator's token, whatever the daemon's own env carries (authz.ts withoutOperatorToken).
   const env = withoutOperatorToken({ ...(opts.baseEnv ?? process.env), ...(fromWs ? { CURSOR_API_KEY: fromWs } : {}), ...(spec.env ?? {}), ...(opts.extraEnv ?? {}) });
-  return { cmd, cmdArgs, env };
+  return { cmd, cmdArgs, env, cleanup: prompt.cleanup };
 }
 
 /**
@@ -405,7 +410,7 @@ export function runManagerFallbackTurn(opts: ManagerFallbackTurnOpts): Promise<s
     maxBudgetUsd: CONFIG.agent.maxBudgetUsd * 4, // one-shot may need several tool rounds
   });
 
-  const { cmd, cmdArgs, env } = fallbackLaunch(opts, backend.name, spec, cwd, profileDir);
+  const { cmd, cmdArgs, env, cleanup } = fallbackLaunch(opts, backend.name, spec, cwd, profileDir);
 
   return new Promise((resolve, reject) => {
     let settled = false;
@@ -416,7 +421,15 @@ export function runManagerFallbackTurn(opts: ManagerFallbackTurnOpts): Promise<s
       fn();
     };
 
-    const child = spawn(cmd, cmdArgs, { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
+    let child: ReturnType<typeof spawn>;
+    try {
+      child = spawn(cmd, cmdArgs, { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
+    } catch (e) {
+      cleanup();
+      throw e;
+    }
+    child.once("close", cleanup);
+    child.once("error", cleanup);
 
     const watchdog = setTimeout(() => {
       child.kill("SIGKILL");

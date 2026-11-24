@@ -46,8 +46,9 @@ function withEnv<T>(vars: Record<string, string>, fn: () => Promise<T>): Promise
 test("a persona spawn overrides the output style, excludes the profile's CLAUDE.md and rules, and keeps the deny list", async () => {
   const argvFile = tmp("argv-a");
   const envFile = tmp("env-a");
+  const promptFile = tmp("prompt-a");
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), "chronos-profile-"));
-  await withEnv({ CHRONOS_FAKE_ARGV: argvFile, CHRONOS_FAKE_ENV: envFile }, async () => {
+  await withEnv({ CHRONOS_FAKE_ARGV: argvFile, CHRONOS_FAKE_ENV: envFile, CHRONOS_FAKE_PROMPT: promptFile }, async () => {
     const m = new WarmManager({ system: "persona", model: "sonnet", profileDir: profile, inheritProfileMcp: true, turnTimeoutMs: 5_000, maxTurns: 30 });
     try { assert.equal(await m.turn("hi"), "ok:1"); } finally { m.kill(); }
   });
@@ -57,7 +58,14 @@ test("a persona spawn overrides the output style, excludes the profile's CLAUDE.
   assert.deepEqual(settings.claudeMdExcludes, [path.join(profile, "CLAUDE.md"), path.join(profile, "rules", "**")]);
   assert.equal(argv[argv.indexOf("--system-prompt-snapshot") + 1], "off", "a resumed manager must see its current persona");
   // Still his: the persona, the profile's MCP (no strict), and the never-send deny list untouched.
-  assert.equal(argv[argv.indexOf("--append-system-prompt") + 1], "persona");
+  // The persona travels as a 0600 file only this process may read — never as argv text (prompt-file.ts).
+  assert.ok(!argv.includes("--append-system-prompt"), "no prompt text on the command line");
+  const seen = JSON.parse(fs.readFileSync(promptFile, "utf8"));
+  assert.equal(argv[argv.indexOf("--append-system-prompt-file") + 1], seen.file);
+  assert.equal(seen.text, "persona");
+  assert.equal(seen.mode, 0o600);
+  assert.ok(seen.file.startsWith(fs.realpathSync(process.env.CHRONOS_PROMPTS_DIR!)), "under the root every sandbox denies");
+  assert.ok(!argv.some((a) => a.includes("persona")), "the text appears nowhere in argv");
   assert.ok(!argv.includes("--strict-mcp-config"));
   const deny = claudeDenyArgs();
   assert.equal(argv[argv.indexOf("--disallowed-tools") + 1], deny[1]);

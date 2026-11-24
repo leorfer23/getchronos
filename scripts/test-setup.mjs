@@ -29,6 +29,8 @@ env.CHRONOS_HOST_SETTLE_MS ??= "0";
 env.CHRONOS_PLACEMENT_PREFER_POWER ??= "off";
 // A workspace's own landing folder (src/landing-dir.ts) is created on demand: never in the real $HOME.
 env.CHRONOS_LANDING_ROOT ??= path.join(os.tmpdir(), `chronos-test-landing-${process.pid}`);
+// …and agents' system-prompt files (src/prompt-file.ts) likewise.
+env.CHRONOS_PROMPTS_DIR ??= path.join(os.tmpdir(), `chronos-test-prompts-${process.pid}`);
 
 if (!(env.PATH ?? "").startsWith(bin + path.delimiter)) env.PATH = bin + path.delimiter + (env.PATH ?? "");
 // These two default to absolute paths in config.ts, so PATH alone does not reach them.

@@ -35,6 +35,7 @@ import { signalGroup } from "./fence.js";
 import { installMcCli, installMcSkill, syncAgentsMd } from "../agent-prep.js";
 import { ensureTrustedCwd } from "../claude-trust.js";
 import { sandboxAvailable, sandboxWrap, workspaceSandboxAllow } from "../sandbox.js";
+import { appendPromptToFile } from "../prompt-file.js";
 import { niceWrap } from "../machine.js";
 import { ensureOwnLandingDir } from "../landing-dir.js";
 import { withRuntimePath } from "../gates.js";
@@ -255,7 +256,9 @@ export class HostProcs {
     }
 
     const allowSecrets = workspaceSandboxAllow(JSON.stringify(spec.sandbox.allow ?? []));
-    const wrapped = sandboxWrap(spec.sandbox.mode, cwd, addDirs, profileDir, r.denyDirs, backend.bin(), args, egress.locked, wt.readonly, allowSecrets);
+    // The standing system text as a file only this run may read, never in its command line (prompt-file.ts).
+    const prompt = appendPromptToFile(args, { scope: spec.workspace?.id ?? null });
+    const wrapped = sandboxWrap(spec.sandbox.mode, cwd, addDirs, profileDir, r.denyDirs, backend.bin(), prompt.args, egress.locked, wt.readonly, allowSecrets);
     const { cmd, cmdArgs } = niceWrap(wrapped.cmd, wrapped.cmdArgs, spec.nice);
     const base = hostBaseEnv(this.home);
     const env: Record<string, string> = {
@@ -270,11 +273,12 @@ export class HostProcs {
     };
 
     const child = spawn(cmd, cmdArgs, { cwd, env, stdio: [spec.steer ? "pipe" : "ignore", "pipe", "pipe"] });
+    child.once("close", prompt.cleanup);
     // Node reports a spawn failure (ENOENT, EACCES) on the next tick as 'error': wait for one or the
     // other, so the brain gets the reason as the spawn's answer instead of a run that never speaks.
     await new Promise<void>((resolve, reject) => {
       child.once("spawn", () => resolve());
-      child.once("error", reject);
+      child.once("error", (e) => { prompt.cleanup(); reject(e); });
     });
     child.on("error", (e) => console.warn(`[host] run ${spec.run_id.slice(0, 8)}: ${e?.message ?? e}`));
     // An EPIPE on a steer write (the child died mid-message) must not take the host process down.

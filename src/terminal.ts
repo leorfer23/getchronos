@@ -13,6 +13,7 @@ import { pasteOf, seedEnterMsFor, ttyCooked, typeSeed } from "./term-seed.js";
 import { sessions, sessionGoals, workspaces, repos, tickets, runs, jobs, notes as notesStore, kv, hosts } from "./store.js";
 import { backendAllowed, backendOff, getBackend, workspaceBackends } from "./backends/index.js";
 import { ensureWsTicketsDir, sandboxWrap, workspaceSandboxAllow } from "./sandbox.js";
+import { appendPromptToFile } from "./prompt-file.js";
 import { DROP_ROOT, ensureDropDir } from "./drops.js";
 import { claimStaged, dropsBrief } from "./capture.js";
 import { claudeAddDirs, claudeTrustTargets, ensureBypassAccepted, ensureTrustedCwd, ensureTrustedDirs } from "./claude-trust.js";
@@ -1047,8 +1048,11 @@ async function openSessionOnce(
     // Credential stores this client is trusted with (Globex ↔ ~/.config/gcloud, so `bq` can auth).
     // Empty for every workspace that hasn't been given one explicitly.
     const allowSecrets = workspaceSandboxAllow(ws?.sandbox_allow);
+    // Its standing brief goes to the CLI as a file only this terminal may read — never in its command
+    // line, which any process on the Mac can list (prompt-file.ts). Removed when the terminal exits.
+    const prompt = appendPromptToFile(iArgs, { scope: opts.workspace_id ?? null });
     // pinnedDir: on a sibling login, a workspace pinned to the operator's profile keeps his Claude home.
-    const sandboxed = sandboxWrap(mode, cwd, repoDirs, configDir, denyDirs, backend.bin(), iArgs, egressLocked(opts.workspace_id), sharedCheckouts, allowSecrets, { pinnedDir });
+    const sandboxed = sandboxWrap(mode, cwd, repoDirs, configDir, denyDirs, backend.bin(), prompt.args, egressLocked(opts.workspace_id), sharedCheckouts, allowSecrets, { pinnedDir });
     // …and `nice` OUTSIDE the sandbox wrapper: this CLI and everything it forks (vitest, tsc, its own
     // subagents) run below the Desk webview and the daemon. One wrap for every way a terminal is
     // opened — fresh, reopened, resumed, or a failover stand-in — since they all land here.
@@ -1080,15 +1084,21 @@ async function openSessionOnce(
     wall = Object.freeze({ profile: sandboxed.profile, env: Object.freeze({ ...env }), cwd, nice: CONFIG.agentNice });
     // Through the row's host (HOSTS.md): today always the brain, which is node-pty's spawn exactly as
     // before. `pid` is a process id on THAT host, which is why the row carries host_id beside it.
-    term = await hostFor(row).spawnPty({
-      id: row.id,
-      cmd,
-      args: cmdArgs,
-      cwd,
-      env,
-      cols: opts.cols ?? 100,
-      rows: opts.rows ?? 30,
-    });
+    try {
+      term = await hostFor(row).spawnPty({
+        id: row.id,
+        cmd,
+        args: cmdArgs,
+        cwd,
+        env,
+        cols: opts.cols ?? 100,
+        rows: opts.rows ?? 30,
+      });
+    } catch (e) {
+      prompt.cleanup();
+      throw e;
+    }
+    term.onExit(prompt.cleanup);
     sessions.setPid(row.id, term.pid ?? null);
   } else {
     // A remote host (HOSTS.md phase 3): the same decisions, sent as intent. The host resolves the

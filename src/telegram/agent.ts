@@ -15,6 +15,7 @@ import { bus, type BusEvent } from "../bus.js";
 import { agentChat, chat as chatLog, db, kv, workspaces } from "../store.js";
 import { getBackend } from "../backends/index.js";
 import { sandboxWrap, type SandboxMode } from "../sandbox.js";
+import { appendPromptToFile } from "../prompt-file.js";
 import { agentContext } from "../skills.js";
 import { agentMemoryBlock, agentMemoryStamp, isSharedHome, memoryHome, memoryRoute, memoryWriteRefusal } from "../agent-memory.js";
 import { wsByIdOrSlug } from "../ws-ref.js";
@@ -903,15 +904,25 @@ export function spawnManager(opts: {
   const builtins = robertBuiltinTools(opts.wsId, MANAGER_TOOLS);
   if (claude && builtins) args.push("--tools", builtins);
 
-  const { cmd, cmdArgs } = sandboxWrap("guard", cwd, wall.addDirs ?? [], profileDir, wall.denyDirs ?? [], spec.cmd, args, false, wall.readonlyDirs ?? [], [], { readonlyWorktrees: false, pinnedDir: wall.pinnedDir });
+  // The persona as a file only this process may read, never in its command line (prompt-file.ts).
+  const prompt = appendPromptToFile(args, { scope: opts.wsId ?? null });
+  const { cmd, cmdArgs } = sandboxWrap("guard", cwd, wall.addDirs ?? [], profileDir, wall.denyDirs ?? [], spec.cmd, prompt.args, false, wall.readonlyDirs ?? [], [], { readonlyWorktrees: false, pinnedDir: wall.pinnedDir });
 
   return new Promise((resolve, reject) => {
-    const child = spawn(cmd, cmdArgs, {
-      cwd,
-      // The operator's personal daemon-level agent keeps the full env; a project's turn gets its workspace's.
-      env: withoutOperatorToken({ ...(wall.baseEnv ?? process.env), ...spec.env, ...(claude ? { ...PERSONA_ENV, ...mcp.env } : {}), ...(opts.extraEnv ?? {}) }),
-      stdio: ["ignore", "pipe", "pipe"],
-    });
+    let child: ChildProcess;
+    try {
+      child = spawn(cmd, cmdArgs, {
+        cwd,
+        // The operator's personal daemon-level agent keeps the full env; a project's turn gets its workspace's.
+        env: withoutOperatorToken({ ...(wall.baseEnv ?? process.env), ...spec.env, ...(claude ? { ...PERSONA_ENV, ...mcp.env } : {}), ...(opts.extraEnv ?? {}) }),
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+    } catch (e) {
+      prompt.cleanup();
+      throw e;
+    }
+    child.once("close", prompt.cleanup);
+    child.once("error", prompt.cleanup);
     opts.onChild?.(child);
     const watchdog = setTimeout(() => child.kill("SIGKILL"), CONFIG.agent.timeoutSec * 1000);
     watchdog.unref?.();
@@ -1255,15 +1266,26 @@ export class WarmManager {
       ? openSlackSelfSend(args, operatorSlackIds(this.opts.baseEnv), { profileDir })
       : null;
     const cwd = this.opts.cwd || process.cwd();
+    // His persona, memory and brief go to the CLI as a file only this process may read — never in its
+    // command line, which every process on the Mac can list (prompt-file.ts). Removed when it exits.
+    const prompt = appendPromptToFile(args, { scope: this.opts.extraEnv?.MC_WORKSPACE ?? null });
     const { cmd, cmdArgs } = sandboxWrap(
-      this.opts.sandbox ?? "guard", cwd, this.opts.addDirs ?? [], profileDir, this.opts.denyDirs ?? [], CONFIG.claudeBin, args,
+      this.opts.sandbox ?? "guard", cwd, this.opts.addDirs ?? [], profileDir, this.opts.denyDirs ?? [], CONFIG.claudeBin, prompt.args,
       false, this.opts.readonlyDirs ?? [], [], { readonlyWorktrees: false, pinnedDir: this.opts.pinnedDir },
     );
-    const child = spawn(cmd, cmdArgs, {
-      cwd,
-      env: withoutOperatorToken({ ...withClaudeHome(this.opts.baseEnv ?? process.env, profileDir), ...PERSONA_ENV, ...(this.opts.extraEnv ?? {}), ...(selfDm ? { MC_OPERATOR_SLACK_DM: selfDm } : {}) }),
-      stdio: ["pipe", "pipe", "pipe"],
-    });
+    let child: ChildProcess;
+    try {
+      child = spawn(cmd, cmdArgs, {
+        cwd,
+        env: withoutOperatorToken({ ...withClaudeHome(this.opts.baseEnv ?? process.env, profileDir), ...PERSONA_ENV, ...(this.opts.extraEnv ?? {}), ...(selfDm ? { MC_OPERATOR_SLACK_DM: selfDm } : {}) }),
+        stdio: ["pipe", "pipe", "pipe"],
+      });
+    } catch (e) {
+      prompt.cleanup();
+      throw e;
+    }
+    child.once("exit", prompt.cleanup);
+    child.once("error", prompt.cleanup);
     this.child = child;
     liveChildren.add(child);
     child.on("exit", () => liveChildren.delete(child));
