@@ -31,6 +31,8 @@ import { looksOffline } from "./net-up.js";
 export const UNBLOCK_STEPS = {
   resumed: "Resumed it after a sleep or a network drop",
   shipped: "Wrote what shipped on its hand-off",
+  /** answer-landing.ts: a line typed into it sat unsent, and one Enter got it taken. */
+  resent: "Re-sent its answer",
 } as const;
 /** The `label` of a step the daemon took for Robert — unprompted, so the panel's log draws it. */
 export const UNBLOCK_LABEL = "unblock";

@@ -1787,6 +1787,8 @@ export function sendInput(
     by,
     text: req.text ? req.text.slice(0, 200) : req.keys?.length ? req.keys.map((k) => `<${k}>`).join("") : `<${req.key}>`,
     workspace_id: sessions.get(id)?.workspace_id ?? null,
+    // A line sent with its Enter: answer-landing.ts checks the CLI took it.
+    ...(req.text && req.enter !== false ? { submit: true } : {}),
   });
   return null;
 }

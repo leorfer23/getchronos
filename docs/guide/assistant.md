@@ -69,6 +69,10 @@ When a terminal stops on something he can clear, he clears it and logs one line 
 - **It asks something already decided** — he answers with the earlier decision or memory and names it.
 - **Its PR already shipped elsewhere** — Chronos writes "merged …" on its hand-off itself, and he closes
   it where you let him close finished terminals.
+- **An answer did not land** — every answer typed into a stopped terminal (yours from the Desk, a card
+  answer typed in for you, his, a Lead's) is checked about 20 seconds later. A line sitting unsent in its
+  composer gets one Enter. One that still did not take is marked on the terminal's row ("… did not
+  land") instead of being typed again — a question dialog never gets a blind Enter.
 
 His answer to a wake is a log line — `unblocked <id>: …`, or `needs you: <id> — …` for what only you
 can do — and nothing at all when there was nothing to do.
@@ -116,6 +120,6 @@ Telegram; ids and commands stay `robert`.
 **Under the hood:** persona `agents/robert/` + `agents/_blocks/` · what he does himself
 `src/robert-hands.ts` · his name `src/assistant-routes.ts`, `src/settings.ts` · one per project
 `src/thread-router.ts` · wakes `src/robert-drive.ts`, `src/terminal-prompts.ts`, `src/robert-sweep.ts`, `src/robert-selfwake.ts`,
-`src/wake-queue.ts` · unblocking `src/robert-unblock.ts`, `src/net-nudge.ts` · what he said on his own `src/robert-outbox.ts` · watches `src/watches.ts` · no-send `src/no-send.ts` · lessons `src/lessons.ts` ·
+`src/wake-queue.ts` · unblocking `src/robert-unblock.ts`, `src/net-nudge.ts`, `src/answer-landing.ts` · what he said on his own `src/robert-outbox.ts` · watches `src/watches.ts` · no-send `src/no-send.ts` · lessons `src/lessons.ts` ·
 ☀️ `src/startday.ts`, 🌙 `src/nextday.ts` · switches `src/settings.ts` ·
 [MISSION-CONTROL.md §5c](../../MISSION-CONTROL.md).

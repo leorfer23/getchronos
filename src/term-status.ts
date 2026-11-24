@@ -56,7 +56,14 @@ export type Signals = {
    * when that menu leaves the screen (menuTick), since no hook says so.
    */
   asking?: { question: string; options: string[]; at: number; kind?: "permission" | "tool"; questions?: AskQuestion[]; tool?: ToolAsk } | null;
+  /**
+   * A line typed in as an answer that its CLI never took, even after one re-sent Enter
+   * (answer-landing.ts). The row says so until the CLI takes any line (a prompt hook) or one is typed again.
+   */
+  undelivered?: Undelivered | null;
 };
+/** Who typed the answer that did not land (their `by`), what it said (clipped), and when. */
+export type Undelivered = { at: number; by: string; text: string };
 /** The tool claude asks to use, as its PermissionRequest hook named it: the command, file or URL, and why. */
 export type ToolAsk = { name: string; input?: string; about?: string };
 /**
@@ -98,6 +105,8 @@ export type TermStatus = {
    * it does. Absent = on the rail.
    */
   background?: true;
+  /** An answer typed into it that it never took (answer-landing.ts) — the row's line says so. */
+  undelivered?: Undelivered;
 };
 
 export const WORD: Record<Phase, string> = {
@@ -466,12 +475,34 @@ export function statusOf(id: string, now = Date.now()): TermStatus | null {
   // says they are his (static/desk.html needOf), so a question of his reads as one, not as the agent's.
   return {
     ...r, since,
+    ...undeliveredOverlay(r.phase, sig.undelivered),
     ...(mine ? { asks: mine } : {}),
     ...(held.length ? { robert_asks: held.length } : {}),
     ...(permission ? { permission } : {}),
     ...(background ? { background: true as const } : {}),
   };
 }
+
+/**
+ * An answer it never took (answer-landing.ts): the row's line says so and it wants the operator, whatever
+ * phase it sits in — until it works again (then it took something) or the mark is cleared. Pure.
+ */
+export function undeliveredOverlay(phase: Phase, u: Undelivered | null | undefined): Partial<TermStatus> {
+  return u && phase !== "working" && phase !== "ended" ? { line: undeliveredLine(u), needs_you: true, undelivered: u } : {};
+}
+
+/** Whose answer it was, in the row's words. */
+function whoseAnswer(by: string): string {
+  const b = String(by ?? "").toLowerCase();
+  if (!b || b === "operator") return "your answer";
+  if (b === "ask") return "your card answer";
+  if (b === "net-nudge") return "the resume after a sleep";
+  if (b.startsWith("lead:")) return "its Lead's answer";
+  return `${assistantName()}'s answer`;
+}
+/** The row's one line while an answer did not land. */
+export const undeliveredLine = (u: Undelivered): string =>
+  clip(`${whoseAnswer(u.by)} did not land: “${clip(u.text, 60)}” — look before typing it again`, 160);
 function parseOptions(o: unknown): string[] {
   if (Array.isArray(o)) return o.map(String);
   if (typeof o === "string" && o) { try { const v = JSON.parse(o); if (Array.isArray(v)) return v.map(String); } catch { return o.split(",").map((x) => x.trim()).filter(Boolean); } }
@@ -595,6 +626,17 @@ function mirror(id: string, sig: Signals) {
     else clearAgentOverlay(id);
   } catch {}
 }
+/**
+ * Mark (or clear, with null) an answer this terminal never took — answer-landing.ts after its one
+ * re-sent Enter. Persisted with the signals so the row keeps saying it across a restart; any line the
+ * CLI then takes clears it (applyHook).
+ */
+export function noteUndelivered(id: string, u: Undelivered | null): TermStatus | null {
+  const prev = load(id);
+  if (!u && !prev.undelivered) return null;
+  save(id, { ...prev, undelivered: u ? { at: u.at, by: String(u.by ?? ""), text: clip(u.text, 200) } : null });
+  return refresh(id);
+}
 export function setProgress(id: string, p: { n: number; of: number; label?: string | null; eta_min?: number | null } | null, now = Date.now()): TermStatus | null {
   const eta_at = p?.eta_min ? now + Math.round(p.eta_min * 60_000) : null;
   const sig = { ...load(id), progress: p ? { n: p.n, of: p.of, label: p.label ? clip(p.label, 120) : null, at: now, eta_at } : null };
@@ -628,6 +670,7 @@ export function applyHook(id: string, h: HookEvent, now = Date.now()): TermStatu
       // was stuck on is over. Progress and subagents are the agent's own and survive.
       sig.turn = { state: "working", at: now };
       sig.asking = null;
+      sig.undelivered = null; // it took a line: no answer is stuck on it any more
       if (sig.declared && sig.declared.state !== "review") { sig.declared = null; cleared = true; }
       break;
     case "stop":
@@ -675,11 +718,13 @@ export function applyHook(id: string, h: HookEvent, now = Date.now()): TermStatu
     case "answered":
       sig.asking = null;
       sig.turn = { state: "working", at: now };
+      sig.undelivered = null;
       break;
     case "session_end":
       sig.turn = { state: "stopped", at: now };
       sig.subagents = {};
       sig.asking = null;
+      sig.undelivered = null;
       break;
   }
   save(id, sig);
