@@ -11,7 +11,8 @@ import { bus } from "./bus.js";
 import { activity, chat, robertOutbox, robertRuns, workspaces } from "./store.js";
 import { settingOn } from "./settings.js";
 import { OP_MARK, OP_PREFIX } from "./operational-prefix.js";
-import type { RobertStep } from "./robert-steps.js";
+import { VPN_OFF, VPN_ON, type RobertStep } from "./robert-steps.js";
+import { RESUME_OPENING, UNBLOCK_STEPS } from "./robert-unblock.js";
 import type { CallerScope } from "./authz.js";
 
 /** delivered = in the chat · held = the setting is off · empty = nothing to post · failed = the insert threw. */
@@ -67,7 +68,18 @@ export function actionLine(step: Partial<Pick<RobertStep, "icon" | "text" | "sid
   const t = String(step.text ?? "").trim();
   const sid = step.sid ? String(step.sid).slice(0, 8) : null;
   let m: RegExpExecArray | null;
-  if ((m = /^Told it: “([\s\S]*)”?$/.exec(t))) return { icon: "⌨️", text: `Told it “${tidy(m[1], 90)}”`, sid };
+  if ((m = /^Told it: “([\s\S]*)”?$/.exec(t))) {
+    // Two of his unblocks are said as a line typed into the terminal (robert-unblock.ts unblockLine):
+    // they read as what they did, not as the sentence he typed.
+    if (m[1].startsWith(RESUME_OPENING)) return { icon: "↻", text: UNBLOCK_STEPS.resumed, sid };
+    if (/^Your browser\b.{0,30}\bwas stopped\b/.test(m[1])) return { icon: "🌐", text: "Told it to restart its browser", sid };
+    return { icon: "⌨️", text: `Told it “${tidy(m[1], 90)}”`, sid };
+  }
+  // The daemon's own unblocks, logged as his moves (robert-unblock.ts noteUnblock), and his VPN hold.
+  if (t === UNBLOCK_STEPS.resumed) return { icon: "↻", text: UNBLOCK_STEPS.resumed, sid };
+  if (t.startsWith(UNBLOCK_STEPS.shipped)) return { icon: "📝", text: tidy(t, 100), sid };
+  if (t === VPN_ON) return { icon: "🔐", text: VPN_ON, sid };
+  if (t === VPN_OFF) return { icon: "🔓", text: VPN_OFF, sid };
   if (/^Picked an option\b/.test(t)) return { icon: "🎯", text: "Picked an option", sid };
   if (t === "Ticked its goal done") return { icon: "✅", text: "Ticked its goal done", sid };
   if (t === "Closed the terminal") return { icon: "✕", text: "Closed it", sid };

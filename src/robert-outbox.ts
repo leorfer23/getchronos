@@ -53,6 +53,48 @@ export interface Unprompted {
 
 /** Same words: case and spacing aside. Nothing fuzzier. */
 export const normalizeBody = (s: string): string => s.replace(/\s+/g, " ").trim().toLowerCase();
+
+// ── what he did not do is not a line ─────────────────────────────────────────────────────────────────
+//
+// The operator, 2026-11-24, on the thread: "el chat es inusable". A week of wake posts read "I typed
+// nothing", "Leaving the terminal open", "I'm not typing a second copy", "No escribí nada ahí" — what
+// Robert had NOT done, at length. His instructions now say one line per action and QUIET otherwise; this
+// is the net under them: a sentence whose point is his own inaction is dropped before anything is shown,
+// and a reply made only of such sentences is a QUIET one.
+
+/** A sentence that narrates his own inaction, in English or Spanish. Deliberately narrow: a negation of
+ *  HIS hands on the terminal ("I didn't type", "leaving it open"), never a fact about the work. */
+const INACTION: RegExp[] = [
+  /\bI\b[^.!?\n]{0,30}\b(?:typed|wrote|sent|touched|answered)\s+nothing\b/i,
+  /\bI(?:\s+(?:have\s+not|haven['’]?t|did\s+not|didn['’]?t|am\s+not|won['’]?t|will\s+not)|['’]m\s+not)\s+(?:typ|writ|wrote|sen[dt]|touch|answer|approv|clos|retyp|re-typ|press|hit|nudg|interven)\w*/i,
+  /\b(?:I['’]m|I\s+am|I['’]ll|I\s+will)\s+(?:leaving|keeping|letting)\b[^.!?\n]{0,80}\b(?:open|alone|be|as\s+(?:it|they)\s+(?:is|are)|untouched)\b/i,
+  /^\s*(?:[-*•]\s*)?(?:\*\*)?(?:leaving|keeping)\b[^.!?\n]{0,80}\b(?:open|alone|as\s+(?:it|they)\s+(?:is|are)|untouched)\b/i,
+  /\bnothing\s+(?:typed|sent|written)\s+(?:in|into|to)\b/i,
+  /\bno\s+(?:le\s+)?(?:escrib|tipe|toqu|mand|respond|aprob|cerr)\w*/i,
+  /\b(?:la|lo|las|los)\s+dejo\s+(?:abiert|como\s+est|tranquil|sin\s+toc)\w*/i,
+  /^\s*(?:[-*•]\s*)?(?:\*\*)?dejo\s+(?:abiert|como\s+est|tranquil)\w*/i,
+];
+/** Asking the operator is never inaction, whatever words it borrows. */
+const NEEDS_YOU = /\bneeds you\b/i;
+
+/** One sentence: is its point what he did not do? */
+export const narratesInaction = (sentence: string): boolean => !NEEDS_YOU.test(sentence) && INACTION.some((re) => re.test(sentence));
+
+/**
+ * His reply without the sentences that narrate his inaction. Line by line, sentence by sentence; a line
+ * left empty is dropped, the rest keeps its shape. "" when nothing but such sentences was said.
+ */
+export function withoutInaction(body: string): string {
+  const out: string[] = [];
+  for (const line of String(body ?? "").split("\n")) {
+    const parts = line.split(/(?<=[.!?])\s+/);
+    const kept = parts.filter((p) => !narratesInaction(p));
+    if (kept.length === parts.length) out.push(line);
+    // A line that was only narration goes whole — no blank left where it stood.
+    else if (kept.join("").trim()) out.push(kept.join(" ").trimEnd());
+  }
+  return out.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
 const bodyKey = (s: string): string => createHash("sha256").update(normalizeBody(s)).digest("hex").slice(0, 32);
 
 /**

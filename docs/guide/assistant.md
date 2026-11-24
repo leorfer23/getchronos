@@ -52,6 +52,27 @@ You do not need to ask. He wakes when:
 Every wake is capped per terminal and per hour, so he cannot loop. Each switch lives in ⚙ Settings →
 Robert, per project.
 
+## What he unblocks
+
+When a terminal stops on something he can clear, he clears it and logs one line instead of describing it:
+
+- **Its turn died when the Mac slept or the network dropped** — Chronos resumes it itself, naming its goal
+  and the step it was on, once the Mac has been awake a couple of minutes and the network is back. His
+  own turns wait for the network too: nothing is spent on a dead one.
+- **It needs the project's VPN** — where the project has a VPN set in Chronos he holds it for that
+  terminal (`mc vpn up --for <id>`) and tells it to retry. No VPN set, or it needs a login: one question
+  to you.
+- **Its browser is down** — he tells it to start its own debug browser again and retry. A sign-in page:
+  one question to you for the project, not one per terminal.
+- **A hook or guard refused a command** — he tells it the allowed way (`mc worktree rm`, a draft, or
+  `mc ask-run` for a command only you may run), never a way around.
+- **It asks something already decided** — he answers with the earlier decision or memory and names it.
+- **Its PR already shipped elsewhere** — Chronos writes "merged …" on its hand-off itself, and he closes
+  it where you let him close finished terminals.
+
+His answer to a wake is a log line — `unblocked <id>: …`, or `needs you: <id> — …` for what only you
+can do — and nothing at all when there was nothing to do.
+
 ## What he said on his own
 
 Everything he says without being asked — a wake's answer, a question he answered or passed to you, a
@@ -95,6 +116,6 @@ Telegram; ids and commands stay `robert`.
 **Under the hood:** persona `agents/robert/` + `agents/_blocks/` · what he does himself
 `src/robert-hands.ts` · his name `src/assistant-routes.ts`, `src/settings.ts` · one per project
 `src/thread-router.ts` · wakes `src/robert-drive.ts`, `src/terminal-prompts.ts`, `src/robert-sweep.ts`, `src/robert-selfwake.ts`,
-`src/wake-queue.ts` · what he said on his own `src/robert-outbox.ts` · watches `src/watches.ts` · no-send `src/no-send.ts` · lessons `src/lessons.ts` ·
+`src/wake-queue.ts` · unblocking `src/robert-unblock.ts`, `src/net-nudge.ts` · what he said on his own `src/robert-outbox.ts` · watches `src/watches.ts` · no-send `src/no-send.ts` · lessons `src/lessons.ts` ·
 ☀️ `src/startday.ts`, 🌙 `src/nextday.ts` · switches `src/settings.ts` ·
 [MISSION-CONTROL.md §5c](../../MISSION-CONTROL.md).

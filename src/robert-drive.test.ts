@@ -33,7 +33,12 @@ import {
   underCaps,
   waitForLeadEvents,
   wakeShippedElsewhere,
+  driveRowStale,
+  netNudgeHolds,
+  unblockFor,
 } from "./robert-drive.js";
+import { applyHook } from "./term-status.js";
+import { bus, type BusEvent } from "./bus.js";
 import { fileReport } from "./lead-report.js";
 import { recordApproval } from "./card-approval.js";
 import { CONFIG } from "./config.js";
@@ -945,7 +950,40 @@ test("wakeShippedElsewhere: a terminal still asking for a merge + deploy another
   const say = JSON.parse(r.payload).say as string;
   assert.match(say, /ITS PR SHIPPED ELSEWHERE — https:\/\/github.com\/acme\/app\/pull\/317 is merged and deployed \(by terminal/);
   assert.match(say, /Close only when it makes sense/);
+  // The record: what shipped is on its hand-off now, written by Chronos — no "mc outcome --shipped" ceremony.
+  const by = `by terminal ${shipper.id.slice(0, 8)}`;
+  const o = sessions.get(s.id)!.outcome!;
+  assert.deepEqual(o.shipped, [`merged #317 (${by})`, `deployed #317 (${by})`]);
+  assert.equal(o.at, handoff({}).at, "its hand-off time does not move: the operator-talking guard still reads it");
+  assert.match(say, /Chronos already wrote “merged #317 \(by terminal [0-9a-f]{8}\)”, “deployed #317/);
   assert.deepEqual(wakeShippedElsewhere(s.workspace_id, url, shipper.id, NOW), [], "once per terminal per PR");
+  assert.deepEqual(sessions.get(s.id)!.outcome!.shipped.length, 2, "and written once");
+});
+
+test("wakeShippedElsewhere: the record is written where Robert may not close it too, and logged as his move", () => {
+  reset();
+  const url = "https://github.com/acme/app/pull/321";
+  const worker = term({ robert: false, lead_id: null });
+  sessions.setOutcome(worker.id, handoff({ ask: "merge", prs: [url] }));
+  screens.set(worker.id, st("review"));
+  sessionPrs.record({ url, session_id: worker.id, workspace_id: worker.workspace_id!, cwd: "/tmp" });
+  sessionPrs.update(url, { state: "merged" });
+  const steps: Extract<BusEvent, { topic: "agent.step" }>[] = [];
+  const on = (e: BusEvent) => { if (e.topic === "agent.step") steps.push(e); };
+  bus.on("event", on);
+  try {
+    assert.deepEqual(wakeShippedElsewhere(worker.workspace_id, url, null, NOW), [], "close-when-done is off: no wake");
+  } finally {
+    bus.off("event", on);
+  }
+  assert.deepEqual(sessions.get(worker.id)!.outcome!.shipped, ["merged #321 (on GitHub)"], "but its hand-off says it shipped");
+  assert.equal(steps.length, 1);
+  assert.equal(steps[0].ws, worker.workspace_id, "in its own workspace's log");
+  assert.equal((steps[0].step as any).text, "Wrote what shipped on its hand-off: merged #321 (on GitHub)");
+  // Later, with close-when-done on: its OWN words still ask for the merge, so Robert is told — the line
+  // Chronos wrote does not count as the agent's answer to its own ask.
+  writeSetting("robert.close_done", true, worker.workspace_id);
+  assert.equal(wakeShippedElsewhere(worker.workspace_id, url, null, NOW).length, 1);
 });
 
 test("wakeShippedElsewhere: never across workspaces, never where Robert may not close it, never a deploy nobody here shipped", () => {
@@ -975,4 +1013,74 @@ test("wakeShippedElsewhere: never across workspaces, never where Robert may not 
   assert.deepEqual(wakeShippedElsewhere(working.workspace_id, url2, null, NOW), [], "still working: not a finished terminal to judge");
   screens.set(working.id, st("your_turn"));
   assert.equal(wakeShippedElsewhere(working.workspace_id, url2, null, NOW).length, 1, "the same terminal, stopped");
+});
+
+// ── unblocking (src/robert-unblock.ts) ──────────────────────────────────────────────────────────
+
+const DIED = "server_error: API Error: Can't reach the API server — check your internet or DNS (ENOTFOUND)";
+
+test("a turn that died on the network is the daemon's to resume first; Robert gets it — with the resume line — when no nudge will come", () => {
+  reset();
+  const s = term();
+  applyHook(s.id, { event: "stop", error: DIED }, NOW - 5 * 60_000);
+  const stop = st("your_turn", { line: "turn failed: " + DIED });
+  screens.set(s.id, stop);
+  const key = driveKey(s.id, "your_turn", stop.since);
+  assert.equal(fireIfStill(s.id, key, NOW), null, "net-nudge resumes it once the Mac is awake and the network back");
+  assert.equal(netNudgeHolds(s.id, key, NOW), true, "and the timer looks again rather than dropping the stop");
+  assert.equal(rows().length, 0);
+  // On another computer no nudge comes (net-nudge is this Mac's): it is Robert's, and the wake says how.
+  db.prepare("UPDATE sessions SET host_id = 'h_other' WHERE id = ?").run(s.id);
+  assert.equal(netNudgeHolds(s.id, key, NOW), false);
+  assert.ok(fireIfStill(s.id, key, NOW));
+  const say = JSON.parse(rows()[0].payload).say as string;
+  assert.match(say, /UNBLOCK · its last turn died on the network or a sleep/);
+  assert.match(say, new RegExp(`mc session send ${s.id.slice(0, 8)} "Your last turn died because the network was down \\(or the Mac slept\\): it is back now\\. Your goal: open the rollback PR\\.`));
+});
+
+test("unblockFor: a VPN stop names this workspace's VPN and the hold that clears it; with none set it is the operator's, once", () => {
+  reset();
+  const w = workspaces.create({ slug: "acme-vpn" + ++n, name: "Acme", config_dir: "/tmp/acme-vpn" + n, vpn_config: { kind: "tailscale" } } as any);
+  const s = sessions.create({ workspace_id: w.id, goal: "promote the build", cwd: "/tmp", robert: true } as any);
+  const words = { result: "Blocked: the CI server does not resolve without the VPN.", said: null };
+  const line = unblockFor(s, "turn", words)!;
+  assert.match(line, new RegExp(`This workspace's VPN is Tailscale in Chronos: \`mc vpn up --for ${s.id.slice(0, 8)}\``));
+  assert.equal(unblockFor(s, "review", words), null, "a finished goal has nothing in its way");
+  const bare = term();
+  assert.match(unblockFor(bare, "blocked", words)!, /no VPN set in Chronos/);
+  assert.equal(unblockFor(bare, "turn", { result: "Tests green, PR #214 open.", said: null }), null, "most stops are no blocker");
+});
+
+test("driveSay: the blocker's fix rides the wake; a question says look at what was decided first; the reply is a log line", () => {
+  const s = { id: "abcdef12-0000-0000-0000-000000000000", goal: "open the rollback PR", spawn_goal: null, workspace_id: "ws-1" };
+  const words = { result: "Which schema do I keep?", said: null };
+  const decide = driveSay(s, "decide", { line: "which schema?" }, words, "Acme", null, null, "UNBLOCK · test line");
+  assert.match(decide, /UNBLOCK · test line\n/);
+  assert.match(decide, /RECALL FIRST — before you decide or hand it up: `mc recall --workspace ws-1 /);
+  assert.match(decide, /WHAT YOU SAY UNPROMPTED — what you did, never what you did not do/);
+  assert.doesNotMatch(decide, /Say in one line what you did/);
+  const turn = driveSay(s, "turn", { line: "done" }, { result: "Done.", said: null }, "Acme");
+  assert.doesNotMatch(turn, /RECALL FIRST/, "only a question gets the recall line");
+  assert.doesNotMatch(turn, /UNBLOCK/);
+});
+
+test("driveRowStale: a queued stop wake that moved on is dropped; one that did not — even across a restart — is kept", () => {
+  reset();
+  const s = term();
+  const at = new Date(NOW - 60_000).toISOString();
+  const row = (phase: string) => ({ key: `${TERMINAL_DRIVE_KEY}${s.id}:${phase}:${NOW - 120_000}`, created_at: at });
+  screens.set(s.id, st("your_turn", { since: NOW + 5_000 })); // a restart re-derived `since`
+  assert.equal(driveRowStale(row("your_turn")), false, "same phase, nobody typed: the same stop");
+  screens.set(s.id, st("working"));
+  assert.equal(driveRowStale(row("your_turn")), true, "it took an answer and is working again");
+  screens.set(s.id, st("your_turn"));
+  typedAt.set(s.id, NOW);
+  assert.equal(driveRowStale(row("your_turn")), true, "someone typed into it after the wake was queued");
+  typedAt.delete(s.id);
+  assert.equal(driveRowStale({ key: `${TERMINAL_DRIVE_KEY}${s.id}:shipped:https://github.com/acme/app/pull/1`, created_at: at }), false, "its own shape: the close re-checks");
+  screens.delete(s.id);
+  assert.equal(driveRowStale(row("your_turn")), false, "no status is not evidence");
+  assert.equal(driveRowStale({ key: "ask:abc", created_at: at }), false, "not a stop wake");
+  sessions.end(s.id);
+  assert.equal(driveRowStale(row("your_turn")), true, "ended");
 });

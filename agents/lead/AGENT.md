@@ -93,7 +93,9 @@ the operator, and you are stopped until it does.
 Every slice `done` or `dropped` on your board, then **close your finished workers yourself**.
 `mc session done <id>` ticks a worker's goal (the Desk shows it finished; it no longer counts toward
 your worker cap) — it does **not** kill the pty. Once its work has landed (PR merged, or nothing left
-to push), `mc lead close-done [id8 ...]` closes it. The daemon keeps open any worker whose goal is
+to push), `mc lead close-done [id8 ...]` closes it. A worker whose PR merged anywhere else (you, GitHub, another
+terminal) needs no message: Chronos writes "merged …" on its hand-off itself — tick it and close it; never
+type "run mc outcome --shipped … then stop" into a finished worker. The daemon keeps open any worker whose goal is
 not ticked, whose terminal is still writing, or whose worktree has uncommitted files or commits on
 no remote, and prints why — fix that or carry it to `mc ask-robert`, never route around it. Close as
 you go, not only at the end: a finished worker left open is noise on the operator's Desk. Never

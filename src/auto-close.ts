@@ -26,6 +26,7 @@
  * card kept asking "merge + deploy", and it could never be closed.
  */
 import { closesWhenDone } from "./robert-command.js";
+import { bus } from "./bus.js";
 import { asks, continuations, sessionPrs, sessions } from "./store.js";
 import { killSession, sessionActivity } from "./terminal.js";
 import { tickAllGoals } from "./goals.js";
@@ -195,6 +196,56 @@ export function shippedElsewhere(
     deployed &&= d;
   }
   return { merged, deployed, by: by.size ? `by terminal ${[...by].join(", ")}` : merged ? "on GitHub" : null };
+}
+
+/** `#264` for a GitHub PR link, else the link itself. */
+const prRef = (url: string) => {
+  const m = /\/pull\/(\d+)\/?$/.exec(String(url ?? "").trim());
+  return m ? `#${m[1]}` : String(url ?? "").trim();
+};
+/** How many shipped lines a hand-off keeps once the daemon has added its own (an agent's re-file keeps 4). */
+const SHIPPED_MAX = 6;
+
+/** A shipped line Chronos wrote itself (fileShippedElsewhere) rather than the agent: "merged #264 (on GitHub)". */
+export const filedByChronos = (line: string): boolean =>
+  /^(?:merged|deployed) \S+ \((?:on GitHub|by terminal [0-9a-f]{8}(?:, [0-9a-f]{8})*)\)$/.test(String(line ?? "").trim());
+
+/** The hand-off as the agent itself filed it: Chronos's own shipped lines taken out. */
+export function ownWords<T extends Pick<Outcome, "shipped">>(o: T | null | undefined): T | null | undefined {
+  return o ? { ...o, shipped: (o.shipped ?? []).filter((x) => !filedByChronos(x)) } : o;
+}
+
+/**
+ * The shipped lines this hand-off is missing, given what the rest of the workspace did with its PR —
+ * none when it already says so. Pure.
+ */
+export function shippedLines(o: Pick<Outcome, "shipped">, elsewhere: Elsewhere, url: string): string[] {
+  const done = (o.shipped ?? []).join(" ").toLowerCase();
+  const by = elsewhere.by ? ` (${elsewhere.by})` : "";
+  const out: string[] = [];
+  if (elsewhere.merged && !/\bmerg/.test(done)) out.push(`merged ${prRef(url)}${by}`);
+  if (elsewhere.deployed && !/\bdeploy/.test(done)) out.push(`deployed ${prRef(url)}${by}`);
+  return out;
+}
+
+/**
+ * Its PR shipped from elsewhere in this workspace (shippedElsewhere): what shipped goes on its hand-off
+ * as the daemon saw it, so nobody has to type "run mc outcome --shipped … then stop" into a finished
+ * worker — 2026-11-24, Leads were doing exactly that, seven times and more. Returns the lines added.
+ *
+ * Folded into the hand-off on top like a `--shipped` re-file (session-outcome.ts fileOutcome), but its
+ * time does NOT move: closeRefusal's operator-talking guard and the follow-up rule read that time as
+ * "when it last handed off", and the daemon writing down a merge is not the agent handing off again.
+ */
+export function fileShippedElsewhere(s: Pick<Session, "id" | "outcome" | "outcome_prev">, elsewhere: Elsewhere, url: string): string[] {
+  if (!s.outcome) return [];
+  const add = shippedLines(s.outcome, elsewhere, url);
+  if (!add.length) return [];
+  const latest: Outcome = { ...s.outcome, shipped: [...(s.outcome.shipped ?? []), ...add].slice(0, SHIPPED_MAX) };
+  sessions.setOutcome(s.id, latest, s.outcome_prev ?? []);
+  bus.publish({ topic: "session.updated", session_id: s.id });
+  console.log(`[auto-close] ${s.id.slice(0, 8)}: its PR shipped elsewhere — filed ${add.join(", ")} on its hand-off`);
+  return add;
 }
 
 /**

@@ -21,7 +21,7 @@ import { escalateAsk } from "./ask-robert.js";
 import { askMarker } from "./robert-asks.js";
 import { postToBoard, setBoardAsker, setBoardWakeMirror, startBoardWatcher } from "./board.js";
 import { artifactMarker, publishArtifact, updateArtifact } from "./artifacts.js";
-import { REPORTED_MAX_CHARS, episodeOf, reportedBlock, sayUnprompted, withReported, withoutReported } from "./robert-outbox.js";
+import { REPORTED_MAX_CHARS, episodeOf, narratesInaction, reportedBlock, sayUnprompted, withoutInaction, withReported, withoutReported } from "./robert-outbox.js";
 import { batchPrompt, drainScope, enqueueWake, resetWakeQueueState, scopeOf, setWakeAsker } from "./wake-queue.js";
 
 const H = 3_600_000;
@@ -377,4 +377,54 @@ test("withReported and withoutReported are inverses, and a prompt with no block 
   const full = withReported(wake, a);
   assert.notEqual(full, wake);
   assert.equal(withoutReported(full), wake);
+});
+
+// ── what he did not do is not a line (2026-11-24) ─────────────────────────────────────────────────────
+
+test("withoutInaction: sentences that narrate his own inaction go; the facts and the asks stay", () => {
+  // Shapes from a week of real wake posts, names made generic.
+  const posts: Array<[string, string]> = [
+    ["Terminal ab12cd34 is asking which of the 12 steps to cover. I haven't typed anything into it. My recommendation: start with step 1.",
+     "Terminal ab12cd34 is asking which of the 12 steps to cover. My recommendation: start with step 1."],
+    ["Leaving the reporting terminal (ef56ab78) open. Two things are yours: delete the old draft, then send the new one.",
+     "Two things are yours: delete the old draft, then send the new one."],
+    ["The terminal took the answer and is working on step 4, so I'm leaving it alone.\n- Still open for you: the scope question.",
+     "- Still open for you: the scope question."],
+    ["Sigue abierta: el PR está mergeado pero falta el promote. No escribí nada ahí: el promote es tuyo.",
+     "Sigue abierta: el PR está mergeado pero falta el promote."],
+    ["Chronos typed your answer in, and I'm not typing a second copy. If it is still on the same question in a few minutes, I'll look again.",
+     "If it is still on the same question in a few minutes, I'll look again."],
+  ];
+  for (const [said, kept] of posts) assert.equal(withoutInaction(said), kept, said);
+  // Nothing but narration: nothing left — the queue treats that reply as QUIET.
+  assert.equal(withoutInaction("I typed nothing into either one. Leaving both terminals open."), "");
+  assert.equal(withoutInaction("Dejo abierta la terminal de la migración. No toqué nada."), "");
+});
+
+test("withoutInaction: what he did, and every needs-you line, is never touched", () => {
+  for (const line of [
+    "unblocked ab12cd34: resumed it after the Mac slept",
+    "closed ef56ab78: the export fix is merged and deployed",
+    "answered 0a1b2c3d: option 2 — the brief only covers the read path",
+    "needs you: ab12cd34 — I didn't approve the deploy: its health check fails; I'd roll back",
+    "The CI server does not resolve without the VPN, so the promote waits.",
+    "Typed the rebase instruction into 0a1b2c3d.",
+  ]) {
+    assert.equal(narratesInaction(line), false, line);
+    assert.equal(withoutInaction(line), line, line);
+  }
+});
+
+test("a wake reply that only narrated what he did not do is QUIET — recorded nowhere, posted nowhere; a mixed one keeps what he did", async () => {
+  reset();
+  const a = ws("quiet-narr");
+  reply = "I typed nothing into either one. Leaving both terminals open.";
+  await wakeTurn(a);
+  assert.equal(robertOutbox.list({ workspace: a }).length, 0, "nothing he did, nothing for the operator: QUIET");
+  assert.equal(asked.length, 1, "the turn still happened (and is in the ledger as quiet)");
+  reply = "Told 1a2b3c4d to rebase first. I typed nothing else.";
+  await wakeTurn(a, "terminal 1a2b3c4d stopped", "session:1a2b3c4d");
+  const rows = robertOutbox.list({ workspace: a });
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].body, "Told 1a2b3c4d to rebase first.");
 });

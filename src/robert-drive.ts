@@ -33,18 +33,21 @@
  */
 import { CONFIG } from "./config.js";
 import { bus, type BusEvent } from "./bus.js";
-import { asks, db, leadEvents, leadSlices, runAsks, sessions, workspaces, type LeadEvent } from "./store.js";
+import { asks, db, leadEvents, leadSlices, runAsks, sessions, workspaces, type LeadEvent, type RobertWake } from "./store.js";
 import type { Session } from "./types.js";
-import { enqueueWake, TERMINAL_DRIVE_KEY } from "./wake-queue.js";
+import { enqueueWake, setWakeStaleCheck, TERMINAL_DRIVE_KEY } from "./wake-queue.js";
 import { failoverOwns } from "./terminal-failover.js";
 import { promptTracked } from "./terminal-prompts.js";
 import { focusEvents, sessionActivity, sendInput } from "./terminal.js";
-import { signalsOf, statusOf, type TermStatus } from "./term-status.js";
+import { PHASES, signalsOf, statusOf, type TermStatus } from "./term-status.js";
 import { setting, settingOn } from "./settings.js";
 import { closesWhenDone, commandLine } from "./robert-command.js";
-import { handoffWants, shippedElsewhere } from "./auto-close.js";
+import { fileShippedElsewhere, handoffWants, ownWords, shippedElsewhere } from "./auto-close.js";
 import { isShipTerminal } from "./ship-guard.js";
 import { approvalNote, currentApproval } from "./card-approval.js";
+import { classifyBlocker, noteUnblock, UNBLOCK_STEPS, unblockLine } from "./robert-unblock.js";
+import { netNudgeOwns, networkNudge, stepOf } from "./net-nudge.js";
+import { parseVpnConfig, vpnLabel } from "./vpn.js";
 
 export type DriveKind = "review" | "turn" | "decide" | "blocked" | "robert";
 /** The same five as a set — the inbox stores kinds as free text, and only these have a Robert wake. */
@@ -170,27 +173,61 @@ export function underCaps(
   return n(perSession) < caps.perSession && n(global) < caps.global;
 }
 
+/** Its last turn's failed tool calls, newest first — a refused command shows here (robert-unblock.ts). */
+const MAX_ERRORS = 3;
+/** How far back into its last turn the look goes: a long turn is thousands of events, the stop is at the end. */
+const LOOK_BACK = 500;
+
 /**
  * What the terminal last said. `keepNewlines` is the difference between the two audiences: a wake
  * typed into a pty is flattened by sendInput anyway, so Robert's copy collapses all whitespace; an
  * inbox row is READ (`mc lead inbox`), and a worker's result loses its shape without its line breaks.
+ * `errors`: the tool calls that failed in that turn, newest first (a hook's refusal is one).
  */
-function lastWords(id: string, keepNewlines = false): { result: string | null; said: string | null } {
+function lastWords(id: string, keepNewlines = false): Words {
   let result: string | null = null;
   let said: string | null = null;
+  const errors: string[] = [];
   try {
     const evs = focusEvents(id);
-    for (let i = evs.length - 1; i >= 0 && (!result || !said); i--) {
+    for (let i = evs.length - 1, n = 0; i >= 0 && n < LOOK_BACK; i--, n++) {
       const e = evs[i];
       if (e.kind === "user") break;
       if (!result && e.kind === "result") result = e.text;
       if (!said && (e.kind === "say" || e.kind === "understanding")) said = e.text;
+      if (e.kind === "error" && errors.length < MAX_ERRORS) errors.push(e.text);
+      if (result && said && errors.length >= MAX_ERRORS) break;
     }
   } catch {}
   const flat = (t: string) =>
     keepNewlines ? t.replace(/[^\S\n]+/g, " ").replace(/\n{3,}/g, "\n\n") : t.replace(/\s+/g, " ");
   const cut = (t: string | null) => (t ? flat(t).trim().slice(0, 1200) : null);
-  return { result: cut(result), said: cut(said) };
+  return { result: cut(result), said: cut(said), errors: errors.map((t) => flat(t).trim().slice(0, 300)) };
+}
+
+/** What a terminal last said, as a wake carries it. `errors` = its last turn's failed calls. */
+export type Words = { result: string | null; said: string | null; errors?: string[] };
+
+/**
+ * The UNBLOCK line for this stop (robert-unblock.ts), or null when the daemon cannot name a blocker.
+ * A finished goal (review) has nothing in its way. Everything read is this terminal's and its own
+ * workspace's: the VPN named is the one its workspace has in Chronos.
+ */
+export function unblockFor(
+  s: Pick<Session, "id" | "goal" | "spawn_goal" | "workspace_id">,
+  kind: DriveKind,
+  words: Words,
+): string | null {
+  if (kind === "review") return null;
+  const sig = signalsOf(s.id);
+  const b = classifyBlocker({
+    turnError: sig.turn?.state === "stopped" ? sig.turn.error ?? null : null,
+    words: [words.result, words.said].filter(Boolean).join("\n"),
+    errors: words.errors,
+  });
+  if (!b) return null;
+  const vpn = parseVpnConfig(s.workspace_id ? workspaces.get(s.workspace_id)?.vpn_config : null);
+  return unblockLine(b, { id8: id8(s.id), vpn: vpn ? vpnLabel(vpn) : null, resume: networkNudge({ goal: goalOf(s), step: stepOf(sig) }) });
 }
 
 /**
@@ -229,7 +266,24 @@ export function closeJudgment(close: string, checkOnly: boolean): string {
     `(2) nothing in its hand-off or last words is still for the operator to act on — a draft to review or send, a product call, a login, a PR not yet merged or deployed; ` +
     `(3) it did not say it would do something next (a follow-up, a rerun, waiting on CI or a reply); ` +
     `(4) the operator is not in the middle of a conversation with it. ` +
-    `All four → ${close}. Any doubt → leave it open${checkOnly ? " (do NOT type into it)" : ""} and tell the operator in one line why it stays open — that line is what he reads instead of the terminal.\n`
+    `All four → ${close}. Any doubt → leave it open${checkOnly ? " (do NOT type into it)" : ""}: one \`needs you:\` line only when what keeps it open is his to do ` +
+    `(a draft to send, a login, his merge or deploy); otherwise nothing — QUIET.\n`
+  );
+}
+
+/**
+ * How every stop wake ends: his reply is a log line, not a report (agents/_blocks/terminal-drive.md,
+ * WHAT YOU SAY UNPROMPTED; the wake queue adds the rule itself, wake-queue.ts UNPROMPTED_TAIL). The
+ * operator, 2026-11-24: Robert's posts were narrations of what he had NOT done ("I left it open and
+ * didn't approve…") — the one thing he needs from a supervisor is the opposite.
+ */
+export const VOICE_TAIL = "Then reply per WHAT YOU SAY UNPROMPTED — what you did, never what you did not do.";
+
+/** A question: what was already decided may settle it — look before deciding or handing it up. */
+export function recallLine(wsId: string | null | undefined): string {
+  return (
+    `RECALL FIRST — before you decide or hand it up: \`mc recall --workspace ${wsId ?? "<workspace id>"} "<the question's key words>"\` and this workspace's ` +
+    `earlier answers (GET /api/asks?status=answered&bucket=all). One settles it → answer with it and name the source ("per your answer of <date>: …").\n`
   );
 }
 
@@ -243,13 +297,15 @@ export function driveSay(
   s: Pick<Session, "id" | "goal" | "spawn_goal" | "workspace_id"> & { lead_id?: string | null; auto_close?: boolean; robert?: boolean; created_by?: string | null; tags?: Session["tags"] },
   kind: DriveKind,
   st: Pick<TermStatus, "line">,
-  words: { result: string | null; said: string | null },
+  words: Words,
   wsName: string,
   /** Set only when the STOPPED terminal is itself a Lead: how many live workers it has, all of them
    *  stopped (that is the only shape in which a Lead's idle turn reaches here — see driveKind). */
   leadWorkers: number | null = null,
   /** What the operator already approved on its card (card-approval.ts approvalNote), or null. */
   approved: string | null = null,
+  /** The blocker the daemon named and its fix (unblockFor), or null. */
+  unblock: string | null = null,
 ): string {
   const head: Record<DriveKind, string> = {
     review: "a terminal says its GOAL IS DONE and is waiting for someone to check it.",
@@ -276,10 +332,10 @@ export function driveSay(
         : `AUTO-CLOSE IS ON — the operator wants this terminal closed once its goal is met, instead of only ticked. `) +
       closeJudgment(close, checkOnly);
   const follow = checkOnly
-    ? `Look first: \`mc session focus ${id8(s.id)}\`. If Chronos refuses the close, it says why — hand that to the operator in one line.`
+    ? `Look first: \`mc session focus ${id8(s.id)}\`. If Chronos refuses the close, it says why — a \`needs you:\` line only when that reason is his to act on.`
     : `Follow DRIVING THE WALL in your instructions. Look first: \`mc session focus ${id8(s.id)}\`. Then make the ` +
-      `call — tell it the next step (\`mc session send ${id8(s.id)} "..."\`), close it when the goal is truly met, ` +
-      `or hand it to the operator in one line with your recommendation.`;
+      `call — clear what blocks it, tell it the next step (\`mc session send ${id8(s.id)} "..."\`), close it when the goal is truly met, ` +
+      `or hand it up as one \`needs you:\` line with your recommendation.`;
   return (
     `${head[kind]}\n` +
     `TERMINAL — \`${id8(s.id)}\` · ${wsName} · ${goal}\n` +
@@ -298,7 +354,10 @@ export function driveSay(
     command +
     `ITS CARD SAYS: ${st.line || "(nothing)"}\n` +
     (words.result ? `ITS LAST RESULT: ${words.result}\n` : words.said ? `IT LAST SAID: ${words.said}\n` : "") +
-    follow + ` Say in one line what you did.`
+    // The blocker the daemon could name, with the fix he may do himself (UNBLOCKING in his instructions).
+    (unblock ? `${unblock}\n` : "") +
+    (kind === "decide" || kind === "robert" ? recallLine(s.workspace_id) : "") +
+    `${follow} ${VOICE_TAIL}`
   );
 }
 
@@ -747,21 +806,15 @@ function escalateEvent(ev: LeadEvent): void {
   if (!s || !ev.key) return;
   const p = leadEventPayload(ev);
   const wsName = s.workspace_id ? workspaces.get(s.workspace_id)?.name ?? "?" : "unscoped";
+  const kind = ev.kind as DriveKind;
+  const words: Words = { result: p.last_result ?? null, said: p.last_said ?? null };
   enqueueWake({
     topic: `session.${ev.kind}`,
     key: ev.key,
     subject: `session:${ev.session_id}`,
     workspace_id: s.workspace_id,
     payload: {
-      say: driveSay(
-        s,
-        ev.kind as DriveKind,
-        { line: p.card_line ?? "" },
-        { result: p.last_result ?? null, said: p.last_said ?? null },
-        wsName,
-        null,
-        approvedNote(s),
-      ),
+      say: driveSay(s, kind, { line: p.card_line ?? "" }, words, wsName, null, approvedNote(s), unblockFor(s, kind, words)),
       session_id: ev.session_id,
       kind: ev.kind,
     },
@@ -864,6 +917,9 @@ export function fireIfStill(sessionId: string, key: string, nowMs = Date.now()):
   if (!kind) return null;
   if (operatorOwns(sessionId, nowMs)) return null;
   if (failoverOwns(sessionId)) return null;
+  // A turn that died on the network is the daemon's to resume first (net-nudge.ts, once the Mac is
+  // really awake and the network back); he gets it once that is done with it. armTimer looks again.
+  if (netNudgeOwns(s, signalsOf(sessionId).turn)) return null;
   // A Lead's worker stopping is the Lead's news, not Robert's (LEADS.md: "A Lead's workers stop → the
   // Lead is woken, not Robert"). Same grace and operator-owns checks above; its own dedupe/caps below.
   // ESCALATE = the Lead could not take it (over its hour) → Robert, as if it had no Lead at all. A
@@ -892,13 +948,14 @@ export function fireIfStill(sessionId: string, key: string, nowMs = Date.now()):
   // A stopped LEAD tells Robert what its own workers are doing: an idle Lead only reaches him once
   // every one of them is stopped too, and that number is the whole reason the group is frozen.
   const stalled = s.role === "lead" ? leadWorkers(s.id).live.length : null;
+  const words = lastWords(sessionId);
   const id = enqueueWake({
     topic: `session.${kind}`,
     key,
     subject: `session:${sessionId}`,
     workspace_id: s.workspace_id,
     payload: {
-      say: driveSay(s, kind, st, lastWords(sessionId), wsName, stalled, approvedNote(s, nowMs)),
+      say: driveSay(s, kind, st, words, wsName, stalled, approvedNote(s, nowMs), unblockFor(s, kind, words)),
       session_id: sessionId,
       kind,
     },
@@ -922,20 +979,31 @@ export function fireIfStill(sessionId: string, key: string, nowMs = Date.now()):
  * the ones that close when done, and only when the daemon itself now reads the hand-off as satisfied
  * thanks to the rest of the workspace — a wake that closeRefusal would turn down is not sent. Once per
  * terminal per PR. Returns the wake ids.
+ *
+ * The record comes first, for every terminal citing that PR whether or not Robert closes it: what
+ * shipped is written onto its hand-off (auto-close.ts fileShippedElsewhere). Before, a Lead typed "Nothing
+ * left for you: run mc outcome --shipped … then stop" into each finished worker to get that line written.
  */
 export function wakeShippedElsewhere(wsId: string | null | undefined, url: string, shipperId: string | null, nowMs = Date.now()): string[] {
-  if (!wsId || !url || !driveEnabled(wsId)) return [];
+  if (!wsId || !url) return [];
+  const wakes = driveEnabled(wsId);
   const out: string[] = [];
   for (const s of sessions.citingPr(wsId, url, { live: true })) {
     if (s.id === shipperId || s.workspace_id !== wsId || s.status !== "live") continue;
-    if (!closesWhenDone({ auto_close: !!s.auto_close, workspace_id: s.workspace_id })) continue;
-    if (isShipTerminal(s) || operatorOwns(s.id, nowMs) || failoverOwns(s.id)) continue;
+    // A Ship terminal's every stop is the operator's merge/deploy call (ship-guard.ts).
+    if (isShipTerminal(s)) continue;
+    const elsewhere = shippedElsewhere(s);
+    // Its OWN words still want him (the lines Chronos wrote for it taken out — they would answer the
+    // ask by themselves on a later call); the rest of the workspace is what changes that.
+    const wanted = handoffWants(ownWords(s.outcome));
+    let filed: string[] = [];
+    try { filed = fileShippedElsewhere(s, elsewhere, url); } catch (e: any) { console.warn(`[robert-drive] shipped record for ${id8(s.id)}:`, e?.message ?? e); }
+    if (filed.length) noteUnblock({ ws: wsId, sid: s.id, icon: "📝", text: UNBLOCK_STEPS.shipped, detail: filed.join(", ") });
+    if (!wanted || handoffWants(s.outcome, elsewhere)) continue;
+    if (!wakes || !closesWhenDone({ auto_close: !!s.auto_close, workspace_id: s.workspace_id })) continue;
+    if (operatorOwns(s.id, nowMs) || failoverOwns(s.id)) continue;
     const st = probe(s.id);
     if (!st || (st.phase !== "review" && st.phase !== "your_turn")) continue;
-    // Its own words still want him, and the rest of the workspace is what changes that.
-    if (!handoffWants(s.outcome)) continue;
-    const elsewhere = shippedElsewhere(s);
-    if (handoffWants(s.outcome, elsewhere)) continue;
     const key = `${TERMINAL_DRIVE_KEY}${s.id}:shipped:${url}`;
     if (robertWakeExists(key)) continue;
     const mine = perSession.get(s.id) ?? [];
@@ -953,8 +1021,9 @@ export function wakeShippedElsewhere(wsId: string | null | undefined, url: strin
       workspace_id: wsId,
       payload: {
         say:
-          `ITS PR SHIPPED ELSEWHERE — ${url} is ${what} (${elsewhere.by ?? "elsewhere in this workspace"}), so the merge/deploy its hand-off still asks for is done. ` +
-          `Judge it as finished on that, not as waiting on the operator.\n` +
+          `ITS PR SHIPPED ELSEWHERE — ${url} is ${what} (${elsewhere.by ?? "elsewhere in this workspace"}), so the merge/deploy its hand-off still asks for is done` +
+          (filed.length ? ` — Chronos already wrote “${filed.join("”, “")}” on its hand-off, so nobody types “mc outcome --shipped” into it` : "") +
+          `. Judge it as finished on that, not as waiting on the operator.\n` +
           driveSay(s, "review", st, lastWords(s.id), wsName, null, approvedNote(s, nowMs)),
         session_id: s.id,
         kind: "review",
@@ -996,13 +1065,32 @@ function armTimer(sessionId: string, st: TermStatus, s: Session | undefined): vo
   const key = driveKey(sessionId, st.phase, st.since);
   if (prev?.key === key) return;
   if (prev) clearTimeout(prev.t);
-  const wait = Math.max(0, st.since + leadGraceMs(kind, s) - Date.now());
+  schedule(sessionId, key, kind, Math.max(0, st.since + leadGraceMs(kind, s) - Date.now()));
+}
+
+/** A network death the daemon still owns is looked at again this often, until it resumes it or hands it over. */
+export const NET_RECHECK_MS = 3 * 60_000;
+
+function schedule(sessionId: string, key: string, kind: DriveKind, wait: number): void {
   const t = setTimeout(() => {
     timers.delete(sessionId);
-    try { fireIfStill(sessionId, key); } catch (e) { console.error("[robert-drive]", e); }
+    try {
+      // Its stop was the daemon's to resume (net-nudge.ts): look again rather than drop it — a nudge that
+      // never took, or a spent cap, makes it Robert's on a later look; a resumed turn moves the key on.
+      if (fireIfStill(sessionId, key) === null && netNudgeHolds(sessionId, key)) schedule(sessionId, key, kind, NET_RECHECK_MS);
+    } catch (e) { console.error("[robert-drive]", e); }
   }, wait);
   t.unref?.();
   timers.set(sessionId, { key, kind, at: Date.now() + wait, t });
+}
+
+/** Still the same stop, not yet stale, and still a network death the daemon owns. */
+export function netNudgeHolds(sessionId: string, key: string, nowMs = Date.now()): boolean {
+  const s = sessions.get(sessionId);
+  const st = probe(sessionId);
+  if (!s || s.status !== "live" || !st || driveKey(sessionId, st.phase, st.since) !== key) return false;
+  if (nowMs - st.since > maxAgeMs()) return false;
+  return netNudgeOwns(s, signalsOf(sessionId).turn);
 }
 
 /**
@@ -1028,6 +1116,32 @@ export function chargeFleetWake(nowMs = Date.now()): boolean {
   return true;
 }
 
+/**
+ * A queued stop wake that is no longer true when its turn comes: the terminal ended, it is in another
+ * phase now (it took an answer and is working again), or someone typed into it after the wake was
+ * queued. The wake queue drops it instead of spending a turn on it — a turn about a stop that already
+ * moved on is how "the terminal took the answer and is working, so I'm leaving it alone" reached the
+ * operator (2026-11-24). Unknown is not evidence: no status keeps the wake.
+ *
+ * `since` in the key is NOT compared: a restart re-derives it, and a stop that did not move is still the
+ * same stop — dropping it then would lose it for good (alreadyWoken keeps the restart from re-waking).
+ */
+export function driveRowStale(row: Pick<RobertWake, "key" | "created_at">): boolean {
+  if (!row.key.startsWith(TERMINAL_DRIVE_KEY)) return false;
+  const [sessionId, phase] = row.key.slice(TERMINAL_DRIVE_KEY.length).split(":");
+  if (!sessionId) return false;
+  const s = sessions.get(sessionId);
+  if (!s || s.status !== "live") return true;
+  // A shipped-elsewhere wake has its own shape; the close it may lead to re-checks everything.
+  if (!(PHASES as readonly string[]).includes(phase)) return false;
+  const st = probe(sessionId);
+  if (!st) return false;
+  if (st.phase !== phase) return true;
+  const typed = lastInput(sessionId).lastIn;
+  const queued = Date.parse(row.created_at);
+  return typed != null && Number.isFinite(queued) && typed > queued;
+}
+
 /** The operator typed into it within OPERATOR_OWNS_MS: it is his, the daemon keeps its hands off. */
 export function operatorOwns(sessionId: string, nowMs = Date.now()): boolean {
   return nowMs - (operatorTyped.get(sessionId) ?? 0) < OPERATOR_OWNS_MS;
@@ -1038,6 +1152,8 @@ export function noteDriveInput(sessionId: string, by: string, atMs = Date.now())
 }
 
 export function startRobertDrive(): void {
+  // A stop that moved on while its wake waited in the queue is dropped there, not presented.
+  setWakeStaleCheck(driveRowStale);
   bus.on("event", (e: BusEvent) => {
     try {
       if (e.topic === "session.input") { noteDriveInput(e.session_id, e.by); noteLeadTyped(e.session_id, e.by); }

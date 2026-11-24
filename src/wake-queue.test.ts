@@ -11,7 +11,10 @@ import {
   resetWakeQueueState,
   setWakeAsker,
   setWakeNotifier,
+  refreshWakeNet,
+  setWakeNetCheck,
   setWakePoster,
+  setWakeStaleCheck,
   touchWakeBeacon,
   wakeBeaconFresh,
   wakeDue,
@@ -33,6 +36,10 @@ setWakeAsker(async (prompt) => {
 });
 setWakePoster((p) => { posted.push(p); });
 setWakeNotifier(async (t) => { notified.push(t); });
+// The network is up unless a test says otherwise (the offline test below); no socket is opened.
+let online = true;
+setWakeNetCheck(async () => online);
+const network = async (up: boolean) => { online = up; await refreshWakeNet(); };
 
 function reset() {
   db.prepare("DELETE FROM robert_wakes").run();
@@ -44,6 +51,8 @@ function reset() {
   asked = []; posted = []; notified = [];
   reply = "ok, approve it";
   throwOnAsk = false;
+  online = true;
+  setWakeStaleCheck(null);
 }
 
 function ws(slug = "ws1"): string {
@@ -431,4 +440,69 @@ test("ledger: nothing due writes nothing", async () => {
   reset();
   assert.equal(await drainScope("default", NOW), "idle");
   assert.equal(robertRuns.list().length, 0);
+});
+
+test("network down: wakes wait unclaimed and uncounted — no turn, no attempt, no park — and go once it is back", async () => {
+  reset();
+  enqueueWake(wake({ key: "term-drive:s1:your_turn:1", subject: "session:s1", payload: { say: "a terminal stopped" } }));
+  await network(false);
+  for (let i = 0; i < WAKE_ATTEMPT_CAP + 2; i++) assert.equal(await drainScope("default", NOW), "offline");
+  assert.equal(asked.length, 0, "no turn into a dead network (it would fail as 'provider unreachable')");
+  const [row] = robertWakes.unacked();
+  assert.equal(row.attempts, 0, "waiting is not failing: nothing counts toward the park");
+  assert.equal(row.claimed_at, null);
+  assert.equal(notified.length, 0, "nothing parked, nothing announced");
+  assert.equal(robertRuns.list({}).length, 0, "no turn, no ledger row");
+  await network(true);
+  assert.equal(await drainScope("default", NOW), "drained");
+  assert.equal(asked.length, 1);
+  assert.equal(robertWakes.unacked().length, 0);
+});
+
+test("a turn that fails as unreachable marks the network down: the next drain waits instead of failing again", async () => {
+  reset();
+  enqueueWake(wake({ key: "term-drive:s3:your_turn:1", subject: "session:s3", payload: { say: "a terminal stopped" } }));
+  setWakeAsker(async () => { throw new Error("provider unreachable: no response from the API on the first attempt"); });
+  try {
+    assert.equal(await drainScope("default", NOW), "failed");
+    assert.equal(await drainScope("default", NOW), "offline", "no second turn into the same dead network");
+    assert.equal(robertWakes.unacked()[0].attempts, 1, "one attempt spent, not five");
+  } finally {
+    setWakeAsker(async (prompt) => { asked.push(prompt); if (throwOnAsk) throw new Error("engine down"); return reply; });
+  }
+  await network(true);
+  assert.equal(await drainScope("default", NOW), "drained", "the tick saw it back");
+});
+
+test("a stop that moved on while its wake waited is dropped without a turn; the rest of the batch still goes", async () => {
+  reset();
+  enqueueWake(wake({ key: "term-drive:gone:your_turn:1", subject: "session:gone", payload: { say: "a stop that moved on" } }));
+  enqueueWake(wake({ key: "term-drive:still:your_turn:1", subject: "session:still", payload: { say: "a stop that is still there" } }));
+  setWakeStaleCheck((r) => r.key.includes(":gone:"));
+  assert.equal(await drainScope("default", NOW), "drained");
+  assert.equal(asked.length, 1);
+  assert.doesNotMatch(asked[0], /moved on/, "never presented");
+  assert.match(asked[0], /still there/);
+  assert.equal(robertWakes.unacked().length, 0, "both off the queue");
+  const gone = db.prepare("SELECT handled_at, acked_at FROM robert_wakes WHERE key LIKE '%:gone:%'").get() as any;
+  assert.ok(gone.acked_at);
+  assert.equal(gone.handled_at, null, "dropped, not handled: no turn ever saw it");
+
+  // Every one stale: no turn at all.
+  enqueueWake(wake({ key: "term-drive:gone:your_turn:2", subject: "session:gone", payload: { say: "again" } }));
+  assert.equal(await drainScope("default", NOW), "idle");
+  assert.equal(asked.length, 1);
+});
+
+test("a stop wake asks for a log line, not a report — and QUIET from it is never posted", async () => {
+  reset();
+  enqueueWake(wake({ key: "term-drive:s2:your_turn:1", subject: "session:s2", payload: { say: "a terminal stopped." } }));
+  reply = "QUIET";
+  assert.equal(await drainScope("default", NOW), "drained");
+  assert.match(asked[0], /one line per action you took/);
+  assert.match(asked[0], /needs you: <id8>/);
+  assert.match(asked[0], /nothing about what you did not do/);
+  assert.match(asked[0], /reply exactly QUIET/);
+  assert.deepEqual(posted, [], "QUIET is acked, never posted");
+  assert.equal(robertRuns.list({})[0].outcome, "quiet");
 });
