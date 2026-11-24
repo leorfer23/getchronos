@@ -1,5 +1,5 @@
 import { db } from "./db.js";
-import { now } from "./util.js";
+import { capNewest, now } from "./util.js";
 
 export interface RunMessage {
   id: number;
@@ -83,11 +83,11 @@ export const messages = {
     return db.prepare(`SELECT * FROM run_messages ${where} ORDER BY id DESC`).all(...params) as RunMessage[];
   },
 
-  // Same pattern as steps.prune / events.prune — a DELETE...NOT IN(...LIMIT) sweep run from the
-  // monitor's retention cadence, not per-write.
+  // Same pattern as steps.prune / events.prune — a capNewest sweep run from the monitor's retention
+  // cadence, not per-write.
   prune(cap: number): void {
     try {
-      db.prepare(`DELETE FROM run_messages WHERE id NOT IN (SELECT id FROM run_messages ORDER BY id DESC LIMIT ?)`).run(cap);
+      capNewest(db, "run_messages", cap);
     } catch {}
   },
 };

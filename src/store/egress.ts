@@ -1,5 +1,5 @@
 import { db } from "./db.js";
-import { now } from "./util.js";
+import { capNewest, now } from "./util.js";
 
 // Per-workspace egress audit trail (every outbound host an agent's proxy saw, allow|deny).
 export const egressLog = {
@@ -29,7 +29,7 @@ export const egressLog = {
   },
   prune(cap: number): void {
     try {
-      db.prepare(`DELETE FROM egress_log WHERE id NOT IN (SELECT id FROM egress_log ORDER BY id DESC LIMIT ?)`).run(cap);
+      capNewest(db, "egress_log", cap);
     } catch {}
   },
 };
