@@ -112,7 +112,8 @@ import { forgetMemorySeen, markMemorySeen, memoryNotice, rememberFact } from "./
 import { addSample, markPushed, proseBrief, proseGuide, saveGuide, startLearning } from "./prose.js";
 import { proseSamples } from "./store/prose.js";
 import { recall, renderRecall } from "./recall.js";
-import { recordRead, recordRecall, sessionFor, usageRoute } from "./memory-usage.js";
+import { rateRoute, recordRead, recordRecall, sessionFor, usageRoute } from "./memory-usage.js";
+import { evalRoute, kpisRoute, measureRoute } from "./memory-kpis.js";
 import * as dreamRoutes from "./dream-routes.js";
 import * as retroRoutes from "./retro-routes.js";
 import * as inboxRoutes from "./inbox-routes.js";
@@ -2288,6 +2289,14 @@ export function startServer() {
   // Which memory agents actually used (src/memory-usage.ts): per-ref counts, last use, which doors.
   // Workspace-walled like recall; the dream pass ranks and prunes on it. ?since=ISO or 7d/24h.
   api.get("/workspaces/:id/memory/usage", usageRoute);
+  // `mc memo rate <slug> up|stale|wrong`: an agent's verdict on a memo it read (src/memory-usage.ts).
+  api.post("/notes/:id/rate", rateRoute);
+  // Is memory useful to agents here (src/memory-kpis.ts, src/memory-eval.ts): the daily ledger and its
+  // line (that workspace's token or the operator); scoring the eval set and measuring a day now are the
+  // operator's — one runs every eval item through recall, the other reads every terminal's transcript.
+  api.get("/workspaces/:id/memory/kpis", kpisRoute);
+  api.post("/workspaces/:id/memory/eval", evalRoute);
+  api.post("/workspaces/:id/memory/measure", measureRoute);
 
   // The dream pass (src/dream-pass.ts): gather one bundle, apply one plan, undo a pass. Walled per
   // workspace in the handlers; `POST /dream/run` (dream now, any slot) is admin-only.

@@ -3069,6 +3069,90 @@ CREATE INDEX IF NOT EXISTS idx_robert_wakes_subject ON robert_wakes(subject);`),
       CREATE INDEX IF NOT EXISTS idx_outbox_approvals_unused ON outbox_approvals(expires_at) WHERE used_at IS NULL;`),
   },
 
+  {
+    version: 174,
+    name: "memory loop, measure: signals, eval set, eval runs, daily KPIs (src/memory-signals.ts, memory-eval.ts, memory-kpis.ts)",
+    // memory_signals: what memory should learn from, captured by code per workspace: the operator's
+    //   corrections, the questions agents asked him, recall misses, agents' votes, verifier rejections.
+    //   (workspace, key) is unique, so a harvest that reads the same transcript twice records nothing twice.
+    //   `consumed_at` is when a memory pass took it in.
+    // memory_eval_items: the eval set. A query agents asked (or would have) and the memory pieces that
+    //   answer it, harvested from real use. Private: per workspace, in the DB only, ≤500 per workspace.
+    // memory_eval_runs: one row per scoring of that set with the real recall().
+    // memory_kpis: one row per workspace per local day, with the one line the Desk shows for it.
+    // Renumber if parallel work takes 174.
+    up: (db) => db.exec(`
+      CREATE TABLE IF NOT EXISTS memory_signals (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL,
+        key TEXT NOT NULL,
+        text TEXT NOT NULL,
+        detail TEXT,
+        ref_kind TEXT,
+        ref TEXT,
+        session_id TEXT,
+        matched TEXT,
+        at TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        consumed_at TEXT
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_memory_signals_key ON memory_signals(workspace_id, key);
+      CREATE INDEX IF NOT EXISTS idx_memory_signals_ws ON memory_signals(workspace_id, kind, at);
+
+      CREATE TABLE IF NOT EXISTS memory_eval_items (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        source TEXT NOT NULL,
+        query TEXT NOT NULL,
+        expect TEXT NOT NULL,
+        key TEXT NOT NULL,
+        seen INTEGER NOT NULL DEFAULT 1,
+        session_id TEXT,
+        first_seen TEXT NOT NULL,
+        last_seen TEXT NOT NULL
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_memory_eval_items_key ON memory_eval_items(workspace_id, key);
+      CREATE INDEX IF NOT EXISTS idx_memory_eval_items_ws ON memory_eval_items(workspace_id, last_seen);
+
+      CREATE TABLE IF NOT EXISTS memory_eval_runs (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        trigger TEXT NOT NULL,
+        ref TEXT,
+        items INTEGER NOT NULL,
+        hit1 REAL,
+        hit3 REAL,
+        hit8 REAL,
+        mrr REAL,
+        by_source TEXT,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_memory_eval_runs_ws ON memory_eval_runs(workspace_id, created_at);
+
+      CREATE TABLE IF NOT EXISTS memory_kpis (
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        day TEXT NOT NULL,
+        sessions INTEGER NOT NULL DEFAULT 0,
+        find_rate REAL,
+        eval_items INTEGER NOT NULL DEFAULT 0,
+        coverage REAL,
+        opened INTEGER NOT NULL DEFAULT 0,
+        corrections INTEGER NOT NULL DEFAULT 0,
+        repeats INTEGER NOT NULL DEFAULT 0,
+        repeats_per_100 REAL,
+        tokens_per_spawn INTEGER,
+        rules_added INTEGER NOT NULL DEFAULT 0,
+        correction_to_rule_h REAL,
+        rules_waiting INTEGER NOT NULL DEFAULT 0,
+        maintenance_usd REAL NOT NULL DEFAULT 0,
+        line TEXT NOT NULL,
+        detail TEXT,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (workspace_id, day)
+      );`),
+  },
+
 ];
 
 export const LATEST_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;

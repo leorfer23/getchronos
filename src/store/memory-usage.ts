@@ -9,11 +9,19 @@ import { now } from "./util.js";
  *  - `memo_get`         an agent opened a memo in full (`mc memo get`).
  *  - `skill_view`       an agent opened a skill in full (`mc skill view`).
  *  - `relevance_inject` the relevance block put a memo/skill in front of a fresh agent unasked.
+ *  - `vote_up` / `vote_stale` / `vote_wrong`  an agent's verdict on a memo it read (`mc memo rate`).
+ *                       `query` holds its one-line reason, when it gave one. A stale or wrong vote is
+ *                       evidence AGAINST a memo: it never reinforces one (dream-pass.ts usageByNote).
  *
  * Append-only and content-light: a recall query is kept (truncated) because the query IS the
- * evidence of what agents look for; nothing else stores text.
+ * evidence of what agents look for, and a vote's reason is the evidence of what is wrong; nothing
+ * else stores text.
  */
-export const MEMORY_USAGE_KINDS = ["recall", "recall_hit", "memo_get", "skill_view", "relevance_inject"] as const;
+export const MEMORY_USAGE_KINDS = ["recall", "recall_hit", "memo_get", "skill_view", "relevance_inject", "vote_up", "vote_stale", "vote_wrong"] as const;
+export const VOTE_KINDS = ["vote_up", "vote_stale", "vote_wrong"] as const;
+export type VoteKind = (typeof VOTE_KINDS)[number];
+/** Usage that says a memo is NOT worth keeping as it stands — never evidence for it. */
+export const NEGATIVE_VOTES: ReadonlySet<string> = new Set(["vote_stale", "vote_wrong"]);
 export type MemoryUsageKind = (typeof MEMORY_USAGE_KINDS)[number];
 export type MemoryRefKind = "note" | "skill" | "session" | "lesson";
 
@@ -118,6 +126,13 @@ export const memoryUsage = {
   recallCount(workspace_id: string, since = ""): number {
     return (db.prepare("SELECT COUNT(*) n FROM memory_usage WHERE workspace_id=? AND ts >= ? AND kind='recall'")
       .get(workspace_id, since) as { n: number }).n;
+  },
+
+  /** Did this session already cast this vote on this ref since `since`? One vote per terminal per memo per day. */
+  hasVote(workspace_id: string, session_id: string | null, ref: string, kind: VoteKind, since: string): boolean {
+    return !!db.prepare(
+      "SELECT 1 FROM memory_usage WHERE workspace_id=? AND kind=? AND ref=? AND session_id IS ? AND ts >= ? LIMIT 1",
+    ).get(workspace_id, kind, ref, session_id, since);
   },
 
   /** Retention: drop every row older than `before` (ISO). Returns rows removed. */

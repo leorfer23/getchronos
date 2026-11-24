@@ -193,6 +193,7 @@ export function memoryBlock(workspace_id: string): string {
     index ? `- Memo vault (\`mc memo get <slug>\`): ${index}` : null,
     `- The operator says "remember / always / from now on …" → \`mc remember "<short rule>" --topic <T> [--detail "…"]\`: it lands in the ★ memory-index every future agent here loads. Keep the line short; detail goes to the topic's memory-<t> memo. If refused for size, condense the index first.`,
     `- The moment you learn a durable fact yourself (a gotcha, a convention, where something lives), note it: \`mc learn "<fact>"\` (an inbox the dream pass files into this memory twice a day). Most sessions produce none — never record task status or secrets.`,
+    `- A memo you read was out of date, wrong, or exactly what you needed? One line: \`mc memo rate <slug> stale|wrong|up [--why "…"]\` — it is how this memory learns what to fix.`,
     `- Memory is private to THIS workspace. Never store, seek or mention other clients' or workspaces' information.`,
   ].filter(Boolean);
   return guard(lines.join("\n"), "memory-contract", workspace_id);

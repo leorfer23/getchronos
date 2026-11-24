@@ -258,6 +258,7 @@ const HELP = `mc — Mission Control backlog CLI
   mc memo new --title "..." [--body "..."] [--pin] [--context] [--repos a,b] [--global] [--workspace ID]
   mc memo edit <name> [--body "..."] [--title t] [--pin true|false] [--context true|false] [--repos a,b|none] [--global]
   mc memo append <name> "text" [--heading "..."]
+  mc memo rate <name> up|stale|wrong [--why "..."]   your verdict on a memo you read: it helped, it is out of date, it says something false
   mc memo rm <name>
   mc worklog [<workspace>] [--limit N]   what has been FINISHED here, newest first, with what each piece left pending
   mc worklog add "<what>" --outcome "..." [--pending "a;b"] [--next "c;d"] [--pr URL] [--ticket KEY] [<workspace>]
@@ -357,6 +358,9 @@ const HELP = `mc — Mission Control backlog CLI
   mc recall "<query>" [--workspace ID]                     search THIS workspace's memory (memos, skills, lessons, past sessions) — run before starting work
   mc memory conflicts [--workspace ID]                    two things you were told that disagree; settle with: resolve|dismiss <id>
   mc memory usage [--since 7d|ISO] [--limit N] [--json]   which memos/skills/lessons agents here actually read, and recalls that found nothing
+  mc memory kpis [--days N] [--json]                      is memory useful here: the daily line (find rate, repeated corrections, rules, tokens, $)
+  mc memory eval [--run]                                  the eval set's latest score (hit@1/3/8); --run scores it now (admin)
+  mc memory measure [--day YYYY-MM-DD]                    harvest and measure a day now — default today so far (admin)
   mc dream runs [--workspace ID]                          recent dream passes (the twice-daily memory pass) with their receipts
   mc dream undo <run> [--workspace ID]                    put the newest pass back — memos, inbox, archive, clocks
   mc dream run [--workspace ID|slug]                      dream now, outside the 13:00/22:00 slots (admin; no workspace = every active one)
@@ -2075,6 +2079,14 @@ function askOptions(multi) {
         await req("PATCH", "/notes/" + n.id, { append: text, heading: opt.heading }, n.scope === "global" ? adminHeaders() : undefined);
         return console.log(`appended to memo ${n.slug}`);
       }
+      if (sub === "rate") {
+        const n = await findMemo(pos[2] || die("memo rate needs a name/slug: mc memo rate <slug> up|stale|wrong"));
+        const vote = String(pos[3] || "").toLowerCase();
+        if (!["up", "stale", "wrong"].includes(vote)) die("memo rate needs a vote: up (it helped) | stale (out of date) | wrong (says something false)");
+        const why = opt.why && opt.why !== "true" ? opt.why : null;
+        const r = await req("POST", "/notes/" + n.id + "/rate", { vote, why, ...(process.env.MC_SESSION ? { session: process.env.MC_SESSION } : {}) });
+        return console.log(r.recorded ? `rated ${r.slug}: ${vote}${why ? ` — ${why}` : ""}` : `already rated ${r.slug} ${vote} today — counted once`);
+      }
       if (sub === "rm") {
         const n = await findMemo(pos[2] || die("memo rm needs a name/slug"));
         await req("DELETE", "/notes/" + n.id, undefined, n.scope === "global" ? adminHeaders() : undefined);
@@ -2808,7 +2820,7 @@ function askOptions(multi) {
       const since = opt.since && opt.since !== "true" ? opt.since : "7d";
       const r = await req("GET", "/workspaces/" + wsId + "/memory/usage?" + new URLSearchParams({ since }).toString());
       if (opt.json === "true") return console.log(JSON.stringify(r, null, 2));
-      const short = { recall_hit: "hit", memo_get: "read", skill_view: "read", relevance_inject: "inject" };
+      const short = { recall_hit: "hit", memo_get: "read", skill_view: "read", relevance_inject: "inject", vote_up: "👍", vote_stale: "stale", vote_wrong: "wrong" };
       const lines = r.refs.slice(0, Number(opt.limit) || 30).map((a) => {
         const kinds = Object.entries(a.kinds).map(([k, n]) => `${short[k] || k} ${n}`).join(" · ");
         return `${String(a.count).padStart(4)}  ${a.ref_kind.padEnd(7)} ${(a.label || a.ref.slice(0, 8) + " (gone)").slice(0, 60)}  — ${kinds} · last ${a.last_used.slice(0, 10)}`;
@@ -2923,6 +2935,31 @@ function askOptions(multi) {
         return console.log(out.join("\n"));
       }
       die("retro: unknown subcommand " + sub + " (show|runs|run|context|apply)");
+    }
+    if (cmd === "memory" && (pos[1] === "kpis" || pos[1] === "eval" || pos[1] === "measure")) {
+      // Is memory useful to agents here (src/memory-kpis.ts, src/memory-eval.ts).
+      const wsId = opt.workspace || process.env.MC_WORKSPACE;
+      if (!wsId) die(`memory ${pos[1]} needs --workspace or MC_WORKSPACE — memory is workspace-walled`);
+      const base = "/workspaces/" + wsId + "/memory";
+      const pct = (x) => (x == null ? "—" : Math.round(x * 100) + "%");
+      if (pos[1] === "kpis") {
+        const r = await req("GET", base + "/kpis?days=" + (Number(opt.days) || 14));
+        if (opt.json === "true") return console.log(JSON.stringify(r, null, 2));
+        if (!r.rows.length) return console.log("(no memory measured here yet — the first line lands after the next nightly measure)");
+        return console.log(r.rows.map((x) => `${x.day}  ${x.line}`).join("\n") +
+          `\n\nfind = eval hit@3 · repeats = corrections that restate a rule memory holds or repeat one said before, per 100 terminals` +
+          (r.eval ? `\neval: ${r.eval.items} item(s) · hit@1 ${pct(r.eval.hit1)} · hit@3 ${pct(r.eval.hit3)} · hit@8 ${pct(r.eval.hit8)} (${r.eval.trigger}, ${r.eval.created_at.slice(0, 16).replace("T", " ")})` : ""));
+      }
+      if (pos[1] === "eval") {
+        const r = opt.run === "true" ? await req("POST", base + "/eval", {}, adminHeaders()) : (await req("GET", base + "/kpis?days=1")).eval;
+        if (!r) return console.log("(no eval scored here yet)");
+        const by = r.by_source || {};
+        const parts = Object.entries(by).map(([k, v]) => `${k} ${v.items} (hit@3 ${pct(v.hit3)})`);
+        return console.log(`${r.items} item(s) · hit@1 ${pct(r.hit1)} · hit@3 ${pct(r.hit3)} · hit@8 ${pct(r.hit8)} · MRR ${r.mrr == null ? "—" : r.mrr.toFixed(2)}` + (parts.length ? `\nby source: ${parts.join(" · ")}` : ""));
+      }
+      const day = opt.day && opt.day !== "true" ? opt.day : undefined;
+      const r = await req("POST", base + "/measure", day ? { day } : {}, adminHeaders());
+      return console.log(`${r.day}  ${r.row ? r.row.line : "(nothing measured)"}\nharvest: signals ${JSON.stringify(r.harvest.signals)} · eval +${r.harvest.eval.added} new, ${r.harvest.eval.seen} seen again`);
     }
     if (cmd === "memory" && pos[1] === "conflicts") {
       const wsId = opt.workspace || process.env.MC_WORKSPACE;

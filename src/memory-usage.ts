@@ -9,6 +9,7 @@
  *  - `mc recall`              → the query (+ how many hits) and one row per hit
  *  - `mc memo get` / `skill view` → the memo/skill an agent opened in full
  *  - relevanceBlock           → the memos/skills put in front of a fresh agent at dispatch/spawn
+ *  - `mc memo rate`           → an agent's verdict on a memo it read: up, stale or wrong (+ why)
  *
  * Desk renders do not count: the Desk reads /notes and /notes/:id without `?use=1`, the CLI passes it.
  *
@@ -19,8 +20,9 @@ import type express from "express";
 import { CONFIG } from "./config.js";
 import { checkScope } from "./authz.js";
 import { memoryUsage, notes, skills, sessions, lessons, workspaces } from "./store.js";
-import type { MemoryUsageAggregate, MemoryUsageKind, MemoryUsageMiss, NewMemoryUsage } from "./store.js";
+import type { MemoryUsageAggregate, MemoryUsageKind, MemoryUsageMiss, NewMemoryUsage, VoteKind } from "./store.js";
 import type { RecallHit } from "./recall.js";
+import { guard } from "./guard.js";
 
 export type UsageSource = "api" | "command" | "dispatch" | "spawn";
 export interface UsageVia {
@@ -79,6 +81,48 @@ export function recordRelevance(workspace_id: string, refs: { kind: "note" | "sk
     workspace_id, kind: "relevance_inject" as const, ref_kind: r.kind, ref: r.ref,
     source: via.source, session_id: via.session_id ?? null,
   }))));
+}
+
+export const VOTES = ["up", "stale", "wrong"] as const;
+export type Vote = (typeof VOTES)[number];
+const VOTE_WHY_CAP = 200;
+
+/**
+ * An agent's verdict on a memo (or skill) it read: `up` it helped, `stale` it is out of date, `wrong`
+ * it says something false. One per terminal per piece per vote a day — the second is not counted, so a
+ * looping agent cannot outvote the evidence. Not best-effort like the reads above: the vote is the
+ * whole request, so a failure surfaces.
+ */
+export function recordVote(
+  workspace_id: string,
+  what: { ref_kind: "note" | "skill"; ref: string; vote: Vote; why?: string | null },
+  via: UsageVia,
+  nowMs = Date.now(),
+): "recorded" | "duplicate" {
+  const kind = `vote_${what.vote}` as VoteKind;
+  const session_id = via.session_id ?? null;
+  if (memoryUsage.hasVote(workspace_id, session_id, what.ref, kind, new Date(nowMs - 86_400_000).toISOString())) return "duplicate";
+  const why = what.why ? guard(String(what.why).replace(/\s+/g, " ").trim().slice(0, VOTE_WHY_CAP), "memo-rate", workspace_id) : null;
+  memoryUsage.add({ workspace_id, kind, ref_kind: what.ref_kind, ref: what.ref, query: why || null, source: via.source, session_id, ts: new Date(nowMs).toISOString() });
+  return "recorded";
+}
+
+/**
+ * POST /notes/:id/rate {vote: up|stale|wrong, why?, session?} — `mc memo rate`. That workspace's own
+ * token or the operator; a memo of another workspace is the same 404 as one that does not exist.
+ */
+export function rateRoute(req: express.Request, res: express.Response): void {
+  const n = notes.get(req.params.id);
+  if (!n) { res.status(404).json({ error: "not found" }); return; }
+  if (!checkScope(req, res, n.workspace_id)) return;
+  if (n.scope === "global") { res.status(400).json({ error: "the operator profile is his, not this workspace's memory — it takes no votes" }); return; }
+  const vote = String(req.body?.vote ?? "").toLowerCase();
+  if (!(VOTES as readonly string[]).includes(vote)) { res.status(400).json({ error: "vote must be up, stale or wrong" }); return; }
+  const raw = req.body?.why;
+  const why = raw == null || raw === true || raw === "true" ? null : String(raw);
+  const session_id = sessionFor(n.workspace_id, req.body?.session ?? req.get("x-mc-session"));
+  const r = recordVote(n.workspace_id, { ref_kind: "note", ref: n.id, vote: vote as Vote, why }, { source: "api", session_id });
+  res.json({ ok: true, slug: n.slug, vote, recorded: r === "recorded" });
 }
 
 // ───────────────────────────── reading it back ─────────────────────────────

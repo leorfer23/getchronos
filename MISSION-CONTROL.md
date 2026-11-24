@@ -730,6 +730,21 @@ before timed events.
   sweep, which passes only the evidence the daemon can see for itself (a lesson filed or fired, a
   learning captured, in the last 7 days — a project's own only, for a project's memory). Semantics
   copied from the open-source firstmate `stow` skill.
+- **Is memory useful to agents?** (`memory-signals.ts`, `memory-eval.ts`, `memory-kpis.ts`): every night
+  (05:00, `CHRONOS_MEMORY_MEASURE_HOUR`, caught up after sleep) each workspace's finished day is read by
+  code, no model. Capture → `memory_signals`: the operator's corrections in terminal transcripts (the
+  daemon's own typed lines taken out), questions agents asked him (Claude Code's question dialog, `mc ask`)
+  with his answers, recall misses, `mc memo rate <slug> up|stale|wrong` votes (memory_usage `vote_*` — a
+  stale or wrong vote never reinforces a line), verifier rounds. The eval set → `memory_eval_items` (≤500
+  per workspace, DB only, never the repo): a recall followed ≤15 min later by a memo or skill opened in the
+  same terminal, an answered question whose answer memory already held, a correction restating a rule
+  memory holds. The real `recall()` scores it (hit@1/3/8, MRR) → `memory_eval_runs`. One row per workspace
+  per day → `memory_kpis`, with its line — `find 45→61% · repeats 4.6→2.1/100 · rules +3 · 2.6k tok/spawn ·
+  $1.40` (eval hit@3; corrections restating a held rule or repeating one from the last 14 days, per 100
+  terminals; rules landed; ≈ memory tokens every spawn carries; dream/retro spend; arrows from 7 days
+  earlier) — also an `activity` row (`memory.kpi`) and a line in the Desk Memory dialog's log. Surfaces:
+  `mc memory kpis|eval|measure`, `GET /api/workspaces/:id/memory/kpis`, admin `POST …/memory/eval` and
+  `…/memory/measure`. `evals/memory/` is the synthetic stand-in CI runs.
 - **Persona memory is per workspace** (`agent-memory.ts`): a project's Robert has his own
   `notes/<ws>/memory-robert.md` at `/api/workspaces/:id/agents/robert/…`; the fleet-wide Robert (and the
   personal project's) keeps `notes/personal/memory-robert.md` at `/api/agents/robert/…`. A project's

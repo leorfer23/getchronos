@@ -627,6 +627,7 @@ mc skill view <slug>                 # read a workspace skill in full (counts as
 mc remember "PRs to shop-* target develop, never main" --topic git \
   --detail "main deploys to prod on merge; develop is the integration branch since 2026-08"
 mc learn "<durable fact>"            # a fact you noticed — goes to the inbox, not the index
+mc memo rate <slug> stale --why "the table moved to analytics.v2"   # up | stale | wrong
 ```
 
 - **The operator says "remember / always / from now on / memorize …" → `mc remember`, right away.**
@@ -635,8 +636,11 @@ mc learn "<durable fact>"            # a fact you noticed — goes to the inbox,
 - **Refused for size?** Don't work around it. Condense: merge or drop lines with
   `mc memo edit memory-index --body "…"` (or the branch), then retry — and say so in your Summary.
 - **`mc learn`** is for facts *you* picked up that might matter later — a gotcha, where something
-  lives. They land in the `session-learnings` inbox; the operator promotes the good ones into the tree
-  from the Desk. Most sessions produce none. Never task status, never secrets.
+  lives. They land in the `session-learnings` inbox; the dream pass files the good ones into the tree.
+  Most sessions produce none. Never task status, never secrets.
+- **`mc memo rate`** after reading a memo: `stale` (out of date), `wrong` (says something false) or
+  `up` (it was what you needed), with a one-line `--why`. Votes are how the memory pass learns what to
+  fix or keep; one per memo per terminal a day counts.
 - The operator edits the whole tree in ⋯ → 🧠 Memory. A memory change made while you are open reaches you on your next prompt.
 
 Recall is **workspace-walled**. Never store, seek or mention another client's information.

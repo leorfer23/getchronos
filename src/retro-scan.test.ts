@@ -65,7 +65,32 @@ test("scanTranscript: a headless (sdk-cli) run counts for nothing", async () => 
     typed("do the job", T0 + 1000, { entrypoint: "sdk-cli" }),
     apiError("server_error", "API Error: Connection dropped (ECONNRESET)", T0 + 2000),
   ]);
-  assert.deepEqual(await scanTranscript(f, WIN), { headless: true, turns: [], toolErrors: {}, apiErrors: {} });
+  assert.deepEqual(await scanTranscript(f, WIN), { headless: true, turns: [], toolErrors: {}, apiErrors: {}, asks: [] });
+});
+
+test("scanTranscript: an answered question dialog is each question with its answer; a declined one is a tool error", async () => {
+  const q1 = "Which export format should the nightly job write?";
+  const q2 = "Where do the files go?";
+  const f = file("asks.jsonl", [
+    toolUse("a1", "AskUserQuestion", { questions: [{ question: q1, header: "Format", multiSelect: false, options: [{ label: "CSV", description: "" }] }, { question: q2, header: "Where", multiSelect: false, options: [] }] }, T0 + 1000),
+    // The structured copy Claude Code keeps beside the tool result wins over the text.
+    { type: "user", entrypoint: "cli", timestamp: iso(T0 + 2000), toolUseResult: { questions: [], answers: { [q1]: "CSV", [q2]: "the shared drive" } },
+      message: { content: [{ type: "tool_result", tool_use_id: "a1", content: `Your questions have been answered: "${q1}"="CSV". You can now continue.` }] } },
+    // No structured copy: the "question"="answer" pairs of the text.
+    toolUse("a2", "AskUserQuestion", { questions: [{ question: "Ship it today?", header: "Ship", multiSelect: false, options: [] }] }, T0 + 3000),
+    toolResult("a2", 'Your questions have been answered: "Ship it today?"="Yes, after the tests". You can now continue with these answers in mind.', T0 + 4000, false),
+    // Declined: no answer, counted with the other refusals.
+    toolUse("a3", "AskUserQuestion", { questions: [{ question: "Delete the old table?", header: "Delete", multiSelect: false, options: [] }] }, T0 + 5000),
+    toolResult("a3", "The user doesn't want to proceed with this tool use.", T0 + 6000),
+    // Outside the window: not counted.
+    toolUse("a4", "AskUserQuestion", { questions: [{ question: "Later?", header: "x", multiSelect: false, options: [] }] }, WIN.until + 1000),
+    toolResult("a4", 'Your questions have been answered: "Later?"="no".', WIN.until + 2000, false),
+  ]);
+  const r = await scanTranscript(f, WIN);
+  assert.deepEqual(r.asks!.map((a) => [a.question, a.answer]), [[q1, "CSV"], [q2, "the shared drive"], ["Ship it today?", "Yes, after the tests"]]);
+  assert.equal(r.asks![0].at, T0 + 2000, "an answer is dated when it came back");
+  assert.deepEqual(r.toolErrors, { "user-rejected": 1 });
+  assert.deepEqual(r.turns, [], "a tool result is never a typed turn");
 });
 
 test("commandHead finds the program past cd, env assignments and wrappers", () => {
