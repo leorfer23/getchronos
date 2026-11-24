@@ -53,10 +53,12 @@ a time per project) that investigates and proposes — it never replies to anyon
 repeats are closed instead. Turn it off in ⚙ Settings → Autonomy → *Inbox opens terminals*. The log is
 ⋯ → 📥 **Inbox log**.
 
-## Open loops and `mc when`
+## Waiting and `mc when`
 
-⏰ on the Desk bar (or `L`) lists everything parked: work waiting on something, follow-ups, unanswered
-questions, what runs on a clock.
+**Waiting** on the Desk rail (or `L`) lists everything parked: work waiting on something (`mc when`), a
+follow-up booked for a time, and terminals waiting on CI, another terminal or a person — soonest first,
+with the workspace triggers folded under them. Hover a row for *Fire now* / *Cancel*. Questions stay
+with their terminal and in the assistant's chat; what runs on a clock is ⋯ → Jobs.
 
 A terminal waiting on something outside itself parks with `mc when` instead of polling:
 
@@ -70,8 +72,7 @@ mc when check "the vendor replied to the support email" --every 30m
 When it fires, the work continues: typed into the terminal if it is still open, else reopened on its
 transcript, else a fresh terminal with the hand-off. `mc when list` shows what is parked.
 
-Park your own thoughts with **+ note** on the rail (`mc pad add`), and give one a follow-up time to
-have an agent pick it up then.
+Notes (`mc pad`, `mc jot`) are the agents' now; the Desk shows only a note's follow-up, in Waiting.
 
 ---
 

@@ -103,8 +103,8 @@ changes how every agent in that project works or reports.
 
 ## Daily buttons
 
-- ☀️ **Start the day** — one terminal per project reads what happened and proposes today's work. Nothing
-  starts until you answer.
+- **Start the day** — one terminal per project reads what happened and proposes today's work; nothing
+  starts until you answer. No Desk button: ask the assistant (`POST /api/startday`).
 - 🌙 **Plan tomorrow** (⋯ menu) — one planner per project files tomorrow's cards; ▶ Run on a card opens
   its terminal.
 

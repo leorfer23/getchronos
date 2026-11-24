@@ -94,6 +94,11 @@ export type TermStatus = {
   /** How many of `asks` are Robert's own questions riding this terminal (src/robert-asks.ts holdOn). */
   robert_asks?: number;
   /**
+   * What its last turn's "## 80/20" block asks of the operator, while it stands (turnAskOf): the Desk's rail
+   * row, header and Focus status block all say "needs you" off it, whatever the phase reads.
+   */
+  turn_ask?: TurnAsk;
+  /**
    * Claude asking to use a tool: what it would run, and its menu as the screen shows it now — each
    * row with its offset from the cursor, which is how Focus answers it. `options` is null until the
    * menu has been read off the screen.
@@ -201,6 +206,32 @@ const clip = (s: string | null | undefined, n = 160) => String(s ?? "").replace(
 export const plain = (s: string) =>
   s.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/(\*\*|__|`)/g, "").replace(/^\s*(#+|[-*>]|\d+\.)\s+/gm, "")
     .replace(/^\s*(?:✅\ufe0f?\s*)?\*{0,2}(summary|result|understanding|verdict|receipts)\*{0,2}\s*[:\-—]\s*/i, "");
+
+/** The first 👉 Next or ❓ Decide line of a closing block, plain, and how many more there are. */
+export type TurnAsk = { kind: "next" | "decide"; text: string; more: number };
+const NEXT_RE = /^👉\ufe0f?\s*(?:[*_]*\s*next\s*[*_]*\s*:?\s*[*_]*)?\s*/i;
+const DECIDE_RE = /^❓\ufe0f?\s*(?:[*_]*\s*decide\s*[*_]*\s*:?\s*[*_]*)?\s*/i;
+/**
+ * What a turn's closing "## 80/20" block asks of the operator: its ❓ Decide (his call) when it has one, else
+ * its 👉 Next (what he must do) — the lines after the label until the next ✅ / ⚠️ / 🔀 line. Fed the narration's last result,
+ * which take() drops the moment anyone types to the terminal, so it stands exactly until he answers. The same
+ * reading as static/desk.html block8020, so the Desk's rail and its Focus board agree (2026-11-24).
+ */
+export function turnAskOf(result: string | null | undefined): TurnAsk | null {
+  const next: string[] = [], decide: string[] = [];
+  let cur: string[] | null = null;
+  for (const raw of String(result ?? "").split("\n")) {
+    const l = raw.trim();
+    if (!l) continue;
+    if (l.startsWith("👉")) { cur = next; const r = l.replace(NEXT_RE, ""); if (r) cur.push(r); continue; }
+    if (l.startsWith("❓")) { cur = decide; const r = l.replace(DECIDE_RE, ""); if (r) cur.push(r); continue; }
+    if (/^(?:✅|⚠|🔀)/.test(l)) { cur = null; continue; }
+    if (cur) cur.push(l.replace(/^(?:\d+[.)]|[-*•])\s+/, ""));
+  }
+  const list = decide.length ? decide : next;
+  if (!list.length) return null;
+  return { kind: decide.length ? "decide" : "next", text: clip(plain(list[0]), 160), more: list.length - 1 };
+}
 const firstSentence = (s: string | null) => {
   const t = clip(plain(String(s ?? "")), 400);
   const m = /^(.{12,}?[.!?])(\s|$)/.exec(t);
@@ -438,6 +469,7 @@ export function statusOf(id: string, now = Date.now()): TermStatus | null {
   const runAsk = runAsks.openFor(id);
   const mine = held.length + own.filter((a) => isOperatorsAsk(a)).length + (runAsk ? 1 : 0);
   const n = narrationOf(id);
+  const turnAsk = turnAskOf(n.result);
   const sig = load(id);
   const r = resolve({
     live,
@@ -478,6 +510,7 @@ export function statusOf(id: string, now = Date.now()): TermStatus | null {
     ...undeliveredOverlay(r.phase, sig.undelivered),
     ...(mine ? { asks: mine } : {}),
     ...(held.length ? { robert_asks: held.length } : {}),
+    ...(turnAsk ? { turn_ask: turnAsk } : {}),
     ...(permission ? { permission } : {}),
     ...(background ? { background: true as const } : {}),
   };
