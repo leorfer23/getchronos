@@ -91,7 +91,7 @@ mc trigger list | show <id8> | pause <id8> | resume <id8> | rm <id8>
   or offline, or in the project's quiet hours (⚙ Settings → Autonomy → *Trigger quiet hours*).
 - **Safe by default:** commands run in the project's sandbox with its own `mc vars`; the terminals a
   trigger opens are boxed like inbox terminals (drafts only, no merge, deploy or message). A trigger an
-  agent adds is saved **off** until you turn it on: ⏰ Open loops → *When it happens*.
+  agent adds is saved **off** until you turn it on: the rail's **Waiting** → ⚡ *triggers*.
 
 ## Same engine as everything else
 

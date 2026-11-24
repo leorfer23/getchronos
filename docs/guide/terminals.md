@@ -6,8 +6,9 @@ inside one project: its sandbox, its account, its memory. The **Desk** (`/desk`)
 ## The Desk
 
 - **The rail** (left) lists live terminals, sorted by who needs you: *needs you* → *to review* →
-  *your turn* → *stalled* → *in flight*. Below it: **Background**, **Notes** (parked thoughts) and
-  **Recent** (ended terminals you can reopen with their context).
+  *your turn* → *stalled* → *in flight*. Below it: **Background**, **Waiting** (work parked until
+  something happens — see [asks](asks.md#waiting-and-mc-when)) and **Recent** (ended terminals you can
+  reopen with their context).
 - **Background** (folded) holds terminals Chronos opened on its own (the inbox, the job check, Ship,
   triggers, follow-ups) that need nothing from you yet. One moves up to the rail by itself when it
   needs you: a question, a wall, a hand-off that asks for something. One that finishes asking nothing
@@ -15,8 +16,8 @@ inside one project: its sandbox, its account, its memory. The **Desk** (`/desk`)
   ⚙ Settings → Autonomy: *Automatic terminals run in the background* and *Close a finished background
   terminal after (min)*.
 - **The stage** (right) shows the terminal you picked.
-- **The bar** (top): counts, your CLI usage, ☀️ Start the day, 🤖 the assistant (⌘K), ⏰ open loops,
-  ⋯ for Jobs, Briefs, Memory, Settings and the rest.
+- **The bar** (top): counts, your CLI usage, 🤖 the assistant (⌘K), ⋯ for Jobs, Briefs, Memory,
+  Settings and the rest.
 
 ## Open one
 
@@ -33,12 +34,16 @@ it into a goal plus 2–4 **done when** checks before it starts, and to ask if i
 
 Open a card and you see **Focus**, not a wall of tool output:
 
-1. **Goal** — the outcome, its done-when checks, a progress bar, a timer, time left, and what it may
-   ship (*ask*, *merge* or *deploy*).
-2. **Decisions** — every open question, with a button per option; then what was decided.
-3. **Talk** — what you typed to it, its reply, and any screenshots it shows you.
-4. **Hand-off** — the summary, what changed, the proof, before/after screenshots, the PR, and
-   **Approve merge / deploy** buttons.
+1. **Status** (top) — its state (*Working*, *Needs you*, *Blocked*, *Done*…), what it is on, one
+   progress measure, how long it has run and its time left. When something needs you, it is right
+   there with the button that answers it: an open question, a command it asked you to run, the
+   **Approve merge / deploy** of its hand-off, or what its last turn's `## 80/20` asked of you (👉 Next →
+   **Listo, seguí**; ❓ Decide → one button per option).
+2. **Goal** (left) — the outcome, its finish line check by check, what was decided, and two settings:
+   what it may ship (*ask*, *merge* or *merge + deploy*) and *Close when done*.
+3. **Talk** (right) — what you typed to it, its reply, and any screenshots it shows you.
+4. **Hand-off** — once filed, it leads the left column: the summary, what changed, the proof,
+   before/after screenshots and the PR.
 
 The raw terminal is always one key away: ⌘E. ◨ (⌘⇧T) puts a companion with the goal and the clock
 beside it.
