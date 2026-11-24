@@ -18,6 +18,10 @@
  *  3. **Pinned**: the operator (or `mc session new --host`) chose a computer.
  *  4. **Most headroom**: `admission()` per host on its own vitals, then the free-capacity score, with
  *     the brain's reserve subtracted from its own so hosts take work first and the brain the overflow.
+ *     Two hosts sit this step out (and only this one — a sticky or pinned open still goes there): one
+ *     whose link came up moments ago (`settling_ms`: a laptop in a closed-lid dark wake says hello,
+ *     reports an idle machine, and is asleep again before a spawn finishes), and one that already
+ *     dropped this very open (`req.avoid`, the retry in terminal.ts openSession).
  *  5. **Nobody has room**: an operator open goes to the best eligible computer anyway (the operator
  *     is never refused, as before hosts); an agent open is refused with every computer's reason.
  */
@@ -77,6 +81,8 @@ export type PlaceRequest = {
    * load would strand the work on a dead CLI exactly when the machine is too busy to notice.
    */
   exempt_admission?: boolean;
+  /** Hosts whose link dropped while this very open was being spawned there: not auto-placed again. */
+  avoid?: string[];
 };
 
 export type HostCandidate = {
@@ -108,6 +114,11 @@ export type HostCandidate = {
   load: MachineLoad | null;
   /** RAM in use, % (Activity Monitor's "Memory Used"), or null when unknown. */
   ram_pct: number | null;
+  /**
+   * How long until a host whose link just came up counts as settled (ms; 0 or absent = settled). Until
+   * then it takes no auto-placed work: it may be a closed-lid laptop that woke for a few seconds.
+   */
+  settling_ms?: number;
 };
 
 export type GovernorCfg = { enabled: boolean; maxLoadPerCore: number; maxSwapUsedPct: number };
@@ -281,6 +292,8 @@ export function place(input: PlaceInput): Placement {
   for (const h of pool) {
     const no = ineligible(h, req);
     if (no) { reasons[h.id] = no.reason; continue; }
+    if (!h.is_brain && req.avoid?.includes(h.id)) { reasons[h.id] = "dropped while this terminal was opening there"; continue; }
+    if (!h.is_brain && (h.settling_ms ?? 0) > 0) { reasons[h.id] = `just reconnected — settling (${Math.ceil(h.settling_ms! / 1000)}s)`; continue; }
     const raw = headroom(h, cfg);
     const adm = admits(h, cfg);
     eligible.push({ h, raw, score: h.is_brain ? raw - reserve : raw, adm });

@@ -77,9 +77,20 @@ export function placementCandidates(now = Date.now()): HostCandidate[] {
       egress: !!(hello?.capabilities?.egress ?? (caps as any)?.egress),
       load: v ? loadFromVitals(v) : null,
       ram_pct: v?.ram ?? null,
+      settling_ms: settlingMs(rh, now),
     });
   }
   return out;
+}
+
+/**
+ * How long a host whose link just came up still sits out auto placement (CHRONOS_HOST_SETTLE_MS). A
+ * closed-lid laptop wakes for seconds at a time (dark wake), says hello with an idle machine's vitals,
+ * and sleeps again: work placed there in that window dies as "spawn failed on host". 0 = settled.
+ */
+export function settlingMs(rh: Pick<RemoteHost, "online" | "onlineSince"> | null, now = Date.now(), settleMs = CONFIG.placement.hostSettleMs): number {
+  if (!rh?.online || rh.onlineSince == null || settleMs <= 0) return 0;
+  return Math.max(0, settleMs - (now - rh.onlineSince));
 }
 
 const profilesOf = (list: Array<{ name: string; exists?: boolean; auth?: "yes" | "no" | "unknown" }> | null | undefined) =>
@@ -111,6 +122,8 @@ export type OpenIntent = {
   /** Host failover (src/host-failover.ts): takes over a terminal on an offline computer. Admission-
    *  exempt like `replaces`, but never sticky to that computer. */
   movedFrom?: string | null;
+  /** Hosts that dropped while this same open was spawning there (openSession's retry): skipped. */
+  avoidHosts?: string[] | null;
 };
 
 /**
@@ -160,13 +173,16 @@ export function stickyFor(o: OpenIntent): { host_id: string; why: string; fresh:
  * failover) is not where the ticket's work is any more — its stand-in is, so the newest terminal
  * that was not moved decides, and only when it ran on a host.
  */
+const NEVER_SPAWNED = /^spawn (failed|refused)\b/;
+
 export function ticketWorktreeHost(t: { id: string; key: string }, repo: { path: string | null } | undefined): string | null {
   const wt = repo?.path ? path.join(worktreeRootFor(repo.path), ticketBranch(t.key).replace(/\//g, "-")) : null;
   if (wt && fs.existsSync(wt)) return LOCAL_HOST_ID;
   const joined = (id: string | null | undefined) => !!id && id !== LOCAL_HOST_ID && !!hosts.get(id)?.token_hash;
   const job = db.prepare("SELECT host_id FROM jobs WHERE ticket_id = ? AND host_id IS NOT NULL AND host_id != 'local' ORDER BY created_at DESC, rowid DESC LIMIT 1").get(t.id) as { host_id: string } | undefined;
   if (joined(job?.host_id)) return job!.host_id;
-  const prev = sessions.list({ ticket_id: t.id }).find((s) => s.end_reason !== "host_failover");
+  // A terminal that never started there (its spawn failed or was refused) made no worktree to follow.
+  const prev = sessions.list({ ticket_id: t.id }).find((s) => s.end_reason !== "host_failover" && !NEVER_SPAWNED.test(s.end_reason ?? ""));
   if (prev && joined(prev.host_id)) return prev.host_id!;
   return null;
 }
@@ -199,6 +215,7 @@ export function placeRequest(o: OpenIntent, openedBy: string): PlaceRequest {
     opened_by: openedBy && openedBy !== "operator" ? "agent" : "operator",
     fresh: sticky ? sticky.fresh : true,
     exempt_admission: !!o.replaces || !!o.movedFrom,
+    ...(o.avoidHosts?.length ? { avoid: [...o.avoidHosts] } : {}),
   };
 }
 
@@ -207,10 +224,12 @@ export function placeRequest(o: OpenIntent, openedBy: string): PlaceRequest {
  * computer the workspace may not use (a pin, a sticky row) is also published as a policy violation:
  * it means something tried.
  */
-export function placeTerminal(o: OpenIntent, openedBy: string, mode: PlacementMode = CONFIG.placement.mode): Placed {
+export function placeTerminal(o: OpenIntent, openedBy: string, mode: PlacementMode = CONFIG.placement.mode): Placed & { movable: boolean } {
   const req = placeRequest(o, openedBy);
   const r = place({ req, hosts: placementCandidates(), cfg: CONFIG.machine, reserve: CONFIG.placement.brainReserve, mode });
-  if (r.ok) return r;
+  // movable: nobody tied this open to that computer (no pin, nothing sticky) — placement chose it, so
+  // when the computer drops mid-spawn the open may go elsewhere instead of failing.
+  if (r.ok) return { ...r, movable: !req.pinned && !req.sticky };
   if (r.kind === "policy" && req.workspace) {
     const hid = req.sticky?.host_id ?? req.pinned ?? "";
     console.warn(`[placement] POLICY: refused to place ${req.workspace.slug} on ${hid} — ${r.message}`);
