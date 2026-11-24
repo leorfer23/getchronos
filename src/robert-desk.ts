@@ -78,6 +78,7 @@ export function actionLine(step: Partial<Pick<RobertStep, "icon" | "text" | "sid
   // The daemon's own unblocks, logged as his moves (robert-unblock.ts noteUnblock), and his VPN hold.
   if (t === UNBLOCK_STEPS.resumed) return { icon: "↻", text: UNBLOCK_STEPS.resumed, sid };
   if (t.startsWith(UNBLOCK_STEPS.shipped)) return { icon: "📝", text: tidy(t, 100), sid };
+  if (t === UNBLOCK_STEPS.resent) return { icon: "↩", text: UNBLOCK_STEPS.resent, sid };
   if (t === VPN_ON) return { icon: "🔐", text: VPN_ON, sid };
   if (t === VPN_OFF) return { icon: "🔓", text: VPN_OFF, sid };
   if (/^Picked an option\b/.test(t)) return { icon: "🎯", text: "Picked an option", sid };

@@ -47,7 +47,8 @@ export type BusEvent = (
   // Keystrokes typed into a terminal from OUTSIDE its own websocket — a Desk quick action, or an
   // overseeing agent answering a card on the operator's behalf. Recorded like every other event, so
   // "who told the acme terminal to use the staging schema" has an answer.
-  | { topic: "session.input"; session_id: string; by: string; text: string; workspace_id: string | null }
+  // `submit`: a line of text sent with its Enter — what answer-landing.ts checks was taken.
+  | { topic: "session.input"; session_id: string; by: string; text: string; workspace_id: string | null; submit?: boolean }
   // The operator's yes on a terminal's hand-off card (card-approval-routes.ts): the PRs and commits it
   // covered, or — `moved` — the heads that changed since it was put to him, so no merge was typed.
   | {

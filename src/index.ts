@@ -56,6 +56,7 @@ import { startWakeQueue } from "./wake-queue.js";
 import { startDeskWatch } from "./desk-watch.js";
 import { startTerminalPrompts } from "./terminal-prompts.js";
 import { startAutopick } from "./autopick.js";
+import { startAnswerLanding } from "./answer-landing.js";
 import { startRobertDrive } from "./robert-drive.js";
 import { startInboxAutoDispatch } from "./inbox-autodispatch.js";
 import { startRobertSweep } from "./robert-sweep.js";
@@ -152,6 +153,7 @@ startWakeQueue();
 startTerminalPrompts();
 // A question with a recommended option, where the operator allows it: Robert picks it after the window (autopick.ts).
 startAutopick();
+startAnswerLanding();
 startRobertDrive();
 // While terminals work, a look over each busy workspace every few minutes (CHRONOS_ROBERT_SWEEP_MIN).
 startRobertSweep();
