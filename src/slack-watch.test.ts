@@ -100,3 +100,11 @@ test("the Slack config route accepts a follow list and refuses an oversized one"
   assert.equal(SlackConfigSchema.safeParse({ follow: Array.from({ length: 21 }, (_, i) => "c" + i) }).success, false);
   assert.equal(SlackConfigSchema.safeParse({ follow: [""] }).success, false);
 });
+
+test("the full triage closes drafts he already sent himself; the fast pass does not look", async () => {
+  const { triageGoal, fastGoal } = await import("./slack.js");
+  const ws: any = { id: "w1", name: "Acme", slug: "acme", slack_config: null };
+  assert.match(triageGoal(ws), /mc outbox list --json/);
+  assert.match(triageGoal(ws), /mc outbox sent <id>/);
+  assert.doesNotMatch(fastGoal(ws), /mc outbox/);
+});

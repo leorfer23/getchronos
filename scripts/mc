@@ -521,6 +521,8 @@ const HELP = `mc — Mission Control backlog CLI
   mc tell <ticket|run|agent> "message"   send a message to a worker's mailbox (no MC_RUN needed)
                                      ticket key is preferred — durable across park/resume/retry
   mc inbox                          manual mailbox check for this run (rarely needed — see 📨 above)
+  mc outbox list [--json]            the reply drafts waiting for the operator's Send (this workspace's)
+  mc outbox sent <id> "<evidence>"   close a Slack draft he already sent himself in Slack — sends nothing
   mc inbox add --kind dm|mention|self_note|followed --title "…" --key <dedup> [--why "…"] [--url <link>] [--actor NAME] [--body "…"|-] [--source slack] [--thread <channel:root ts>] [--urgent]
                                      file a "needs you" row in this workspace's inbox (a notification only —
                                      work starts when the operator presses Dispatch; --urgent pings his phone).
@@ -4606,6 +4608,24 @@ function askOptions(multi) {
     // The workspace inbox (src/inbox.ts): `add` files one "needs you" row (the Slack triage job's
     // only write), `list` reads them, `done`/`wontdo` are the operator finishing one
     // (src/inbox-done.ts). Bare `mc inbox` stays the run mailbox check below.
+    // The draft outbox, as a workspace's job sees it: its own waiting drafts, and closing one the
+    // operator already sent himself in Slack. Editing, discarding and sending are his, on the Desk.
+    if (cmd === "outbox" && ["list", "ls", "sent"].includes(pos[1])) {
+      const jobTok = () => { const t = process.env.MC_SESSION || process.env.MC_RUN ? null : adminToken(); return t ? { "x-mc-admin": t } : undefined; };
+      if (pos[1] === "sent") {
+        const id = pos[2] || die('outbox sent needs an id: mc outbox sent <id> "you wrote to Ana at 14:02"');
+        const evidence = opt.evidence || pos.slice(3).join(" ") || die('outbox sent needs the evidence: mc outbox sent <id> "you wrote to Ana at 14:02"');
+        const r = await req("POST", "/outbox/" + encodeURIComponent(id) + "/sent-elsewhere", { evidence }, jobTok());
+        return console.log(`closed ✓ ${r.draft.id.slice(0, 8)} — ${r.draft.error}`);
+      }
+      const wsq = opt.ws || opt.workspace;
+      const r = await req("GET", "/outbox" + (wsq ? "?workspace=" + encodeURIComponent(wsq) : ""), undefined, jobTok());
+      const rows = r.drafts.map((d) => ({ id: d.id, kind: d.kind, state: d.state, created_at: d.created_at, channel_id: d.destination.channel_id, thread_ts: d.destination.thread_ts, to: d.destination.hint?.actor || d.destination.channel || null, text: d.text }));
+      if (opt.json) return console.log(JSON.stringify(rows, null, 2));
+      if (!rows.length) return console.log("(no drafts waiting)");
+      for (const d of rows) console.log(`${d.id.slice(0, 8)}  ${d.kind}  ${d.created_at}  ${d.channel_id || "-"}${d.thread_ts ? ":" + d.thread_ts : ""}  ${String(d.text).replace(/\s+/g, " ").slice(0, 70)}`);
+      return;
+    }
     if (cmd === "inbox" && (pos[1] === "done" || pos[1] === "wontdo")) {
       const want = pos[2] || die(`usage: mc inbox ${pos[1]} <id>${pos[1] === "done" ? " [--hours N] [--comment \"…\"]" : ""}`);
       const H = adminHeaders();
