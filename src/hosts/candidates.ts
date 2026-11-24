@@ -23,6 +23,9 @@ import { RemoteHost } from "./remote.js";
 import { profileNameFor } from "./spawn-spec.js";
 import { claudeDirFor, hostProfileAuth, loginDeadFor } from "../login-dead.js";
 import { place, type HostCandidate, type Placed, type PlacementMode, type PlaceRequest, type Refused } from "./placement.js";
+import { workspaceMcpNeeds } from "./mcp-reference.js";
+import { deskMcpDeny } from "../lean-prompt.js";
+import type { McpServerReach } from "../hostlink/wire.js";
 
 /** A refusal from placement, with the HTTP status the API answers it with. */
 export class PlacementError extends Error {
@@ -113,9 +116,12 @@ export function setBrainPowerProbe(fn: (() => PowerReport | null) | null): void 
   brainPowerCache = null;
 }
 
-type ReportedProfile = { name: string; exists: boolean; auth?: "yes" | "no" | "unknown"; expires_at?: string | null };
-const profilesOf = (list: Array<{ name: string; exists?: boolean; auth?: "yes" | "no" | "unknown"; expires_at?: string | null }> | null | undefined): ReportedProfile[] =>
-  (list ?? []).map((p) => ({ name: p.name, exists: !!p.exists, ...(p.auth ? { auth: p.auth } : {}), ...(typeof p.expires_at === "string" ? { expires_at: p.expires_at } : {}) }));
+type ReportedProfile = { name: string; exists: boolean; auth?: "yes" | "no" | "unknown"; expires_at?: string | null; mcp?: McpServerReach[] };
+const profilesOf = (list: Array<{ name: string; exists?: boolean; auth?: "yes" | "no" | "unknown"; expires_at?: string | null; mcp?: unknown }> | null | undefined): ReportedProfile[] =>
+  (list ?? []).map((p) => ({
+    name: p.name, exists: !!p.exists, ...(p.auth ? { auth: p.auth } : {}), ...(typeof p.expires_at === "string" ? { expires_at: p.expires_at } : {}),
+    ...(Array.isArray(p.mcp) ? { mcp: p.mcp.filter((m): m is McpServerReach => !!m && typeof (m as any).name === "string").map((m) => ({ name: m.name, ok: m.ok === true, status: m.status })) } : {}),
+  }));
 
 /**
  * The profiles a host reported, by name: its live hello when connected, else the last one stored.
@@ -229,6 +235,8 @@ export function placeRequest(o: OpenIntent, openedBy: string): PlaceRequest {
       brokered: egressBrokered(o.workspace_id),
       cursor_key: carriesCursorKey(ws),
       claude_key: carriesClaudeKey(ws),
+      // The MCP servers working on the brain for this workspace: a host must have them too (placement step 4).
+      ...(backend.name === "claude-code" && ws ? { mcp: workspaceMcpNeeds(ws.id, claudeDirFor(ws.id), deskMcpDeny(ws.id)) } : {}),
     },
     pinned: o.host_id || null,
     sticky: sticky ? { host_id: sticky.host_id, why: sticky.why } : null,

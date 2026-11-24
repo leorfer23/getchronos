@@ -19,6 +19,11 @@
  *  3. **Pinned**: the operator (or `mc session new --host`) chose a computer.
  *  4. **Most headroom**: `admission()` per host on its own vitals, then the free-capacity score, with
  *     the brain's reserve subtracted from its own so hosts take work first and the brain the overflow.
+ *     **The brain's tools** (`req.needs.mcp`, mcp-reach.ts): a claude terminal goes to a host only if
+ *     the host has working every MCP server the brain has working for that workspace (Jira, Slack,
+ *     BigQuery…). A host short of one — or one too old to say — takes it only when no computer with
+ *     the full set has room: the work is never refused for it, and a sticky or pinned open is never
+ *     moved for it (the terminal still runs there, just without that server).
  *     Two hosts sit this step out (and only this one — a sticky or pinned open still goes there): one
  *     whose link came up moments ago (`settling_ms`: a laptop in a closed-lid dark wake says hello,
  *     reports an idle machine, and is asleep again before a spawn finishes), and one that already
@@ -34,6 +39,7 @@
  *     is never refused, as before hosts); an agent open is refused with every computer's reason.
  */
 import { admission, swapPctOf, type Admission, type MachineLoad } from "../machine.js";
+import type { McpServerReach } from "../hostlink/wire.js";
 
 export type PlacementMode = "auto" | "pinned" | "local";
 
@@ -73,6 +79,11 @@ export type PlaceRequest = {
     procs?: boolean;
     /** Phase 5: the work ends in `git push` / `gh pr …` on that host. */
     gh?: boolean;
+    /**
+     * MCP servers working on the brain for this workspace (hosts/mcp-reference.ts): a host must have
+     * them working too to be preferred. null/absent = no check (off, or the brain has no answer yet).
+     */
+    mcp?: string[] | null;
   };
   /** A computer chosen by hand (Desk picker, `--host`). */
   pinned: string | null;
@@ -121,7 +132,7 @@ export type HostCandidate = {
    * absent/"unknown" = don't know. `why`: what makes it "no" — an expired login, or a run or terminal
    * there that failed on it (login-dead.ts hostProfileAuth).
    */
-  profiles: Array<{ name: string; exists: boolean; auth?: "yes" | "no" | "unknown"; why?: string }>;
+  profiles: Array<{ name: string; exists: boolean; auth?: "yes" | "no" | "unknown"; why?: string; mcp?: McpServerReach[] }>;
   /** Repo ids checked out on this host (repo_checkouts). */
   checkouts: string[];
   auto_clone: boolean;
@@ -273,6 +284,24 @@ export function ineligible(h: HostCandidate, req: PlaceRequest): { kind: "policy
 }
 
 /**
+ * What this host lacks of the brain's MCP servers for this work, in words, or null when it has them
+ * all (or there is nothing to check: the brain, another backend, no needs). A host that reported no
+ * MCP answer (older than this check, or claude not on its PATH) cannot be compared: that is a gap too.
+ */
+export function toolGap(h: HostCandidate, req: PlaceRequest): string | null {
+  const needs = req.needs.mcp;
+  if (h.is_brain || req.backend !== "claude-code" || !needs?.length) return null;
+  const p = req.profile ? h.profiles.find((x) => x.name === req.profile) : undefined;
+  if (!p?.mcp) return `cannot tell which MCP servers work there (update it) — the brain has ${needs.join(", ")}`;
+  const by = new Map(p.mcp.map((m) => [m.name, m]));
+  const miss = needs.filter((n) => !by.get(n)?.ok).map((n) => {
+    const m = by.get(n);
+    return `${n} (${!m ? "not set up" : m.status === "needs_auth" ? "not logged in" : m.status === "failed" ? "failing" : m.status})`;
+  });
+  return miss.length ? `missing ${miss.join(", ")} that the brain has` : null;
+}
+
+/**
  * Best first: a computer we have a reading for, then score, then a host before the brain, then name,
  * then id — the same inputs, the same pick. A host with no recent vitals ranks last whatever the
  * others score: when the operator is placed on "the least-bad", it must be a machine we can see.
@@ -346,6 +375,14 @@ export function place(input: PlaceInput): Placement {
     if (!adm.ok) reasons[h.id] = adm.reason;
   }
   const deadBrain = (e: { h: HostCandidate }) => e.h.is_brain && !!req.brain_login_dead && req.backend === "claude-code" && !req.needs.claude_key;
+  // The brain's tools: which eligible hosts lack an MCP server the brain has for this workspace.
+  const gaps = new Map<string, string>();
+  for (const e of eligible) {
+    const g = toolGap(e.h, req);
+    if (!g) continue;
+    gaps.set(e.h.id, g);
+    if (!reasons[e.h.id]) reasons[e.h.id] = g;
+  }
   if (!eligible.length) {
     // Only reachable without a brain candidate (a caller bug): refuse rather than guess.
     return { ok: false, kind: "unavailable", message: `no computer can run this — ${line(reasons, byId)}`, reasons };
@@ -353,8 +390,11 @@ export function place(input: PlaceInput): Placement {
   eligible.sort(rank);
   const withRoom = eligible.filter((e) => e.adm.ok);
   // A brain on a dead login takes the work only when no other computer has room for it.
-  const roomy = withRoom.some((e) => !deadBrain(e)) ? withRoom.filter((e) => !deadBrain(e)) : withRoom;
-  const brainSkipped = roomy.length < withRoom.length;
+  const alive = withRoom.some((e) => !deadBrain(e)) ? withRoom.filter((e) => !deadBrain(e)) : withRoom;
+  const brainSkipped = alive.length < withRoom.length;
+  // A host short of the brain's tools takes the work only when no computer with all of them has room.
+  const roomy = alive.some((e) => !gaps.has(e.h.id)) ? alive.filter((e) => !gaps.has(e.h.id)) : alive;
+  const toolSkipped = alive.filter((e) => gaps.has(e.h.id) && !roomy.includes(e));
   const scores = eligible.map((e) => (e.h.is_brain && reserve ? `${e.h.name} ${fmt(e.raw)}−${fmt(reserve)}` : `${e.h.name} ${fmt(e.raw)}`)).join(" · ");
   const chose = pool.length > 1;
   if (roomy.length) {
@@ -369,6 +409,10 @@ export function place(input: PlaceInput): Placement {
         ? `the only computer that can run it (${line(reasons, byId)})`
         : brainSkipped
           ? `the brain's claude login for this workspace is dead (${req.brain_login_dead}) — ${scores}`
+          : toolSkipped.length
+            ? `the brain's tools — ${toolSkipped.map((e) => `${e.h.name}: ${gaps.get(e.h.id)}`).join("; ")} (${scores})`
+          : gaps.has(best.h.id)
+            ? `no computer with the brain's tools has room — ${best.h.name}: ${gaps.get(best.h.id)} (${scores})`
           : passed.length
             ? `steady power for background work — ${passed.map((e) => `${e.h.name} ${powerWord(e.h)}`).join(", ")} (${scores})`
             : `most headroom (${scores})`;
