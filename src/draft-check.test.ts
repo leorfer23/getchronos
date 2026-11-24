@@ -93,3 +93,10 @@ test("the refusal lists every problem as its own line", () => {
   const r = draftCheckReason(["one.", "two."]);
   assert.match(r, /\n- one\.\n- two\.\n/);
 });
+
+test("his own self-DM has no length or number caps, but the word and format checks still apply", () => {
+  const long = Array.from({ length: 12 }, (_, i) => `- item ${i + 1}: 1${i}0 rows checked in the report for line ${i}`).join("\n");
+  assert.ok(draftProblems({ text: long }).length > 0, "a long draft to someone else is refused");
+  assert.deepEqual(draftProblems({ text: long, self: true }), [], "the same text to his self-DM passes");
+  assert.ok(draftProblems({ text: "Done — all good", self: true }).some((p) => p.startsWith("em dashes")), "format still checked");
+});

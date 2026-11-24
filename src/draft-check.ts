@@ -65,17 +65,20 @@ export function draftProblems(input: DraftInput): string[] {
   const words = wordsIn(text);
   const maxLines = kind === "slack" ? SLACK_MAX_LINES : EMAIL_MAX_LINES;
   const maxWords = kind === "slack" ? SLACK_MAX_WORDS : EMAIL_MAX_WORDS;
-  if (lines.length > maxLines)
+  // His own self-DM carries "all the details" he asked for (summary, paths, links): no length or number
+  // caps there, only the word and format checks below.
+  const caps = !input.self;
+  if (caps && lines.length > maxLines)
     out.push(`${lines.length} lines, cap ${maxLines}: ${kind === "slack" ? "the point, then at most 5 short bullets and the ask" : "the point first, then only what they need to do"}.`);
-  if (words > maxWords) out.push(`${words} words, cap ${maxWords}: cut every line the reader would not miss.`);
+  if (caps && words > maxWords) out.push(`${words} words, cap ${maxWords}: cut every line the reader would not miss.`);
   // A long line only matters in a long message: two plain sentences on one line are still short.
-  if (kind === "slack" && words > SHORT_WORDS) {
+  if (caps && kind === "slack" && words > SHORT_WORDS) {
     const long = lines.map((l, i) => [i + 1, wordsIn(l)] as const).filter(([, n]) => n > LINE_MAX_WORDS);
     if (long.length) out.push(`line ${long.map(([i]) => i).join(", ")} over ${LINE_MAX_WORDS} words: one idea per line.`);
   }
 
   const nums = text.match(/(?<![\p{L}\d])[$€£]?\d[\d,.]*(?:%|[kKmMbB](?![\p{L}]))?/gu) ?? [];
-  if (nums.length > MAX_NUMBERS) out.push(`${nums.length} numbers: keep only the ones that answer the question, each with what it means.`);
+  if (caps && nums.length > MAX_NUMBERS) out.push(`${nums.length} numbers: keep only the ones that answer the question, each with what it means.`);
 
   const slop = [...new Set((text.match(SLOP_RE) ?? []).map((w) => w.toLowerCase()))];
   if (slop.length) out.push(`filler or model words (${slop.slice(0, 4).map((w) => `"${w}"`).join(", ")}): say it plainly.`);
