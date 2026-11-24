@@ -94,7 +94,7 @@ test("refused: a field that hides where it goes, no destination, a post_at on a 
 
 test("refused outright: email, comments and every other send tool, allowlist or not", async () => {
   for (const tool of ["mcp__claude_ai_Gmail__send_message", "mcp__claude_ai_Gmail__reply", "mcp__claude_ai_Gmail__forward",
-    "mcp__claude_ai_Atlassian__addCommentToJiraIssue", "mcp__github__add_issue_comment", "mcp__slack__slack_add_reaction",
+    "mcp__atlassian__createConfluenceComment", "mcp__github__add_issue_comment", "mcp__slack__slack_add_reaction",
     "mcp__clickup__clickup_create_task_comment"]) {
     await refuses(call(tool, { to: SELF_U, channel_id: SELF_D, body: "x" }), { allow: SELF }, /agents do not send/);
   }
@@ -375,8 +375,9 @@ test("installClaudeSendGate merges into a profile's settings, backs up once, is 
   assert.deepEqual(got.hooks.PreToolUse[1], NS.profileSendGateEntry());
   assert.equal(fs.readFileSync(file + NS.SEND_GATE_BACKUP, "utf8"), original, "the original, beside it");
   const re = new RegExp(got.hooks.PreToolUse[1].matcher);
-  for (const t of ["mcp__slack__slack_send_message", "mcp__claude_ai_Gmail__send_message", "mcp__claude_ai_Atlassian__addCommentToJiraIssue"]) assert.ok(re.test(t), t);
-  for (const t of ["mcp__slack__slack_send_message_draft", "mcp__claude_ai_Gmail__create_draft", "Bash", "mcp__slack__slack_read_thread"]) assert.ok(!re.test(t), t);
+  for (const t of ["mcp__slack__slack_send_message", "mcp__claude_ai_Gmail__send_message", "mcp__atlassian__createConfluenceComment"]) assert.ok(re.test(t), t);
+  for (const t of ["mcp__slack__slack_send_message_draft", "mcp__claude_ai_Gmail__create_draft", "Bash", "mcp__slack__slack_read_thread",
+    "mcp__claude_ai_Atlassian__addCommentToJiraIssue", "mcp__atlassian__addOrEditJiraIssueComment"]) assert.ok(!re.test(t), t);
 
   const once = fs.readFileSync(file, "utf8");
   assert.equal(NS.installClaudeSendGate(dir), "noop");
