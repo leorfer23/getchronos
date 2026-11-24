@@ -173,6 +173,13 @@ export type ProfileInfo = {
    * host runs (an SSH session, a locked keychain): placement refuses only "no".
    */
   auth?: "yes" | "no" | "unknown";
+  /**
+   * When the profile's stored login ends at the latest (`claude auth status` → `loginExpiresAt`, CLI
+   * 2.1.318+), ISO; absent = unknown. The brain judges it on its own clock, and a NEW value after a
+   * login failure is how it learns someone ran /login there (login-dead.ts hostProfileAuth). Additive:
+   * an older brain ignores it.
+   */
+  expires_at?: string | null;
 };
 /**
  * Protocol 1.5: `gh auth status` for one GH_CONFIG_DIR a workspace uses on this host (the brain sends
@@ -249,6 +256,11 @@ export type Hello = {
   /** Phase 6: the commit this host runs (git installs), and how it was installed — see HostInstall. */
   commit?: string | null;
   install?: HostInstall;
+  /**
+   * The host's clock when it sent this (ms since epoch). Additive: the brain measures the host's clock
+   * offset from it before the first vitals frame (whose `at` it uses after) — remote.ts clockSkewMs.
+   */
+  at?: number;
 };
 
 export type HostToBrain =

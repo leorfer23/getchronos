@@ -155,6 +155,9 @@ export type BusEvent = (
   // A computer's inventory changed between hellos (protocol 1.5): a profile logged in or out, a CLI
   // installed, a repo cloned, a gh login. `changes` are short phrases ("profile claude-acme logged in").
   | { topic: "host.inventory"; host_id: string; name: string; reason: string; changes: string[] }
+  // A claude run or terminal on a host failed on its login (hosts/auth-feedback.ts): placement skips that
+  // host + profile until it works again. `reason` is a fixed CLI phrase, never anyone's output.
+  | { topic: "host.login_dead"; host_id: string; profile: string; reason: string }
   // A Lead closed its own done workers (`POST /leads/me/close-done`).
   | { topic: "lead.close-done"; lead_id: string; closed: string[]; by: string; actor: string }
   // A live Lead took over an ended Lead's workers/board/inbox (`mc lead adopt`).

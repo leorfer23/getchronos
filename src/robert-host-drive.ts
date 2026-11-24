@@ -294,6 +294,7 @@ export function sweepHosts(nowMs = Date.now()): string[] {
     // A claude PROFILE the host reports logged out (protocol 1.5 `auth`): the CLI is fine, but
     // placement refuses claude work of the workspaces pinned to that account there.
     const outProfiles = new Set(h.checklist.profiles.filter((p) => p.auth === "no").map((p) => p.name));
+    const whyOut = new Map(h.checklist.profiles.map((p) => [p.name, p.why ?? null]));
     for (const k of [...loggedOut]) if (k.startsWith(`p:${h.id}:`) && !outProfiles.has(k.slice(`p:${h.id}:`.length))) loggedOut.delete(k);
     const byProfile = new Map<string, string[]>();
     for (const w of h.checklist.workspaces) {
@@ -308,9 +309,10 @@ export function sweepHosts(nowMs = Date.now()): string[] {
       push(hostWake({
         host_id: h.id, kind: "logged_out", state: `profile:${profile}:${new Date(nowMs).toISOString().slice(0, 10)}`,
         say:
-          `Profile ${profile} is NOT LOGGED IN on ${h.name} (the directory is there, its keychain login is not), and ` +
-          `${wsNames.slice(0, 5).join(", ")} run claude on it — placement skips ${h.name} for their work until someone runs ` +
-          `\`CLAUDE_CONFIG_DIR=~/.${profile} claude\` there and logs in. Tell the operator in one line. Nothing to change in Chronos.`,
+          `Profile ${profile} is NOT LOGGED IN on ${h.name} (${whyOut.get(profile) ?? "claude auth status says so"}), and ` +
+          `${wsNames.slice(0, 5).join(", ")} run claude on it — placement skips ${h.name} for their work until someone logs in there: ` +
+          `\`CLAUDE_CONFIG_DIR=$HOME/.${profile} claude\`, then \`/login\`. Tell the operator in one line, with that exact line ` +
+          `(\`$HOME\`, not a tilde). Nothing to change in Chronos.`,
       }, nowMs));
     }
   }
@@ -326,8 +328,9 @@ export function startHostDrive(): void {
         // Its hello just stored fresh capabilities and version: read them once it has settled.
         const t = setTimeout(() => { try { sweepHosts(); } catch (err) { console.error("[host-drive]", err); } }, 10_000);
         t.unref?.();
-      } else if (e.topic === "host.inventory") {
-        // A login or a CLI changed between hellos (protocol 1.5): look now, not at the next tick.
+      } else if (e.topic === "host.inventory" || e.topic === "host.login_dead") {
+        // A login or a CLI changed between hellos (protocol 1.5), or a run or terminal there just failed
+        // on its login (hosts/auth-feedback.ts): look now, not at the next tick.
         if (inventorySweep) clearTimeout(inventorySweep);
         inventorySweep = setTimeout(() => { inventorySweep = null; try { sweepHosts(); } catch (err) { console.error("[host-drive]", err); } }, 5_000);
         inventorySweep.unref?.();

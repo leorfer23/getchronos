@@ -449,6 +449,40 @@ test("inventory: replaces what drifts, re-matches checkouts, keeps the rest; a l
   assert.equal(reg.inventory(LOCAL_HOST_ID, { clis: [] }), undefined);
 });
 
+test("checklist: a login failure seen on that host, or a login end date already past, shows the profile logged out — and why", async () => {
+  const { markHostLoginDead, resetHostLoginDead } = await import("../login-dead.js");
+  resetHostLoginDead();
+  const reg = new HostRegistry();
+  const c = joinOne(reg);
+  reg.hello(c.host_id, hello(c.host_id));
+  reg.inventory(c.host_id, {
+    profiles: [
+      { name: "claude-a", dir: "/Users/a/.claude-a", exists: true, auth: "yes", expires_at: "2099-01-01T00:00:00.000Z" },
+      { name: "claude-b", dir: "/Users/a/.claude-b", exists: true, auth: "yes", expires_at: "2001-01-01T00:00:00.000Z" },
+    ],
+  });
+  const ck = () => checklistFor(hosts.get(c.host_id)!, JSON.parse(hosts.get(c.host_id)!.capabilities_json!));
+  assert.deepEqual(ck().profiles, [
+    { name: "claude-a", ok: true, auth: "yes", expires_at: "2099-01-01T00:00:00.000Z" },
+    { name: "claude-b", ok: false, auth: "no", why: "login expired 2001-01-01", expires_at: "2001-01-01T00:00:00.000Z" },
+  ]);
+  markHostLoginDead(c.host_id, "claude-a", "Login expired", { expires_at: "2099-01-01T00:00:00.000Z" });
+  assert.deepEqual(ck().profiles[0], { name: "claude-a", ok: false, auth: "no", why: "Login expired", expires_at: "2099-01-01T00:00:00.000Z" });
+  // A mark is per host: the same profile name on the brain or another host is untouched.
+  const other = joinOne(reg);
+  reg.hello(other.host_id, hello(other.host_id));
+  reg.inventory(other.host_id, { profiles: [{ name: "claude-a", dir: "/Users/b/.claude-a", exists: true, auth: "yes" }] });
+  assert.equal(checklistFor(hosts.get(other.host_id)!, JSON.parse(hosts.get(other.host_id)!.capabilities_json!)).profiles[0].ok, true);
+  resetHostLoginDead();
+});
+
+test("inventory diff: the same profile logged in with a new end date is a fresh login (someone ran /login)", () => {
+  const p = (expires_at?: string) => ({ profiles: [{ name: "claude", dir: "/u/.claude", exists: true, auth: "yes" as const, ...(expires_at ? { expires_at } : {}) }] });
+  assert.deepEqual(inventoryDiff(p("2026-12-01T00:00:00.000Z"), p("2026-12-24T00:00:00.000Z")), ["profile claude logged in again"]);
+  assert.deepEqual(inventoryDiff(p("2026-12-01T00:00:00.000Z"), p("2026-12-01T00:00:00.000Z")), []);
+  assert.deepEqual(inventoryDiff(p(), p("2026-12-01T00:00:00.000Z")), [], "a first report of the date is not a change");
+});
+
 test("inventory diff names what changed — profiles, logins, CLIs, clones, gh — and nothing when nothing did", () => {
   const before = {
     clis: [{ name: "claude", path: "/b/claude", version: "2.0" }, { name: "grok", path: "/b/grok", version: "1", auth: "no" as const }],

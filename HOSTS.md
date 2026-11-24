@@ -181,7 +181,28 @@ short phrases like `profile claude-acme logged in`, `checked out web`, `gh ~/.co
 logged in`. The Desk repaints on it; anything that wants to wake on "a computer can now do X" can
 listen for it.
 
-- **Profile login (`auth: yes|no|unknown`).** claude keeps a profile's login in the keychain item
+- **Profile login (`auth: yes|no|unknown`, `expires_at`).** The host asks the CLI itself:
+  `CLAUDE_CONFIG_DIR=<dir> claude auth status --json` per profile (documented in
+  code.claude.com/docs/en/cli-reference: exit 0 logged in, 1 not; `loginExpiresAt` = the stored
+  login's latest end date). Local, no model call, ~0.2 s; run on every hello and every inventory look
+  (10 min, or a profile change), and the brain keeps the last report. Only `loggedIn`, `authMethod`
+  and `loginExpiresAt` are read — the account fields in that JSON never leave the function.
+  `ANTHROPIC_API_KEY` / `CLAUDE_CODE_OAUTH_TOKEN` are dropped from the probe's env so it judges the
+  profile's own login. A login past its end date is `no` — judged again on the BRAIN's clock, since a
+  host whose clock is behind would call it valid. When the CLI gives no answer (an older claude), the
+  keychain probe below decides, as before.
+  **Failures feed back** (`src/hosts/auth-feedback.ts`, `src/login-dead.ts`): a claude run or terminal
+  on a host that fails on its login ("Login expired", "Not logged in", "OAuth session expired and could
+  not be refreshed", the login-method picker) marks that host + profile logged out, whatever the
+  last check said. Placement skips the host for every workspace on that profile; the Computers page
+  shows the reason; host-drive tells the operator once with the line to type there
+  (`CLAUDE_CONFIG_DIR=$HOME/.<profile> claude`, then `/login` — `$HOME`, never a tilde). It clears
+  when the host reports the profile logged in with a NEW login end date (a fresh /login mints one),
+  when work started after the mark gets a reply there, or after 6 h. "SSL certificate is not yet
+  valid" is never read as a login: that is the clock (below). On the brain, the same failure in a
+  headless run marks the workspace's profile in login-dead.ts (as a walled terminal already did), and
+  placement sends movable work to a host with a working login first.
+  Fallback probe: claude keeps a profile's login in the keychain item
   `Claude Code-credentials-<first 8 hex of sha256(dir)>` (the default `~/.claude` also checks the
   unsuffixed item), or in a credentials file in the dir. The host checks the item's **existence**
   with `security find-generic-password -s <name>` — never `-w`/`-g`, the secret is never read. A
@@ -306,7 +327,10 @@ An agent on m2 that says "open http://localhost:5173" is pointing the operator a
 `POST /sessions` and the dispatcher pick a host with one pure function (`place()`, unit-tested like
 `admission()`):
 
-1. **Eligible** = online and not draining, **and** the workspace is allowed by brain policy **and**
+1. **Eligible** = online and not draining, its clock within 2 minutes of the brain's (measured from
+   the hello's `at` and every vitals frame's `at` against the brain's now; a Mac whose date is off
+   fails every TLS handshake with "certificate is not yet valid" — the reason reads `clock off by 18d
+   (behind) — set the date & time automatically`, on the Computers page too), **and** the workspace is allowed by brain policy **and**
    not in the host's local veto, **and** the host has the backend installed and logged in for the
    workspace's profile, **and** the repo is checked out there (or the host has `auto_clone` on).
 2. **Sticky first:** resume, revive, a failover stand-in or a worktree already on a host → that
@@ -748,7 +772,8 @@ of them.
 | The host stopped starting after `brew upgrade` | The plist named a `Cellar/<version>` node that `brew cleanup` deleted | Re-run the join line (plists now use `opt/<formula>`); a Desk update rewrites the plist too |
 | `menubar install` says `swiftc not found` | No Xcode command-line tools (the `/usr/bin/swiftc` shim does not count) | `xcode-select --install`, then install again |
 | The menu bar item shows `–` | The host process is not running, or answers on a port the item does not try | `npm run host -- status`; a pinned `CHRONOS_HOST_MC_PORT` in `.secrets` is read by both |
-| Placement says `profile X not logged in there` | The profile directory exists but its keychain login does not | `CLAUDE_CONFIG_DIR=~/.X claude` on that Mac, log in, then Desk → Computers → **Refresh** |
+| Placement says `profile X not logged in there` | `claude auth status` says so, the login is past its end date, or a run there failed on it (the reason is in brackets) | `CLAUDE_CONFIG_DIR=$HOME/.X claude` on that Mac, then `/login`, then Desk → Computers → **Refresh** |
+| Placement says `clock off by …` | That Mac's date is wrong: TLS and the CLI's login fail there | System Settings → General → Date & Time → set automatically; the next vitals frame clears it |
 | A profile logged in since the host started is not offered | Before 1.5 profiles were discovered once per process | Handled: re-discovered on every look; Refresh to see it now |
 | Placement says `no recent vitals from X` | The host's vitals sampler throws | `host.err.log` there (and the brain's log) has `vitals failed: <why>`, once per distinct error |
 | Host log shows `[host] link down (closed 1006) — reconnecting`, or `closed 4408 no hello`, while the brain's lid is closed | Expected: the brain is asleep or unreachable, so the socket dies uncleanly (1006) or a half-open redial is dropped before its hello (4408, `HELLO_TIMEOUT_MS`) | Nothing. Terminals and runs keep going on the host; `mc` status writes queue in `~/.chronos-host/outbox/` and output past the ring spills to `spill/`. When the brain is back the log says `online via …` and `replaying N mc writes` |

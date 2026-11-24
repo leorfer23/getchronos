@@ -20,6 +20,7 @@ export function inventoryDiff(before: Inv, after: Inv): string[] {
     if (!was) out.push(`profile ${n} appeared${p.auth ? ` (${authWord(p.auth)})` : ""}`);
     else if (!!was.exists !== !!p.exists) out.push(`profile ${n} ${p.exists ? "appeared" : "is gone"}`);
     else if ((was.auth ?? null) !== (p.auth ?? null) && p.auth) out.push(`profile ${n} ${authWord(p.auth)}`);
+    else if (p.auth === "yes" && p.expires_at && was.expires_at && p.expires_at !== was.expires_at) out.push(`profile ${n} logged in again`);
   }
   for (const n of pb.keys()) if (!pa.has(n)) out.push(`profile ${n} is gone`);
 

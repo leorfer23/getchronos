@@ -5,7 +5,8 @@
  *
  * The order is the design's, and each step exists for a reason:
  *
- *  1. **Eligible**: online, not draining/disabled, the workspace allowed by brain policy AND by the
+ *  1. **Eligible**: online, not draining/disabled, its clock within CLOCK_SKEW_MAX_MS of the brain's (a Mac
+ *     whose date is wrong fails every TLS handshake — "certificate is not yet valid"), the workspace allowed by brain policy AND by the
  *     host's own veto, the backend's CLI installed, the workspace's profile present, the repo checked
  *     out (or `auto_clone`), an egress lock only onto a host that runs the proxy itself (phase 5) and
  *     never a workspace whose egress brokers credentials, and a platform that can honour the sandbox.
@@ -26,7 +27,9 @@
  *     power among the computers with room (`powerTier`): on AC or no battery first, then unknown (an
  *     older host) and the brain on battery, then a host on battery last — a laptop on battery sleeps
  *     the moment its lid closes, and its terminals die with it. The operator's own opens are placed
- *     on headroom alone, as before.
+ *     on headroom alone, as before. A brain whose claude login for this workspace is known dead
+ *     (`req.brain_login_dead`, login-dead.ts) sits this step out too when another computer has room,
+ *     and takes the work as before when none has.
  *  5. **Nobody has room**: an operator open goes to the best eligible computer anyway (the operator
  *     is never refused, as before hosts); an agent open is refused with every computer's reason.
  */
@@ -90,6 +93,11 @@ export type PlaceRequest = {
   avoid?: string[];
   /** Background work (an agent's terminal, a headless run): prefers a computer on steady power. */
   background?: boolean;
+  /**
+   * The brain's claude login for this workspace is known dead (login-dead.ts: a walled terminal or a
+   * failed run said so) — the CLI's words. Auto placement prefers any other computer with room.
+   */
+  brain_login_dead?: string | null;
 };
 
 export type HostCandidate = {
@@ -108,8 +116,12 @@ export type HostCandidate = {
   clis: string[];
   /** CLIs the host reported as installed but NOT logged in (CliInfo.auth === "no"). */
   unauthed?: string[];
-  /** `auth` (protocol 1.5): logged in per the host's keychain probe; absent/"unknown" = don't know. */
-  profiles: Array<{ name: string; exists: boolean; auth?: "yes" | "no" | "unknown" }>;
+  /**
+   * `auth` (protocol 1.5): logged in per the host's `claude auth status` (keychain probe on older hosts);
+   * absent/"unknown" = don't know. `why`: what makes it "no" — an expired login, or a run or terminal
+   * there that failed on it (login-dead.ts hostProfileAuth).
+   */
+  profiles: Array<{ name: string; exists: boolean; auth?: "yes" | "no" | "unknown"; why?: string }>;
   /** Repo ids checked out on this host (repo_checkouts). */
   checkouts: string[];
   auto_clone: boolean;
@@ -128,7 +140,26 @@ export type HostCandidate = {
   settling_ms?: number;
   /** Its power (protocol 1.7): on AC, battery % (null = no battery). Absent/null = not reported. */
   power?: { ac: boolean; battery: number | null } | null;
+  /** Brain's clock minus the host's, ms (positive = the host is behind); null = not measured yet. */
+  clock_skew_ms?: number | null;
 };
+
+/** How far a host's clock may be from the brain's before it takes no work: TLS and logins break past it. */
+export const CLOCK_SKEW_MAX_MS = 2 * 60_000;
+
+/** "4m", "3h", "18d" — how far off a clock is, in the unit a person would say it. */
+export function skewWords(ms: number): string {
+  const a = Math.abs(ms);
+  if (a < 2 * 3_600_000) return `${Math.max(1, Math.round(a / 60_000))}m`;
+  if (a < 2 * 86_400_000) return `${Math.round(a / 3_600_000)}h`;
+  return `${Math.round(a / 86_400_000)}d`;
+}
+
+/** Why this host's clock keeps it from work, or null when it is close enough (or not measured). */
+export function clockOff(skewMs: number | null | undefined, max = CLOCK_SKEW_MAX_MS): string | null {
+  if (skewMs == null || !Number.isFinite(skewMs) || Math.abs(skewMs) <= max) return null;
+  return `clock off by ${skewWords(skewMs)} (${skewMs > 0 ? "behind" : "ahead"}) — set the date & time automatically`;
+}
 
 export type GovernorCfg = { enabled: boolean; maxLoadPerCore: number; maxSwapUsedPct: number };
 
@@ -206,6 +237,10 @@ export function ineligible(h: HostCandidate, req: PlaceRequest): { kind: "policy
   if (!h.online) return gap("offline");
   if (h.status === "disabled") return gap("disabled");
   if (h.status === "draining" && req.fresh) return gap("draining — takes no new work");
+  // Every TLS handshake fails on a Mac whose date is wrong ("certificate is not yet valid"), and so does
+  // the CLI's login: nothing placed there can run, sticky or not.
+  const clock = clockOff(h.clock_skew_ms);
+  if (clock) return gap(clock);
   const ws = req.workspace;
   // Worded like the phase-3 lock (terminal.ts assertRemotePlacement), which callers already match on.
   if (denied(h.deny, ws)) return { kind: "policy", reason: `workspace ${ws!.slug} is not allowed on host ${h.name} (brain policy)` };
@@ -228,7 +263,7 @@ export function ineligible(h: HostCandidate, req: PlaceRequest): { kind: "policy
     if (!p || (req.backend === "claude-code" && !p.exists)) return gap(`profile ${req.profile} not set up there`);
     // The directory is there but the host says nobody is logged into it: the terminal would open on a
     // login screen. Only a definite "no" refuses — "unknown" (keychain not readable there) is allowed.
-    if (req.backend === "claude-code" && p.auth === "no" && !req.needs.claude_key) return gap(`profile ${req.profile} not logged in there`);
+    if (req.backend === "claude-code" && p.auth === "no" && !req.needs.claude_key) return gap(`profile ${req.profile} not logged in there${p.why ? ` (${p.why})` : ""}`);
   }
   if (req.repo) {
     if (!req.repo.git_remote) return gap(`repo ${req.repo.name} has no git remote to find it by`);
@@ -310,12 +345,16 @@ export function place(input: PlaceInput): Placement {
     eligible.push({ h, raw, score: h.is_brain ? raw - reserve : raw, adm });
     if (!adm.ok) reasons[h.id] = adm.reason;
   }
+  const deadBrain = (e: { h: HostCandidate }) => e.h.is_brain && !!req.brain_login_dead && req.backend === "claude-code" && !req.needs.claude_key;
   if (!eligible.length) {
     // Only reachable without a brain candidate (a caller bug): refuse rather than guess.
     return { ok: false, kind: "unavailable", message: `no computer can run this — ${line(reasons, byId)}`, reasons };
   }
   eligible.sort(rank);
-  const roomy = eligible.filter((e) => e.adm.ok);
+  const withRoom = eligible.filter((e) => e.adm.ok);
+  // A brain on a dead login takes the work only when no other computer has room for it.
+  const roomy = withRoom.some((e) => !deadBrain(e)) ? withRoom.filter((e) => !deadBrain(e)) : withRoom;
+  const brainSkipped = roomy.length < withRoom.length;
   const scores = eligible.map((e) => (e.h.is_brain && reserve ? `${e.h.name} ${fmt(e.raw)}−${fmt(reserve)}` : `${e.h.name} ${fmt(e.raw)}`)).join(" · ");
   const chose = pool.length > 1;
   if (roomy.length) {
@@ -328,9 +367,11 @@ export function place(input: PlaceInput): Placement {
       ? "the only computer"
       : eligible.length === 1
         ? `the only computer that can run it (${line(reasons, byId)})`
-        : passed.length
-          ? `steady power for background work — ${passed.map((e) => `${e.h.name} ${powerWord(e.h)}`).join(", ")} (${scores})`
-          : `most headroom (${scores})`;
+        : brainSkipped
+          ? `the brain's claude login for this workspace is dead (${req.brain_login_dead}) — ${scores}`
+          : passed.length
+            ? `steady power for background work — ${passed.map((e) => `${e.h.name} ${powerWord(e.h)}`).join(", ")} (${scores})`
+            : `most headroom (${scores})`;
     return { ok: true, host_id: best.h.id, reason, chose };
   }
   // 5. Nobody has room. The operator is never refused — he gets the least-bad computer. Nor is a

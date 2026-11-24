@@ -165,11 +165,60 @@ export async function keychainReachable(run: Runner = defaultRunner): Promise<bo
   return !!r && r.code === 0 && /login\.keychain/.test(r.stdout);
 }
 
-/** Profiles with `auth` — what hello and every inventory push report. */
-export async function profilesWithAuth(run: Runner = defaultRunner, platform: string = process.platform): Promise<ProfileInfo[]> {
+/**
+ * `claude auth status --json` → is this profile logged in, and until when. The CLI's own documented check
+ * (code.claude.com/docs/en/cli-reference: "Exits with code 0 if logged in, 1 if not"; `loginExpiresAt`
+ * from 2.1.318 is "a stored login's latest expected end date, or null"). Local: it reads the stored
+ * credential, no model call. Only `loggedIn`, `authMethod` and `loginExpiresAt` are read — the JSON
+ * also names the account (email, organization), which never leaves this function. null = no answer we
+ * can trust (unparseable, an older CLI without the subcommand): the caller falls back to the probe.
+ */
+export function claudeAuthFrom(code: number | null, out: string, now = Date.now()): { auth: "yes" | "no"; expires_at: string | null } | null {
+  const i = out.indexOf("{");
+  const j = out.lastIndexOf("}");
+  if (i < 0 || j < i) return null;
+  let v: { loggedIn?: unknown; authMethod?: unknown; loginExpiresAt?: unknown };
+  try { v = JSON.parse(out.slice(i, j + 1)); } catch { return null; }
+  if (!v || typeof v !== "object" || typeof v.loggedIn !== "boolean") return null;
+  const exp = typeof v.loginExpiresAt === "string" && Number.isFinite(Date.parse(v.loginExpiresAt)) ? new Date(Date.parse(v.loginExpiresAt)).toISOString() : null;
+  if (!v.loggedIn || v.authMethod === "none" || code === 1) return { auth: "no", expires_at: exp };
+  // A stored login past its latest end date cannot be refreshed: the next request says "Login expired".
+  if (exp && Date.parse(exp) <= now) return { auth: "no", expires_at: exp };
+  return { auth: "yes", expires_at: exp };
+}
+
+/** Credentials a spawn on this profile does not use: the probe must judge the profile's OWN login. */
+const AUTH_ENV_DROP = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"];
+
+/** Run `claude auth status --json` for one profile dir (CLAUDE_CONFIG_DIR, as every spawn sets it). */
+export async function claudeAuthStatus(dir: string, bin: string, run: Runner = defaultRunner, now = Date.now()): Promise<{ auth: "yes" | "no"; expires_at: string | null } | null> {
+  const env: NodeJS.ProcessEnv = { ...process.env, CLAUDE_CONFIG_DIR: dir };
+  for (const k of AUTH_ENV_DROP) delete env[k];
+  const r = await run(bin, ["auth", "status", "--json"], { env, timeoutMs: 10_000 }).catch(() => null);
+  return r ? claudeAuthFrom(r.code, r.stdout, now) : null;
+}
+
+/**
+ * Profiles with `auth` — what hello and every inventory push report. `claude auth status` per profile
+ * when claude is installed (≈0.2 s each, local); the keychain-existence probe when it gives no answer.
+ * Run on every hello and every inventory look (InventoryPusher: every 10 min and on a profile change),
+ * and the brain keeps the last report — that is the cache.
+ */
+export async function profilesWithAuth(run: Runner = defaultRunner, platform: string = process.platform, claudeBin: string | null = which("claude")): Promise<ProfileInfo[]> {
   const list = profiles();
   const reachable = platform === "darwin" ? await keychainReachable(run) : false;
-  return Promise.all(list.map(async (p) => ({ ...p, auth: await profileAuth(p.dir, { run, platform, reachable }) })));
+  return Promise.all(list.map(async (p): Promise<ProfileInfo> => {
+    if (p.exists && claudeBin) {
+      const r = await claudeAuthStatus(p.dir, claudeBin, run);
+      if (r) {
+        // Logged out per the CLI, but this process cannot search the login keychain (an SSH session, a
+        // launchd job outside the login session) and there is no credentials file: it may just not see it.
+        const blind = r.auth === "no" && !r.expires_at && platform === "darwin" && !reachable && !fs.existsSync(path.join(p.dir, CLAUDE_CRED_FILE));
+        return { ...p, auth: blind ? "unknown" : r.auth, ...(r.expires_at ? { expires_at: r.expires_at } : {}) };
+      }
+    }
+    return { ...p, auth: await profileAuth(p.dir, { run, platform, reachable }) };
+  }));
 }
 
 /**
@@ -361,7 +410,8 @@ export function checklist(input: {
   for (const p of input.profiles) {
     const ok = p.exists && p.auth !== "no";
     const state = !p.exists ? "" : p.auth === "yes" ? " (logged in)" : p.auth === "no" ? " (not logged in)" : p.auth === "unknown" ? " (login unknown — keychain not readable from here)" : "";
-    out.push({ ok, label: `profile ${p.name}`, detail: `${p.dir}${state}`, hint: ok ? undefined : `log in: CLAUDE_CONFIG_DIR=${p.dir} claude` });
+    const ends = p.exists && p.expires_at ? ` · login ends ${p.expires_at.slice(0, 10)}` : "";
+    out.push({ ok, label: `profile ${p.name}`, detail: `${p.dir}${state}${ends}`, hint: ok ? undefined : `log in: CLAUDE_CONFIG_DIR=${p.dir} claude, then /login` });
   }
   for (const g of input.gh ?? []) {
     const who = g.workspaces.length ? ` (${g.workspaces.join(", ")})` : "";

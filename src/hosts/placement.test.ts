@@ -6,7 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { MachineLoad } from "../machine.js";
-import { cliFor, headroom, ineligible, place, powerTier, type HostCandidate, type PlaceInput, type PlaceRequest } from "./placement.js";
+import { clockOff, cliFor, CLOCK_SKEW_MAX_MS, headroom, ineligible, place, powerTier, skewWords, type HostCandidate, type PlaceInput, type PlaceRequest } from "./placement.js";
 
 const CFG = { enabled: true, maxLoadPerCore: 2.5, maxSwapUsedPct: 90 };
 
@@ -412,3 +412,50 @@ test("background: sticky and pinned opens are not moved by power", () => {
   assert.equal(hostOf(run(req({ opened_by: "agent", background: true, pinned: "m5" }), hosts, { preferPower: true })), "m5");
   assert.equal(hostOf(run(req({ opened_by: "agent", background: true, fresh: false, sticky: { host_id: "m5", why: "its CLI transcript is on that computer" } }), hosts, { preferPower: true })), "m5");
 });
+
+// ───────────────────────────── a wrong clock, a dead login ─────────────────────────────
+
+test("a host whose clock is off by more than the threshold takes no work, sticky or not, and says the fix", () => {
+  // The real one: 1,554,713 s behind the brain — "SSL certificate is not yet valid" on every request.
+  const m2 = host("m2", { clock_skew_ms: 1_554_713_000 });
+  const p = run(req({ opened_by: "agent" }), [brain(), m2]);
+  assert.equal(hostOf(p), "local");
+  assert.equal(ineligible(m2, req())?.reason, "clock off by 18d (behind) — set the date & time automatically");
+  const pinned = run(req({ pinned: "m2" }), [brain(), m2]);
+  assert.match((pinned as any).message, /^m2: clock off by 18d \(behind\) — set the date & time automatically$/);
+  const sticky = run(req({ sticky: { host_id: "m2", why: "its CLI transcript is on that computer" } }), [brain(), m2]);
+  assert.equal(sticky.ok, false);
+  // Within the threshold (network delay, a vitals frame in flight), or not measured yet: fine.
+  assert.equal(ineligible(host("m5", { clock_skew_ms: CLOCK_SKEW_MAX_MS }), req()), null);
+  assert.equal(ineligible(host("m5", { clock_skew_ms: -30_000 }), req()), null);
+  assert.equal(ineligible(host("m5", { clock_skew_ms: null }), req()), null);
+  assert.match(clockOff(-5 * 60_000)!, /^clock off by 5m \(ahead\)/);
+  assert.equal(skewWords(3 * 3_600_000), "3h");
+});
+
+test("a profile reported logged out with a reason: placement skips that host for its workspaces, naming why", () => {
+  const m5 = host("m5", { profiles: [{ name: "claude", exists: true }, { name: "claude-acme", exists: true, auth: "no", why: "Login expired" }] });
+  const p = run(req({ opened_by: "agent" }), [brain(), m5]);
+  assert.equal(hostOf(p), "local");
+  assert.equal(ineligible(m5, req())?.reason, "profile claude-acme not logged in there (Login expired)");
+  // Another workspace on another profile still goes there.
+  assert.equal(hostOf(run(req({ opened_by: "agent", profile: "claude", workspace: { id: "ws-b", slug: "b" } }), [brain(), m5])), "m5");
+  // A spawn that carries its own credential does not need that login.
+  assert.equal(ineligible(m5, req({ needs: { sandbox: "guard", egress_locked: false, claude_key: true } })), null);
+});
+
+test("a brain whose claude login for this workspace is dead: another computer with room takes the work", () => {
+  const dead = "Login reached its time limit";
+  // The brain would win on headroom (host busier), but its login is dead: the host takes it.
+  const m5 = host("m5", { load: load(1.0) });
+  const p = run(req({ opened_by: "agent", background: true, brain_login_dead: dead }), [brain(), m5], { reserve: 0 });
+  assert.equal(hostOf(p), "m5");
+  assert.match((p as any).reason, /^the brain's claude login for this workspace is dead \(Login reached its time limit\)/);
+  // Nobody else has room (or can run it): the brain takes it, as before — login-dead's own reroute decides then.
+  assert.equal(hostOf(run(req({ opened_by: "agent", brain_login_dead: dead }), [brain()])), "local");
+  assert.equal(hostOf(run(req({ opened_by: "agent", brain_login_dead: dead }), [brain(), host("m5", { load: THRASHING })])), "local");
+  // Only claude work, and only when the spawn has no credential of its own.
+  assert.equal(hostOf(run(req({ opened_by: "agent", backend: "cursor", brain_login_dead: dead }), [brain(), m5], { reserve: 0 })), "local");
+  assert.equal(hostOf(run(req({ opened_by: "agent", brain_login_dead: dead, needs: { sandbox: "guard", egress_locked: false, claude_key: true } }), [brain(), m5], { reserve: 0 })), "local");
+});
+

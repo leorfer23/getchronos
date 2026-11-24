@@ -196,7 +196,9 @@ test("sweep: a claude profile the host reports logged out (1.5 auth) → one wak
   const [w] = wakes();
   assert.equal(w.key, `${HOST_DRIVE_KEY}h_m2:logged_out:profile:claude-acme:2026-10-01`);
   assert.match(say(w), /Profile claude-acme is NOT LOGGED IN on m2/);
-  assert.match(say(w), /CLAUDE_CONFIG_DIR=~\/\.claude-acme claude/);
+  // $HOME, never a tilde: the line is for the operator to type, and not every keyboard has one.
+  assert.match(say(w), /`CLAUDE_CONFIG_DIR=\$HOME\/\.claude-acme claude`, then `\/login`/);
+  assert.doesNotMatch(say(w), /~\//);
   assert.deepEqual(sweepHosts(NOW + 60_000), [], "still logged out: same state");
   setHostViewProbe(() => [prof("yes")]);
   assert.deepEqual(sweepHosts(NOW + 2 * 60_000), []);
@@ -208,6 +210,16 @@ test("sweep: a claude profile the host reports logged out (1.5 auth) → one wak
   workspaces.update(ws.id, { default_backend: "grok" } as any);
   setHostViewProbe(() => [prof("no")]);
   assert.deepEqual(sweepHosts(NOW + 26 * HOUR), []);
+});
+
+test("sweep: a profile marked by a failed run says why it is logged out", () => {
+  setHostViewProbe(() => [hv({ checklist: {
+    ...hv({}).checklist,
+    profiles: [{ name: "claude-acme", ok: false, auth: "no", why: "Login expired" }],
+    workspaces: [{ id: ws.id, slug: ws.slug, name: ws.name, allowed: true, denied_by: null, profile: { name: "claude-acme", ok: false }, repos: [] }],
+  } })]);
+  assert.equal(sweepHosts(NOW).length, 1);
+  assert.match(say(wakes()[0]), /NOT LOGGED IN on m2 \(Login expired\)/);
 });
 
 test("sweep: a host already offline with work when the brain came up gets the offline wake", () => {

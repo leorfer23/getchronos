@@ -11,11 +11,15 @@ import { execFileSync } from "node:child_process";
 import { REPO_ROOT } from "../repo-root.js";
 import { CONFIG } from "../config.js";
 import { hosts, repoCheckouts, workspaces, repos, LOCAL_HOST_ID } from "../store.js";
-import { hostById } from "../hosts/index.js";
+import { findHost, hostById } from "../hosts/index.js";
+import { RemoteHost } from "../hosts/remote.js";
+import { clockOff } from "../hosts/placement.js";
+import { brainLoginDead } from "../hosts/candidates.js";
+import { hostProfileAuth } from "../login-dead.js";
 import { which, CLI_NAMES, chronosVersion } from "../hostd/inventory.js";
 import { admission, loadFromVitals, swapPctOf, type Admission } from "../machine.js";
 import type { HostRow } from "../types.js";
-import type { HostInstall, HostVitals, UpdateTarget } from "./wire.js";
+import type { HostInstall, HostVitals, ProfileInfo, UpdateTarget } from "./wire.js";
 import { parseCapabilities, parsePolicy, type HostCapabilities, type HostPolicy } from "./registry.js";
 import type { BrainLink } from "./brain-link.js";
 
@@ -43,8 +47,10 @@ export type HostView = {
     swap_pct: number | null;
     ram: { usedMb: number; totalMb: number } | null;
   };
-  /** Would an AGENT be let onto this computer now? The operator always is. */
+  /** Would an AGENT be let onto this computer now? The operator always is — except onto a wrong clock. */
   admission: Admission;
+  /** Brain's clock minus this host's, ms (positive = it is behind); null = not measured, or the brain. */
+  clock_skew_ms: number | null;
   live_sessions: number;
   checklist: Checklist;
   /** Phase 6: the commit this computer runs (git installs) and how it was installed. */
@@ -139,8 +145,11 @@ export function updateVerdict(brain: UpdateTarget, host: { version: string | nul
 
 export type Checklist = {
   clis: Array<{ name: string; ok: boolean; version: string | null; auth?: "yes" | "no" | "unknown" }>;
-  /** ok = the directory is there and the host does not say it is logged out (`auth`, protocol 1.5). */
-  profiles: Array<{ name: string; ok: boolean; auth?: "yes" | "no" | "unknown" }>;
+  /**
+   * ok = the directory is there and it is not logged out: per the host's `claude auth status` (`auth`,
+   * protocol 1.5), a login end date already past, or a run or terminal there that failed on it (`why`).
+   */
+  profiles: Array<{ name: string; ok: boolean; auth?: "yes" | "no" | "unknown"; why?: string; expires_at?: string }>;
   /** Protocol 1.5: `gh auth status` per GH_CONFIG_DIR its workspaces use there. Shown, never a placement veto. */
   gh: Array<{ dir: string; workspaces: string[]; auth: "yes" | "no" | "unknown"; account: string | null }>;
   /** Every workspace: may it run here (brain policy, host veto), and are its repos checked out. */
@@ -182,8 +191,11 @@ export function checklistFor(row: HostRow, caps: Pick<HostCapabilities, "clis" |
   const policy = parsePolicy(row.policy_json);
   const veto = caps?.veto ?? [];
   const checkouts = new Map(repoCheckouts.forHost(row.id).map((c) => [c.repo_id, c.path]));
-  const profiles = caps?.profiles ?? [];
+  // A host's report, overruled by an expired login and by a login failure seen there (login-dead.ts).
+  const profiles: Array<ProfileInfo & { why?: string }> = (caps?.profiles ?? []).map((p) => (row.id === LOCAL_HOST_ID ? p : hostProfileAuth(row.id, p)));
   const usable = (p: { exists: boolean; auth?: string }) => !!p.exists && p.auth !== "no";
+  // The brain's own logins are known per workspace: one a walled terminal or a failed run marked dead.
+  const brainDead = (wsId: string) => row.id === LOCAL_HOST_ID && !!brainLoginDead(wsId);
   return {
     // "ok" is "placement may send this CLI's work here": installed AND not reported as logged out.
     clis: (caps?.clis ?? []).map((c) => ({
@@ -191,7 +203,12 @@ export function checklistFor(row: HostRow, caps: Pick<HostCapabilities, "clis" |
       version: c.path && c.auth === "no" ? `${c.version ?? "installed"} · not logged in` : c.version ?? null,
       ...(c.auth ? { auth: c.auth } : {}),
     })),
-    profiles: profiles.map((p) => ({ name: p.name, ok: usable(p), ...(p.auth ? { auth: p.auth } : {}) })),
+    profiles: profiles.map((p) => ({
+      name: p.name, ok: usable(p),
+      ...(p.auth ? { auth: p.auth } : {}),
+      ...(p.why ? { why: p.why } : {}),
+      ...(p.expires_at ? { expires_at: p.expires_at } : {}),
+    })),
     gh: (caps?.gh ?? []).map((g) => ({ dir: g.dir, workspaces: g.workspaces ?? [], auth: g.auth, account: g.account ?? null })),
     workspaces: workspaces.list().map((w) => {
       const byPolicy = policy.deny.includes(w.id) || policy.deny.includes(w.slug);
@@ -201,7 +218,7 @@ export function checklistFor(row: HostRow, caps: Pick<HostCapabilities, "clis" |
         id: w.id, slug: w.slug, name: w.name,
         allowed: !byPolicy && !byVeto,
         denied_by: byVeto ? "veto" as const : byPolicy ? "policy" as const : null,
-        profile: pn ? { name: pn, ok: profiles.some((p) => p.name === pn && usable(p)) } : null,
+        profile: pn ? { name: pn, ok: !brainDead(w.id) && profiles.some((p) => p.name === pn && usable(p)) } : null,
         repos: repos.list(w.id).map((r) => ({ id: r.id, name: r.name, path: checkouts.get(r.id) ?? null })),
       };
     }),
@@ -232,6 +249,7 @@ export function hostsView(link: BrainLink): HostView[] {
             load_per_core: v.load.loadPerCore, pressure: v.load.pressureLevel, swap_pct: swapPctOf(v.load), ram: snap.ram,
           },
           admission: v.admission,
+          clock_skew_ms: null,
           live_sessions: counts[h.id] ?? 0,
           checklist: checklistFor(h, localCaps()),
         };
@@ -241,6 +259,10 @@ export function hostsView(link: BrainLink): HostView[] {
       const no = l ? null : link.refusal(h.id);
       const hist = link.vitalsHistory(h.id);
       const last = l?.vitals ?? null;
+      // A wrong clock refuses everything placement would send (placement.ts clockOff): say so first.
+      const rh = findHost(h.id);
+      const skew = rh instanceof RemoteHost ? rh.clockSkewMs : null;
+      const clock = l ? clockOff(skew) : null;
       return {
         id: h.id, name: h.name, platform: h.platform, status: h.status, connected: !!l, is_brain: false,
         created_at: h.created_at, last_seen_at: l ? new Date(l.last_seen_at).toISOString() : h.last_seen_at, policy, reserve,
@@ -261,7 +283,8 @@ export function hostsView(link: BrainLink): HostView[] {
           history: l ? hist.map((s) => ({ at: s.at, cpu: s.cpu, ram: s.ram, gpu: s.gpu })) : [],
           load_per_core: last?.loadPerCore ?? null, pressure: last?.pressure ?? null, swap_pct: last?.swapPct ?? null, ram: null,
         },
-        admission: !l ? { ok: false, reason: "offline" } : h.status === "draining" ? { ok: false, reason: "draining — takes no new work" } : remoteAdmission(last),
+        admission: !l ? { ok: false, reason: "offline" } : h.status === "draining" ? { ok: false, reason: "draining — takes no new work" } : clock ? { ok: false, reason: clock } : remoteAdmission(last),
+        clock_skew_ms: l ? skew : null,
         live_sessions: counts[h.id] ?? 0,
         checklist: checklistFor(h, caps),
       };

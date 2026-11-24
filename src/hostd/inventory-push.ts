@@ -43,7 +43,8 @@ export function inventoryKey(inv: Partial<Inventory>): string {
   const by = <T>(xs: T[] | undefined, k: (x: T) => string) => [...(xs ?? [])].sort((a, b) => k(a).localeCompare(k(b)));
   return JSON.stringify({
     clis: by(inv.clis, (c) => c.name).map((c) => [c.name, c.path, c.version, c.auth ?? null]),
-    profiles: by(inv.profiles, (p) => p.name).map((p) => [p.name, p.dir, p.exists, p.auth ?? null]),
+    // expires_at too: a fresh /login changes only it, and the brain needs to hear it (login-dead.ts).
+    profiles: by(inv.profiles, (p) => p.name).map((p) => [p.name, p.dir, p.exists, p.auth ?? null, p.expires_at ?? null]),
     checkouts: by(inv.checkouts, (c) => c.path).map((c) => [c.path, c.remote_url]),
     gh: by(inv.gh, (g) => g.dir).map((g) => [g.dir, g.auth, g.account ?? null, [...g.workspaces].sort()]),
   });
