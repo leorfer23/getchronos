@@ -17,6 +17,7 @@ import { isLive, openSession, operatorSaidAt, sendInput, sessionActivity } from 
 import { statusOf } from "./term-status.js";
 import { INBOX_AUTO_BY } from "./inbox-guard.js";
 import { relatedAmong, RELATED_WINDOW_MS } from "./inbox-thread.js";
+import { savedVerdict } from "./inbox-triage.js";
 import type { Session } from "./types.js";
 
 const SOURCE_LABEL: Record<string, string> = { slack: "Slack", jira: "Jira", clickup: "ClickUp", trigger: "a workspace trigger" };
@@ -222,7 +223,7 @@ export function relatedFor(i: InboxItem, candidates?: (InboxItem & { live_sessio
  * open row — the live terminal its Dispatch types it into (`followup_to`), or a row it may continue
  * (`related`, a suggestion with a Merge button; never merged on its own).
  */
-export function withThreadContext(rows: InboxItem[], nowMs = Date.now()): (InboxItem & { asks: InboxAsk[]; followup_to?: { session_id: string; goal: string }; related?: Related })[] {
+export function withThreadContext(rows: InboxItem[], nowMs = Date.now()): (InboxItem & { asks: InboxAsk[]; to_read?: string; followup_to?: { session_id: string; goal: string }; related?: Related })[] {
   const pools = new Map<string, (InboxItem & { live_session: string | null })[]>();
   const pool = (ws: string) => {
     if (!pools.has(ws)) pools.set(ws, inbox.relatedCandidates(ws, new Date(nowMs - 4 * RELATED_WINDOW_MS).toISOString()));
@@ -230,6 +231,9 @@ export function withThreadContext(rows: InboxItem[], nowMs = Date.now()): (Inbox
   };
   return inbox.withAsks(rows).map((r) => {
     if (r.state !== "new" && r.state !== "snoozed") return r;
+    // Kept open for him to read (src/inbox-autodispatch.ts): no terminal opens for it by itself.
+    const sv = savedVerdict(r.id);
+    if (sv?.read && !sv.work) return { ...r, to_read: sv.why };
     const own = threadOwner(r).live;
     if (own) return { ...r, followup_to: { session_id: own.id, goal: clip(goalOf(own), 160) } };
     // Fresh rows only: a suggestion is for the ask that just came in, not the week-old backlog.

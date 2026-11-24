@@ -16,7 +16,8 @@ import { inbox, kv, sessions, workspaces, type InboxItem } from "./store.js";
 import { oneShotText } from "./summarize.js";
 import type { Session, Workspace } from "./types.js";
 
-export type Verdict = { work: boolean; why: string; task: string | null };
+/** `read`: no work for an agent, but a message he reads himself — the row stays open (src/inbox-autodispatch.ts). */
+export type Verdict = { work: boolean; why: string; task: string | null; read?: boolean };
 export type Ask = (prompt: string, ws: Workspace) => Promise<string | null>;
 
 const KEY = (id: string) => `inbox.triage:${id}`;
