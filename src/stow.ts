@@ -20,9 +20,9 @@
  */
 import path from "node:path";
 import { CONFIG } from "./config.js";
-import { workspaces, notes as store, lessons as lessonStore } from "./store.js";
+import { notes as store, lessons as lessonStore } from "./store.js";
 import { createNote, appendNote, learningBullets } from "./notes.js";
-import { MEM_WS_SLUG, agentMemoryNote, rewriteMemory } from "./agent-memory.js";
+import { agentMemoryNote, memoryHome, rewriteMemory } from "./agent-memory.js";
 import { estimateTokens, report, type BudgetReport } from "./memory-budget.js";
 import {
   daysBetween,
@@ -51,6 +51,8 @@ export interface ArchivedEntry {
 export interface StowReceipt {
   ok: boolean;
   agent: string;
+  /** The project whose memory was stowed, or null for the fleet-wide persona's. */
+  workspace_id: string | null;
   date: string;
   before: BudgetReport;
   after: BudgetReport;
@@ -74,9 +76,9 @@ const ARCHIVE_SEED = (agent: string) =>
   `Cold tier: entries retired from memory-${agent}.md by the stow pass. Append-only, never injected,\n` +
   `never counted against the memory budget. Recovery is grep plus copy back.\n`;
 
-/** The cold tier, created on first archival. Lives beside the memory file, as an ordinary note. */
-function archiveNote(agent: string) {
-  const ws = workspaces.getBySlug(MEM_WS_SLUG);
+/** The cold tier, created on first archival. Lives beside the memory file (same workspace), as an ordinary note. */
+function archiveNote(agent: string, wsId: string | null) {
+  const ws = memoryHome(wsId);
   if (!ws) return null;
   const slug = `memory-archive-${agent}`;
   const existing = store.bySlug(ws.id, slug);
@@ -88,9 +90,9 @@ const provenance = (a: ArchivedEntry): string =>
   `- (from ${a.from}, tier: ${a.tier}, reinforced: ${a.reinforced ?? "never"}) ${a.text.trim()} [archived: ${a.reason}]`;
 
 /** Append this pass's retirements under a dated heading, reusing today's heading if it is already there. */
-function writeArchive(agent: string, archived: ArchivedEntry[], date: string): void {
+function writeArchive(agent: string, archived: ArchivedEntry[], date: string, wsId: string | null): void {
   if (!archived.length) return;
-  const note = archiveNote(agent);
+  const note = archiveNote(agent, wsId);
   if (!note) return;
   const heading = `${date} stow`;
   const block = archived.map(provenance).join("\n");
@@ -103,6 +105,8 @@ export interface StowOptions {
   now?: Date;
   /** Defaults to CONFIG.stowPassHorizon. */
   passHorizon?: boolean;
+  /** Whose memory: a project's (its workspace id), or null/absent for the fleet-wide persona's. */
+  workspaceId?: string | null;
   /**
    * False for the unattended hygiene pass: a graced legacy entry with no evidence is kept and
    * reported instead of archived. Without this, the second Sunday after deploy would retire an
@@ -129,13 +133,15 @@ export function runStowPass(agent: string, opts: StowOptions = {}): StowReceipt 
   const passHorizon = opts.passHorizon ?? CONFIG.stowPassHorizon;
   const evidence = toHashes(opts.reinforced);
   const resolveGrace = opts.resolveGrace ?? true;
+  const wsId = opts.workspaceId ?? null;
 
   // Step 1: report before considering a write.
-  const before = report(agent);
-  const note = agentMemoryNote(agent, false);
+  const before = report(agent, wsId);
+  const note = agentMemoryNote(agent, false, wsId);
   const receipt: StowReceipt = {
     ok: true,
     agent,
+    workspace_id: wsId,
     date,
     before,
     after: before,
@@ -234,12 +240,12 @@ export function runStowPass(agent: string, opts: StowOptions = {}): StowReceipt 
   // Step 3/6 (consolidation and merging near-duplicates) is judgment, not mechanism: the pass never
   // rewrites an entry's prose. It reports, and the agent consolidates through PUT .../memory.
   const nextBody = bodyWithout(dropped);
-  if (nextBody !== note.body) rewriteMemory(agent, nextBody);
-  writeArchive(agent, archived, date);
+  if (nextBody !== note.body) rewriteMemory(agent, nextBody, wsId);
+  writeArchive(agent, archived, date, wsId);
 
   // Step 8: re-report, and never end over budget silently.
   receipt.archived = archived;
-  receipt.after = report(agent);
+  receipt.after = report(agent, wsId);
   receipt.ok = receipt.after.over === 0;
   if (!receipt.ok) {
     receipt.decision = `over budget by ${receipt.after.over} tokens (${receipt.after.total}/${receipt.after.budget}) after ${archived.length} archived: raise the budget or approve trimming the pinned floor (${receipt.pinnedFloor.tokens} tokens${receipt.pinnedFloor.entries.length ? `, pinned: ${receipt.pinnedFloor.entries.join(" | ")}` : ""})`;
@@ -262,17 +268,20 @@ const HEADING_DATE_RE = /^#{1,6}\s+(\d{4}-\d{2}-\d{2})/;
  * note id and nothing about which entry changed, so the trail proves a memory file was written and
  * cannot say which fact it confirmed. No signal → an empty set → nothing is reinforced, which is the
  * correct outcome rather than a convenient one.
+ *
+ * `workspaceId`: only that project's lessons and learnings — a project's memory is reinforced by what
+ * happened in that project, never by another's. Absent: every workspace's (the fleet-wide persona's).
  */
-export function recentReinforcement(now = new Date(), days = 7): Set<string> {
+export function recentReinforcement(now = new Date(), days = 7, workspaceId?: string | null): Set<string> {
   const fresh = (ts: string | null | undefined) =>
     !!ts && (now.getTime() - Date.parse(ts)) / 86_400_000 <= days;
   const texts: string[] = [];
 
-  for (const l of lessonStore.list({})) {
+  for (const l of lessonStore.list(workspaceId ? { workspace_id: workspaceId } : {})) {
     if (fresh(l.created_at) || fresh(l.last_fired)) texts.push(l.rule);
   }
 
-  for (const n of store.list()) {
+  for (const n of store.list(workspaceId ?? undefined)) {
     if (n.slug !== LEARN_SLUG) continue;
     let recent = false;
     for (const line of n.body.split("\n")) {

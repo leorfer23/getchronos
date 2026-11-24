@@ -16,7 +16,8 @@ import { agentChat, chat as chatLog, db, kv, workspaces } from "../store.js";
 import { getBackend } from "../backends/index.js";
 import { sandboxWrap, type SandboxMode } from "../sandbox.js";
 import { agentContext } from "../skills.js";
-import { agentMemoryBlock, agentMemoryStamp } from "../agent-memory.js";
+import { agentMemoryBlock, agentMemoryStamp, isSharedHome, memoryHome, memoryRoute, memoryWriteRefusal } from "../agent-memory.js";
+import { wsByIdOrSlug } from "../ws-ref.js";
 import { briefsBlock, briefStamp } from "../briefs.js";
 import { fleetLine } from "../fleet-line.js";
 import { describeTool } from "../focus.js";
@@ -174,6 +175,8 @@ const SAFE_MUTATIONS: Array<{ method: string; re: RegExp }> = [
   { method: "POST", re: /^\/api\/runs\/[^/]+\/steer$/ },
   { method: "POST", re: /^\/api\/runs\/[^/]+\/steps(\/\d+)?$/ },
   { method: "POST", re: /^\/api\/agents\/[^/]+\/(name|report|seen|wait|memory)$/ },
+  // A project's own persona memory — memoryProposalRefusal (run before tiering) holds him to his own.
+  { method: "POST", re: /^\/api\/workspaces\/[^/]+\/agents\/[^/]+\/memory$/ },
   { method: "POST", re: /^\/api\/asks$/ },
   { method: "POST", re: /^\/api\/asks\/[^/]+\/answer$/ },
   { method: "POST", re: /^\/api\/messages$/ },
@@ -190,6 +193,38 @@ const SAFE_MUTATIONS: Array<{ method: string; re: RegExp }> = [
   // Start the day is its morning twin: read-only terminals that propose today's work and wait.
   { method: "POST", re: /^\/api\/startday$/ },
 ];
+
+// /api/agents/<name>/memory|stow (the fleet-wide persona's) or /api/workspaces/<ref>/agents/<name>/…
+const MEMORY_WRITE_PATH = /^\/api\/(?:workspaces\/([^/]+)\/)?agents\/([^/]+)\/(memory|stow)$/;
+
+/**
+ * Why Robert may not make the persona-memory writes in this proposal, or null. The daemon executes a
+ * proposal with the operator's token, so the API cannot tell it was Robert's: the rules a Robert
+ * credential meets there (agent-memory.ts memoryWriteRefusal) are applied here, before any tier, with
+ * the scope of the thread the proposal came from — a project's thread writes only that project's
+ * memory, the fleet-wide one no project's. Checked for the ✅ card path too, not just the safe tier.
+ */
+export function memoryProposalRefusal(p: Proposal, runWs: string | null): string | null {
+  for (const it of p.batch ?? [p as ProposalItem]) {
+    const m = MEMORY_WRITE_PATH.exec((it.path ?? "").split("?")[0]);
+    if (!m) continue;
+    let ref: string | null = null;
+    let agent = m[2];
+    try {
+      ref = m[1] ? decodeURIComponent(m[1]) : null;
+      agent = decodeURIComponent(m[2]).toLowerCase();
+    } catch {
+      return "malformed memory path";
+    }
+    const target = ref === null ? null : wsByIdOrSlug(ref)?.id;
+    if (target === undefined) return `unknown workspace ${ref}`;
+    const op = m[3] === "stow" ? "stow" : String(it.method).toUpperCase() === "PUT" ? "rewrite" : "append";
+    const b = (it.body ?? {}) as { fact?: unknown; heading?: unknown };
+    const why = memoryWriteRefusal(agent, runWs, target, { op, fact: op === "append" ? `${b.heading ?? ""}\n${b.fact ?? ""}` : undefined });
+    if (why) return why.error;
+  }
+  return null;
+}
 
 export function isSafeProposal(p: Proposal): boolean {
   const items: ProposalItem[] = p.batch ?? [p as ProposalItem];
@@ -716,6 +751,13 @@ export async function runAgent(chat: number, text: string, msgId: number, pick?:
       });
     }
     const scan = scanProposal(reply || "");
+    // A persona-memory write outside this thread's own scope never reaches a tier (workspaces never mix).
+    const memRefusal = scan.proposal ? memoryProposalRefusal(scan.proposal, runWs) : null;
+    if (memRefusal) {
+      scan.error = memRefusal;
+      scan.raw = scan.raw ?? JSON.stringify(scan.proposal);
+      delete scan.proposal;
+    }
     let storedReply = stamp + (scan.reply || "(no reply)");
     if (scan.proposal) {
       if (scan.reply.trim()) await send(chat, esc(stamp + scan.reply).slice(0, 3900), undefined, msgId);
@@ -1541,18 +1583,24 @@ bus.on("event", (e: BusEvent) => {
 // the stamp we spawned with and recycle at the next manager acquisition, which is always a turn
 // boundary. Rotating eagerly on note.updated would kill the very turn that just wrote the fact.
 // The resume session id outlives the process, so the conversation continues across the recycle.
+//
+// Per scope (workspaces never mix): a project's Robert carries HIS project's memory (wsId), the
+// fleet-wide one and every executive the personal workspace's (null). Until 2026-11 every Robert
+// carried the personal one, which put several clients' facts in every project's prompt.
 const memStamp = new Map<string, string>();
+const memKey = (agent: string, wsId: string | null) => `${agent}@${wsId ?? ""}`;
 // The brief pages (src/briefs.ts) ride the same stamp: an edit from the Desk lands on the next turn.
 // So does the assistant's name: a rename rebuilds each warm process at its next turn (the resume id
 // survives, so the conversation carries on), never mid-turn.
-export const stampOf = (agent: string) => agentMemoryStamp(agent) + "|" + briefStamp() + "|" + assistantName();
-function personaSystem(agent: string, ...parts: (string | null | undefined)[]): string {
-  memStamp.set(agent, stampOf(agent));
-  return [...parts, agentMemoryBlock(agent), memoryRules(agent), briefRules()].filter(Boolean).join("\n\n");
+export const stampOf = (agent: string, wsId: string | null = null) => agentMemoryStamp(agent, wsId) + "|" + briefStamp() + "|" + assistantName();
+/** The persona's system prompt for a scope: its parts, then that scope's memory and how to keep it. Exported for tests. */
+export function personaSystem(agent: string, wsId: string | null, ...parts: (string | null | undefined)[]): string {
+  memStamp.set(memKey(agent, wsId), stampOf(agent, wsId));
+  return [...parts, agentMemoryBlock(agent, wsId), memoryRules(agent, wsId), briefRules()].filter(Boolean).join("\n\n");
 }
-function memoryMoved(agent: string): boolean {
-  const at = memStamp.get(agent);
-  return at !== undefined && at !== stampOf(agent);
+function memoryMoved(agent: string, wsId: string | null): boolean {
+  const at = memStamp.get(memKey(agent, wsId));
+  return at !== undefined && at !== stampOf(agent, wsId);
 }
 
 // How Robert keeps each project's page current, and what the fleet block at the top of a turn is.
@@ -1573,14 +1621,26 @@ const briefRules = () =>
   `move his screen: he taps the chip himself.\n`;
 
 
-const memoryRules = (agent: string) =>
-  `YOUR MEMORY: you have a persistent memory file that loads into every conversation you ever have — ` +
+const memoryRules = (agent: string, wsId: string | null) => {
+  const route = memoryRoute(agent, wsId);
+  // The personal project's Robert shares the fleet-wide memory: it is that workspace's note.
+  const shared = !wsId || isSharedHome(memoryHome(wsId));
+  return (
+  `YOUR MEMORY: you have a persistent memory file that loads into every conversation you ever have` +
+  (shared ? "" : " in this project") + ` — ` +
   `its current contents are above under "Your memory". It survives restarts, model switches and new ` +
   `threads. It is yours to write; nobody curates it for you.\n` +
-  `- POST /api/agents/${agent}/memory {"fact":"...","heading":"optional section"} — append ONE durable fact\n` +
-  `- GET /api/agents/${agent}/memory — read it back raw\n` +
-  `- PUT /api/agents/${agent}/memory {"body":"...full markdown..."} — rewrite it whole, to prune and reorganise\n` +
+  `- POST ${route}/memory {"fact":"...","heading":"optional section"} — append ONE durable fact\n` +
+  `- GET ${route}/memory — read it back\n` +
+  `- PUT ${route}/memory {"body":"...full markdown..."} — rewrite it whole, to prune and reorganise\n` +
+  `- POST ${route}/stow and GET ${route}/memory/report — your stow pass and your budget (STOW)\n` +
   `(Chronos at http://localhost:${CONFIG.port}, header x-mc-admin: $CHRONOS_ADMIN when you have it.)\n` +
+  (shared
+    ? `WHOSE IT IS: the operator's own — it loads for the fleet-wide conversation and his personal project. A fact ` +
+      `private to one client project never goes here (a line naming another project is refused): it belongs in that ` +
+      `project's own memory or brief.\n`
+    : `WHOSE IT IS: this project's alone — it never loads anywhere else, and nothing about another project goes in ` +
+      `it. Those are your only memory routes; any other memory is refused to you.\n`) +
   `WRITE TO IT CONSTANTLY — this is the difference between an assistant and a stranger. The moment the operator ` +
   `tells you something still true next week (a preference, a person and who they are to him, a recurring ` +
   `commitment, a deadline, how he wants something handled, a decision and why, something he hated), record ` +
@@ -1589,7 +1649,9 @@ const memoryRules = (agent: string) =>
   `KEEP IT CLEAN: one line per fact, under headings, dated when the date is the point. When it grows long ` +
   `or contradicts itself, PUT a pruned version — a stale memory is worse than none.\n` +
   `NEVER record: passwords, tokens, card numbers, anything he asked you to forget, or the small talk of a ` +
-  `single conversation. Memory is for what changes how you act next time.\n`;
+  `single conversation. Memory is for what changes how you act next time.\n`
+  );
+};
 
 /** The activity line a degraded turn shows: "⚠️ fable sin créditos → opus", "⚠️ engine degradado: grok/grok-4.5 (…)". */
 export const fallbackLine = (fb: { backend: string; model: string | null; why: string }) =>
@@ -1639,7 +1701,7 @@ function webManager(key: string, wsId: string | null, lane: RobertLane = "operat
   const builtinTools = robertBuiltinTools(wsId, MANAGER_TOOLS);
   const mcp = robertMcp(dir, wsId);
   const wallsKey = JSON.stringify([walls.readonlyDirs ?? [], builtinTools, mcp]);
-  if (m && (builtStamp.get(m) !== stampOf("robert") || m.profileDir !== dir || builtWalls.get(m) !== wallsKey)) { dropRobertManager(lane, key); m = undefined; }
+  if (m && (builtStamp.get(m) !== stampOf("robert", wsId) || m.profileDir !== dir || builtWalls.get(m) !== wallsKey)) { dropRobertManager(lane, key); m = undefined; }
   if (!m) {
     m = new WarmManager({
       // Same standing workspace context every job runner and terminal agent gets: operator notes + the
@@ -1648,7 +1710,7 @@ function webManager(key: string, wsId: string | null, lane: RobertLane = "operat
       // widgetPromptBlock() is the Desk's live cards (src/widgets/index.ts): the names he may embed,
       // read from the registry at spawn so a widget added later never leaves him naming a card the
       // page cannot mount. Web surface only — Telegram has nowhere to render one.
-      system: personaSystem("robert", robertPrompt("web"), wsId ? agentContext(wsId) : "", briefsBlock(wsId), widgetPromptBlock()),
+      system: personaSystem("robert", wsId, robertPrompt("web"), wsId ? agentContext(wsId) : "", briefsBlock(wsId), widgetPromptBlock()),
       // A project's Robert reads only his project's places (workspaces never mix).
       ...walls,
       model: getWebModel(),
@@ -1674,7 +1736,7 @@ function webManager(key: string, wsId: string | null, lane: RobertLane = "operat
       turnTimeoutMs: WEB_TURN_TIMEOUT_MS,
       maxTurns: WEB_MAX_TURNS,
     });
-    builtStamp.set(m, stampOf("robert"));
+    builtStamp.set(m, stampOf("robert", wsId));
     builtWalls.set(m, wallsKey);
     mgrs.set(key, m);
   }
@@ -2068,13 +2130,14 @@ function execManager(id: string): WarmManager {
   const def = agentDef(id);
   let m = execMgrs.get(id);
   // The prompt is baked at spawn, so a fact written mid-turn only lands on the next process.
-  if (m && memoryMoved(def.memory)) {
+  // An executive is one singleton for the whole shop: no project, so the fleet-wide memory.
+  if (m && memoryMoved(def.memory, null)) {
     dropExec(id, false);
     m = undefined;
   }
   if (!m) {
     m = new WarmManager({
-      system: personaSystem(def.memory, agentPrompt(id)),
+      system: personaSystem(def.memory, null, agentPrompt(id)),
       // Executive default follows voiceModel (opus unless overridden); AGENT.md may pin another.
       model: def.model || CONFIG.agent.voiceModel || "opus",
       profileDir: DEFAULT_PROFILE_DIR,
@@ -2210,10 +2273,10 @@ const tgWarm = new Map<number, WarmManager>();
 function warmForChat(chat: number): WarmManager {
   let m = tgWarm.get(chat);
   const dir = webProfileDir(null);
-  if (m && (memoryMoved("robert") || m.profileDir !== dir)) { m.kill(); tgWarm.delete(chat); m = undefined; }
+  if (m && (memoryMoved("robert", null) || m.profileDir !== dir)) { m.kill(); tgWarm.delete(chat); m = undefined; }
   if (!m) {
     m = new WarmManager({
-      system: personaSystem("robert", robertPrompt("telegram")),
+      system: personaSystem("robert", null, robertPrompt("telegram")),
       // The fleet-wide walls: none of his own, but every project read-only while he answers.
       ...robertSandbox(null),
       model: CONFIG.agent.model,
@@ -2253,12 +2316,12 @@ function warmForChatWs(chat: number, wsId: string): WarmManager {
   const mapKey = `${chat}:${key}`;
   let m = tgWsWarm.get(mapKey);
   const dir = webProfileDir(wsId);
-  if (m && (memoryMoved("robert") || m.profileDir !== dir)) { m.kill(); tgWsWarm.delete(mapKey); m = undefined; }
+  if (m && (memoryMoved("robert", wsId) || m.profileDir !== dir)) { m.kill(); tgWsWarm.delete(mapKey); m = undefined; }
   if (!m) {
     m = new WarmManager({
       // propose-and-confirm — NOT the web execute-directly persona. Same workspace skill index as the
       // web chat, so continuing a thread from the phone knows the same procedures.
-      system: personaSystem("robert", robertPrompt("telegram"), agentContext(wsId), briefsBlock(wsId)),
+      system: personaSystem("robert", wsId, robertPrompt("telegram"), agentContext(wsId), briefsBlock(wsId)),
       ...robertSandbox(wsId),
       model: CONFIG.agent.model,
       allowedTools: MANAGER_TOOLS,
@@ -2278,6 +2341,9 @@ function warmForChatWs(chat: number, wsId: string): WarmManager {
   }
   return m;
 }
+
+/** Test seam: the Telegram manager a chat's turn would run on — a project's (wsId) or the fleet-wide one — built, never sent a turn. */
+export const telegramManagerForTest = (chat: number, wsId: string | null) => (wsId ? warmForChatWs(chat, wsId) : warmForChat(chat));
 
 // "New conversation" (from Flow or Telegram) must also drop any Telegram process resuming that thread,
 // or the phone would keep talking to the session the operator just reset.

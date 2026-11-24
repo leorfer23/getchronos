@@ -13,8 +13,8 @@
  */
 import { Buffer } from "node:buffer";
 import { CONFIG } from "./config.js";
-import { notes as store, workspaces } from "./store.js";
-import { agentMemoryNote, MEM_WS_SLUG } from "./agent-memory.js";
+import { notes as store } from "./store.js";
+import { agentMemoryNote, memoryHome } from "./agent-memory.js";
 import { loadAgents } from "./agent-defs.js";
 
 /**
@@ -38,6 +38,8 @@ export interface FileTokens {
 
 export interface BudgetReport {
   agent: string;
+  /** The project whose memory this is, or null for the fleet-wide persona's (the personal workspace). */
+  workspace_id: string | null;
   budget: number;
   files: FileTokens[];
   total: number;
@@ -62,22 +64,21 @@ export function agentBudget(agent: string): number {
   return CONFIG.memoryBudgetTokens;
 }
 
-/** Every file that lands in this agent's prompt on every turn, with what each one costs. */
-export function memoryFiles(agent: string): Array<FileTokens & { body: string }> {
+/** Every file that lands in this agent's prompt on every turn, for this scope, with what each one costs. */
+export function memoryFiles(agent: string, wsId: string | null = null): Array<FileTokens & { body: string }> {
   const out: Array<FileTokens & { body: string }> = [];
-  const mem = agentMemoryNote(agent, false);
+  const mem = agentMemoryNote(agent, false, wsId);
   if (mem) out.push({ path: mem.file_path, tokens: estimateTokens(mem.body), editable: true, body: mem.body });
-  const ws = workspaces.getBySlug(MEM_WS_SLUG);
-  if (ws) {
+  if (memoryHome(wsId)) {
     for (const g of store.globalContextNotes())
       out.push({ path: g.file_path, tokens: estimateTokens(g.body), editable: false, body: g.body });
   }
   return out;
 }
 
-export function report(agent: string): BudgetReport {
+export function report(agent: string, wsId: string | null = null): BudgetReport {
   const budget = agentBudget(agent);
-  const files = memoryFiles(agent).map(({ path, tokens, editable }) => ({ path, tokens, editable }));
+  const files = memoryFiles(agent, wsId).map(({ path, tokens, editable }) => ({ path, tokens, editable }));
   const total = files.reduce((n, f) => n + f.tokens, 0);
-  return { agent, budget, files, total, over: Math.max(0, total - budget) };
+  return { agent, workspace_id: wsId, budget, files, total, over: Math.max(0, total - budget) };
 }

@@ -1,8 +1,8 @@
 import { CONFIG } from "./config.js";
-import { jobs, runs, kv } from "./store.js";
+import { jobs, runs, kv, workspaces } from "./store.js";
 import { awaitingRecovery } from "./recovery.js";
 import { decayLessons } from "./lessons.js";
-import { MEMORY_AGENTS, agentMemoryNote } from "./agent-memory.js";
+import { MEMORY_AGENTS, agentMemoryNote, isSharedHome, visibleMemory } from "./agent-memory.js";
 import { runStowPass, recentReinforcement } from "./stow.js";
 import { notifyInfo, esc } from "./telegram/api.js";
 import { latestSlot, slotDay } from "./dream.js";
@@ -36,41 +36,58 @@ export function reapEphemeralJobs(): void {
 }
 
 /**
- * The unattended stow pass, once per hygiene sweep, for every persona that has a memory file.
+ * The unattended stow pass, once per hygiene sweep, for every persona memory there is: the fleet-wide
+ * one (the personal workspace's) and each project's own.
  *
  * Reinforcement here is only what the daemon can point at on its own (recentReinforcement: a lesson
  * filed or fired, a learning captured, in the last 7 days). That set is usually small, and that is
  * the design — an unattended pass that reinforced everything it found important would just be growth
  * with extra steps. Nothing is ever deleted, so the cost of retiring a fact the sweep could not see
  * evidence for is one grep in memory-archive-<agent>.md.
+ *
+ * A project's memory is reinforced only by what happened in that project. The shared memory, while it
+ * still holds lines naming other projects (agent-memory.ts heldBack), is skipped: moving those out is
+ * the operator's call, and a pass that archived them would move his data for him.
  */
 export function stowMemories(now = new Date()): string[] {
-  const evidence = recentReinforcement(now);
   const nudges: string[] = [];
   for (const agent of MEMORY_AGENTS) {
-    if (!agentMemoryNote(agent, false)) continue;
-    try {
-      // resolveGrace off: the sweep may run clocks, but retiring a never-validated legacy entry
-      // takes evidence only the agent itself can name.
-      const r = runStowPass(agent, { reinforced: evidence, now, resolveGrace: false });
-      console.log(
-        `[hygiene] stow ${agent}: ${r.reinforced.length} reinforced, ${r.graced.length} graced, ` +
-          `${r.awaitingValidation.length} awaiting validation, ${r.archived.length} archived, ` +
-          `${r.after.total}/${r.after.budget} tokens` + (r.decision ? ` — ${r.decision}` : ""),
-      );
-      const pending = r.graced.length + r.awaitingValidation.length;
-      if (pending || r.decision) {
-        nudges.push(
-          `${agent}: ${pending} memory entr${pending === 1 ? "y" : "ies"} waiting for ${agent} to run stow with evidence` +
-            (r.decision ? `; ${r.decision}` : ""),
-        );
-      }
-    } catch (e) {
-      // A memory pass must never take the weekly sweep down with it.
-      console.error(`[hygiene] stow ${agent} failed`, e);
-    }
+    const projects = workspaces.list(true).filter((w) => !isSharedHome(w) && agentMemoryNote(agent, false, w.id)).map((w) => w.id);
+    for (const wsId of [null, ...projects]) nudges.push(...stowOne(agent, wsId, now));
   }
   return nudges;
+}
+
+function stowOne(agent: string, wsId: string | null, now: Date): string[] {
+  const note = agentMemoryNote(agent, false, wsId);
+  if (!note) return [];
+  const label = wsId ? `${agent} (${workspaces.get(wsId)?.slug ?? wsId})` : agent;
+  const held = wsId ? 0 : visibleMemory(note).held;
+  if (held) {
+    console.log(`[hygiene] stow ${label}: skipped — ${held} line(s) name other projects (the operator moves them out first)`);
+    return [`${label}: ${held} line(s) of the shared memory name other projects — no stow pass until you move them to those projects`];
+  }
+  try {
+    // resolveGrace off: the sweep may run clocks, but retiring a never-validated legacy entry
+    // takes evidence only the agent itself can name.
+    const r = runStowPass(agent, { reinforced: recentReinforcement(now, 7, wsId), now, resolveGrace: false, workspaceId: wsId });
+    console.log(
+      `[hygiene] stow ${label}: ${r.reinforced.length} reinforced, ${r.graced.length} graced, ` +
+        `${r.awaitingValidation.length} awaiting validation, ${r.archived.length} archived, ` +
+        `${r.after.total}/${r.after.budget} tokens` + (r.decision ? ` — ${r.decision}` : ""),
+    );
+    const pending = r.graced.length + r.awaitingValidation.length;
+    if (pending || r.decision) {
+      return [
+        `${label}: ${pending} memory entr${pending === 1 ? "y" : "ies"} waiting for ${agent} to run stow with evidence` +
+          (r.decision ? `; ${r.decision}` : ""),
+      ];
+    }
+  } catch (e) {
+    // A memory pass must never take the weekly sweep down with it.
+    console.error(`[hygiene] stow ${label} failed`, e);
+  }
+  return [];
 }
 
 // Weekly memory hygiene: retire lessons nobody's code matches any more, and run the stow pass over
