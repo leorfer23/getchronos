@@ -106,12 +106,15 @@ export function staleShipOrders(briefBody: string | null | undefined, grant: Shi
     const line = raw.trim();
     if (!line) continue;
     let text = line;
-    // A top-level "- Label: …" starts a label; an indented bullet belongs to the label above it.
-    const m = /^[-*]\s*([^:]{1,40}):\s*(.*)$/.exec(line);
-    if (m && !/^\s{2,}/.test(raw)) {
-      label = m[1].trim();
-      text = m[2].trim();
-      if (!text) continue;
+    // A top-level "- Label: …" starts a label and any other top-level line ends it; an indented bullet
+    // belongs to the label above it.
+    if (!/^\s{2,}/.test(raw)) {
+      const m = /^[-*]\s*([^:]{1,40}):\s*(.*)$/.exec(line);
+      label = m ? m[1].trim() : "";
+      if (m) {
+        text = m[2].trim();
+        if (!text) continue;
+      }
     }
     if (!(ASK_FIRST_LABEL.test(label) || ASK_FIRST_WORDS.test(text)) || !SHIP_WORD.test(text)) continue;
     if (grantCovers(grant, DEPLOY_WORD.test(text) ? "deploy" : "merge")) out.push(line.replace(/\s+/g, " ").slice(0, 200));

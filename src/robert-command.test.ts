@@ -246,6 +246,7 @@ test("grant beats brief: an \"Ask first\" line about merging loses to the grant,
   assert.deepEqual(staleShipOrders(brief("- Ask first:\n  - merging any PR\n  - anything that touches billing"), "merge"), ["- merging any PR"]);
   assert.deepEqual(staleShipOrders(brief("- Robert may do alone: merge docs PRs\n- Never: merge on a red build"), "merge"), []);
   assert.deepEqual(staleShipOrders(brief("- Ask first: merges"), "off"), []);
+  assert.deepEqual(staleShipOrders(brief("- Ask first: billing changes\n- Merge PRs once green"), "merge"), [], "a top-level line after a label is not under it");
   writeSetting("robert.ship", "merge", A.id);
   createNote({ workspace_id: A.id, slug: BRIEF_SLUG, title: "Robert — brief", body: brief("- Ask first: merges to main") } as any);
   const { s } = terminal(A.id, [pr(311)]);

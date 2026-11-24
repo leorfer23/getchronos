@@ -86,6 +86,8 @@ test("the never-list: sends, merges and deploys, deletes, money, logins, taste �
 test("Robert's verdict: only a first-line PICK picks; everything else leaves it with the operator", () => {
   assert.deepEqual(parseAutopickVerdict("PICK"), { kind: "pick" });
   assert.deepEqual(parseAutopickVerdict("**PICK**\nnothing contradicts it"), { kind: "pick" });
+  assert.deepEqual(parseAutopickVerdict("PICK — no contrary decision in memory or the other terminals"), { kind: "pick" });
+  assert.equal(parseAutopickVerdict("PICK not — the memo disagrees").kind, "escalate");
   assert.deepEqual(parseAutopickVerdict("ESCALATE: the brief says XLSX for this client"), { kind: "escalate", why: "the brief says XLSX for this client" });
   assert.equal(parseAutopickVerdict("PICK? no — escalate, the memo disagrees").kind, "escalate");
   assert.equal(parseAutopickVerdict("I think CSV is fine.\nPICK").kind, "escalate", "a verdict buried mid-reply is not one");

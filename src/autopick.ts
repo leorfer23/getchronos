@@ -435,7 +435,8 @@ export function parseAutopickVerdict(reply: string): Verdict {
   const first = String(reply ?? "").trim().split("\n")[0]?.trim() ?? "";
   const m = /^[\W_]*ESCALATE\b[\s*:—-]*(.*)$/i.exec(first);
   if (m) return { kind: "escalate", why: m[1].replace(/[*_`]+$/g, "").trim() || "he found a reason to leave it to you" };
-  if (/^[\W_]*PICK\b/i.test(first) && !/\b(escalate|not|no|don'?t)\b/i.test(first)) return { kind: "pick" };
+  // "PICK" alone (or with a reason after a dash); never "PICK?", "PICK not…", or a line that also says escalate.
+  if (/^[\W_]*PICK\b(?!\s*\?)/i.test(first) && !/^[\W_]*PICK\s+(?:not|no|don'?t)\b/i.test(first) && !/\bescalate\b/i.test(first)) return { kind: "pick" };
   return { kind: "escalate", why: first ? `no clear verdict ("${first.slice(0, 120)}")` : "no verdict" };
 }
 
