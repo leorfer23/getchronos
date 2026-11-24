@@ -260,6 +260,14 @@ export type Readiness = {
 };
 
 /**
+ * The tail of a check the verifier judged missing and kept on the card instead of sending back
+ * (verify-model.ts settleRound): a gap said with the yes like any skip, but one that WAS checked.
+ */
+export const NOT_SENT_BACK = "kept for the operator, not sent back: a figure check alone never costs the terminal a round";
+export const keptMiss = (note: string): string => `${note} — ${NOT_SENT_BACK}`;
+export const isKeptMiss = (note: string | null | undefined): boolean => String(note ?? "").endsWith(NOT_SENT_BACK);
+
+/**
  * Is this item ready for his yes? Judged only on checks for its CURRENT target (the caller filters out
  * checks run against an older PR head or older words — those are stale). Pure.
  */

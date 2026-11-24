@@ -2,10 +2,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  answerFigures, figuresIn, isTestPath, judgeAspects, judgeGoalTest, judgePr, judgeShots, judgeWalkthrough, parseReview, parseShotLabel, pickReviewer, reviewerPrompt, shotPairs, tellLine,
-  MAX_ROUNDS, NO_FIGURES,
+  answerFigures, figuresIn, isTestPath, judgeAspects, judgeGoalTest, judgePr, judgeShots, judgeWalkthrough, parseReview, parseShotLabel, pickReviewer, reviewerPrompt, settleRound, shotPairs, tellLine,
+  FIGURE_SLOTS, MAX_ROUNDS, NO_FIGURES,
+  type CheckResult,
 } from "./verify-model.js";
-import { expectedChecks, queueRank, readiness, slotsFor } from "./ledger-model.js";
+import { expectedChecks, isKeptMiss, queueRank, readiness, slotsFor } from "./ledger-model.js";
 
 const ref = (n: string) => `/api/sessions/s1/outcome/shot/${n}`;
 
@@ -184,6 +185,15 @@ test("figures: counts, money, rates, percentages, ranges, ratios and quantities 
   assert.deepEqual(figuresIn(["412 may be low"]), ["412"], "may is a verb here, not a month");
 });
 
+test("figures: a day with no year and a commit in hex are not figures; a tally that only looks like a date still is", () => {
+  // Anonymized from hand-offs whose only "figures" were these: the reader was asked for queries behind a date.
+  assert.deepEqual(figuresIn(["The DAG has been red since 11/16 (last green 10/2); the 11-12 to 11-15 runs and 08-31 were re-run on 2251155d."]), []);
+  assert.deepEqual(figuresIn(["Moved the review to 12/1, after the 06/12 cutover."]), []);
+  // 7/7 and 9/12 read as tallies (a month written without its 0 is not taken for a date); 15-20 is a range.
+  assert.deepEqual(figuresIn(["7/7 checks green, 9/12 rows matched, 15-20 min per run"]), ["7/7", "9/12", "15-20"]);
+  assert.deepEqual(figuresIn(["12-15% of orders, 1265/1265 tests"]), ["12-15%", "1265/1265"]);
+});
+
 test("answerFigures: null when the code cannot see the whole answer, [] when it read every word and none is a figure", () => {
   const draft = (text: string | null) => ({ kind: "slack", to: "#ops", subject: null, text });
   assert.deepEqual(answerFigures({ words: "is R-042 the second request?", outcome: null, drafts: [draft("Yes, R-042 is the one, shipped in #311.")] }), []);
@@ -217,6 +227,44 @@ test("judgeAspects: no figures = n/a decided from the text, whatever the reader 
   // QA slots are not figure slots: an n/a there is not counted.
   const qa = judgeAspects("qa", [], { pass: true, reasons: [], risks: [], aspects: { repro_steps: true }, na: { exercised: "nothing to run" } });
   assert.deepEqual(qa.map((c) => [c.name, c.status]), [["exercised", "skip"], ["repro_steps", "pass"]]);
+});
+
+test("a round: figure slots missing alone are kept on the card — a gap with the yes, not a fail, not a pass, not told", () => {
+  assert.deepEqual([...FIGURE_SLOTS].sort(), ["assumptions", "crosscheck", "queries"]);
+  const verdict = { pass: true, reasons: [], risks: [], aspects: { queries: false, crosscheck: true, assumptions: false }, na: {} };
+  const checks: CheckResult[] = [{ name: "matches_request", status: "pass", note: "answers it" }, { name: "draft_bound", status: "pass", note: "bound" }, ...judgeAspects("investigation", ["412"], verdict)];
+  const kept = settleRound(checks);
+  assert.deepEqual(kept.map((c) => [c.name, c.status, !!c.tellable]), [
+    ["matches_request", "pass", false], ["draft_bound", "pass", false], ["queries", "skip", false], ["crosscheck", "pass", false], ["assumptions", "skip", false],
+  ]);
+  assert.match(kept[2].note, /^missing: the queries or sources behind each number .* — kept for the operator, not sent back/);
+  assert.ok(isKeptMiss(kept[2].note) && !isKeptMiss(checks[2].note));
+  // What the card says: ready, the two said with the yes as gaps, nothing counted as a pass that was not one.
+  const slots = slotsFor("investigation", "answer");
+  const rd = readiness(expectedChecks("investigation", kept.map((c) => ({ name: c.name, status: c.status, note: c.note, ran_at: "2026-11-20T10:00:00.000Z" })), slots));
+  assert.equal(rd.ready, true);
+  assert.deepEqual([rd.passed, rd.gaps.map((g) => g.name), rd.failed], [2, ["queries", "assumptions"], []]);
+});
+
+test("a round: beside anything else that goes back, the figure slots ride along as before; nothing to send, nothing moves", () => {
+  const missing = judgeAspects("investigation", ["$310.50"], { pass: false, reasons: [], risks: [], aspects: { queries: false, crosscheck: false, assumptions: true }, na: {} });
+  const wrong: CheckResult = { name: "matches_request", status: "fail", tellable: true, note: "it answers a different month than he asked for" };
+  for (const other of [wrong, { name: "visual", status: "fail", tellable: true, note: "unreadable on a phone" } as CheckResult, { name: "tests", status: "fail", tellable: true, note: "red" } as CheckResult]) {
+    const out = settleRound([other, ...missing]);
+    assert.deepEqual(out.map((c) => [c.name, c.status, !!c.tellable]), [[other.name, "fail", true], ["queries", "fail", true], ["crosscheck", "fail", true], ["assumptions", "pass", false]], other.name);
+  }
+  // The red team's findings are a round of their own: the figure slots ride that one too.
+  assert.equal(settleRound(missing, 2), missing);
+  // A fail the terminal cannot fix (a draft changed after it was announced) still blocks — but is never told,
+  // so it does not keep a figure slot's miss in a round.
+  const changed: CheckResult = { name: "draft_bound", status: "fail", note: "the words changed after it was announced" };
+  const out = settleRound([changed, ...missing]);
+  assert.deepEqual(out.map((c) => [c.name, c.status]), [["draft_bound", "fail"], ["queries", "skip"], ["crosscheck", "skip"], ["assumptions", "pass"]]);
+  // Nothing goes back: the same array; QA's slots are not figure slots and still go back on their own.
+  const fine = [wrong, ...missing].map((c) => ({ ...c, status: "pass" as const, tellable: false }));
+  assert.equal(settleRound(fine), fine);
+  const qa = judgeAspects("qa", [], { pass: true, reasons: [], risks: [], aspects: { exercised: false, repro_steps: true }, na: {} });
+  assert.equal(settleRound(qa), qa);
 });
 
 test("the reader's verdict: an aspect said not to apply carries its reason", () => {
