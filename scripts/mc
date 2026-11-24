@@ -532,15 +532,18 @@ const HELP = `mc — Mission Control backlog CLI
                                      task too, logging N hours (Jira Hours Spent / a ClickUp time entry)
   mc inbox wontdo <id>              (operator) mute the row's task — it never files here again; the
                                      tracker is not touched. <id> may be the 8-char prefix \`inbox list\` prints
-  mc ask "question" [--options "a,b,c"] [--wait <min>]   ask the operator a question (≤1000 chars), wait for an answer
+  mc ask "question" [--options "a|b|c"] [--wait <min>]   ask the operator a question (≤1000 chars), wait for an answer
                                      (min 5, 0 = fire-and-forget; on timeout, follow the printed parking
                                      instructions — you'll be resumed automatically once it's answered)
-  mc ask-robert "question" [--options "a,b"] [--operator] [--wait <min>]   (in a Desk TERMINAL; ≤1000 chars) ask Robert; he
+                                     Buttons (≤6, ≤80 chars each; same for every ask below): split on |, so a
+                                     comma stays in its label — --options "Fix first, then switch (rec)|Accept as-is" —
+                                     or one --option "<label>" per button. No | at all: commas split, as before.
+  mc ask-robert "question" [--options "a|b"] [--operator] [--wait <min>]   (in a Desk TERMINAL; ≤1000 chars) ask Robert; he
                                      answers what is routine and puts the rest on the operator's phone with his
                                      recommendation. Blocks until answered (default --wait 15)
                                      Inside a Lead's worker this behaves as 'mc ask-lead' — pass
                                      --robert to go over your Lead's head anyway
-  mc ask-lead "question" [--options "a,b"] [--wait <min>]   (in a Lead's WORKER; ≤1000 chars) ask your own Lead: it
+  mc ask-lead "question" [--options "a|b"] [--wait <min>]   (in a Lead's WORKER; ≤1000 chars) ask your own Lead: it
                                      knows the goal and answers in seconds, and passes up what only
                                      Robert or the operator can settle. Falls back to Robert if it
                                      does not answer, or ends. Default --wait 10
@@ -558,7 +561,7 @@ const HELP = `mc — Mission Control backlog CLI
                                      chronos.send(data) sends anything short of the answer, chronos.state.get/set
                                      keeps its JSON; or no code: <button data-chronos-submit='{"pick":"B"}'>,
                                      <form data-chronos-submit>. Style with the Desk's var(--ink) var(--accent)…
-  mc artifact ask <page.html|-> "question" [--options "a,b"] [--title T] [--wait <min>] [--robert]
+  mc artifact ask <page.html|-> "question" [--options "a|b"] [--title T] [--wait <min>] [--robert]
                                      ask the operator WITH a page: he clicks/fills it in the Desk and you get
                                      what the page submitted (JSON) — same park & resume as mc ask. Default
                                      --wait 15; --robert lets Robert take it first (he answers in words)
@@ -1272,6 +1275,22 @@ const ASK_MAX = 1000;
 function askCap(question) {
   if (question.length > ASK_MAX)
     die(`question is ${question.length} chars; max ${ASK_MAX} — put the detail in a memo or your Focus feed and ask the short version`);
+}
+// The answer buttons of `mc ask`, `mc ask-robert`/`ask-lead` and `mc artifact ask`. A label keeps its
+// commas: `--options "Fix first, then switch (rec)|Accept as-is"` splits on `|` only, and each
+// `--option "<label>"` is one button as written. `--options` with no `|` still splits on commas
+// ("sí,no,más tarde"), as it always has — that form is what cut "Fix first, then switch (rec)" in two,
+// with the recommendation on the fragment. Same caps as NewAskSchema, said in one plain line.
+const OPTION_MAX = 80, OPTIONS_MAX = 6;
+function askOptions(multi) {
+  const given = (k) => (multi[k] || []).map(String).filter((v) => v !== "true");
+  const labels = [...given("options").flatMap((v) => v.split(v.includes("|") ? "|" : ",")), ...given("option")]
+    .map((s) => s.trim()).filter(Boolean);
+  if (!labels.length) return undefined;
+  if (labels.length > OPTIONS_MAX) die(`${labels.length} options; max ${OPTIONS_MAX} — ask with fewer buttons`);
+  const long = labels.find((l) => l.length > OPTION_MAX);
+  if (long) die(`option "${long.slice(0, 40)}…" is ${long.length} chars; max ${OPTION_MAX} — shorten the button and put the detail in the question`);
+  return labels;
 }
 
 (async () => {
@@ -4127,9 +4146,9 @@ function askCap(question) {
     if (cmd === "ask") {
       const runId = process.env.MC_RUN || die("mc ask only works inside a dispatched run");
       const question = pos.slice(1).join(" ");
-      if (!question) die('mc ask needs a question: mc ask "your question" (≤1000 chars) [--options "a,b,c"] [--wait <min>]');
+      if (!question) die('mc ask needs a question: mc ask "your question" (≤1000 chars) [--options "a|b|c"] [--wait <min>]');
       askCap(question);
-      const options = opt.options ? opt.options.split(",").map((s) => s.trim()).filter(Boolean) : undefined;
+      const options = askOptions(multi);
       const waitMin = opt.wait != null ? Number(opt.wait) : 5;
       const a = await req("POST", "/asks", { run_id: runId, question, options, wait_min: waitMin });
       const id8 = a.id.slice(0, 8);
@@ -4282,9 +4301,9 @@ function askCap(question) {
         process.env.MC_SESSION ||
         die(`mc ${cmd} only works inside a Desk terminal (MC_SESSION is set by the daemon)`);
       const question = pos.slice(1).join(" ");
-      if (!question) die(`mc ${cmd} needs a question: mc ${cmd} "your question" (≤1000 chars) [--options "a,b"] [--wait <min>]`);
+      if (!question) die(`mc ${cmd} needs a question: mc ${cmd} "your question" (≤1000 chars) [--options "a|b"] [--wait <min>]`);
       askCap(question);
-      const options = opt.options ? opt.options.split(",").map((s) => s.trim()).filter(Boolean) : undefined;
+      const options = askOptions(multi);
       // A Lead answers from the brief it wrote, so it answers fast: 10m is plenty, and the daemon
       // hands the question to Robert by itself if it does not (CHRONOS_LEAD_ASK_FALLBACK_MIN).
       // `--operator`: straight to the operator, past Robert — for what only he can know, above all
@@ -4371,10 +4390,10 @@ function askCap(question) {
       if (sub === "ask") {
         const f = pos[2];
         const question = pos.slice(3).join(" ");
-        if (!f || !question) die('mc artifact ask <page.html|-> "question" [--options "a,b"] [--title T] [--wait <min>]');
+        if (!f || !question) die('mc artifact ask <page.html|-> "question" [--options "a|b"] [--title T] [--wait <min>]');
         if (!process.env.MC_RUN && !process.env.MC_SESSION) die("mc artifact ask only works inside a Desk terminal or a dispatched run");
         const html = await readPage(f);
-        const options = opt.options ? opt.options.split(",").map((x) => x.trim()).filter(Boolean) : undefined;
+        const options = askOptions(multi);
         const waitMin = opt.wait != null ? Number(opt.wait) : 15;
         const a = await req("POST", "/artifacts", {
           title: titleOf(f, html), html, question, options, ...origin(), ...(opt.robert ? { route: "robert" } : {}),

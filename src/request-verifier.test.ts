@@ -319,16 +319,35 @@ test("a draft: its words re-hashed with the ledger's own draftHash and bound; ch
   assert.equal(latestCheck(r3.id, "draft_bound")!.status, "fail");
 });
 
-test("an analysis: the reader judges whether it answers the question and states its sources", async () => {
+test("an analysis: the reader judges whether it answers the question and states its sources — a missing query alone is said with the yes, not sent back", async () => {
   const { s } = world("investigation");
   w.verdict = 'VERDICT {"pass":true,"reasons":["answers it"],"aspects":{"queries":false,"crosscheck":true,"assumptions":true}}';
   handOff(s, { ask: "review", summary: "412 signups last week" });
   const r = reqOf(s);
   const out = await V.verifyRequest(r.id);
   assert.equal(latestCheck(r.id, "matches_request")!.status, "pass");
-  assert.equal(latestCheck(r.id, "queries")!.status, "fail");
+  const q = latestCheck(r.id, "queries")!;
+  assert.equal(q.status, "skip", "not a fail, and never a pass");
+  assert.match(q.note!, /^missing: the queries or sources .* — kept for the operator, not sent back/);
+  assert.equal(out.ready, true, out.reason ?? "");
+  assert.equal(out.told, false);
+  assert.equal(w.told.length, 0, "a checklist item alone costs the terminal no round");
+  const item = L.queueView(undefined).items.find((i) => i.request_id === r.id)!;
+  assert.match(item.line, /checks pass \(not stated: queries\)$/, "the gap is said with the item, as what is missing — not as unchecked");
+  assert.deepEqual(item.verification.gaps.map((g) => g.name), ["queries"]);
+});
+
+test("beside a real miss the figure slots ride the same round, as before: the reader's no is as strict as it was", async () => {
+  const { s } = world("investigation", true, "Inbox: how many signups last week?");
+  w.verdict = 'VERDICT {"pass":false,"reasons":["it counts the week before the one he asked about"],"aspects":{"queries":false,"crosscheck":true,"assumptions":true}}';
+  handOff(s, { ask: "review", summary: "412 signups last week" });
+  const r = reqOf(s);
+  const out = await V.verifyRequest(r.id);
   assert.equal(out.ready, false);
-  assert.match(w.told[0].text, /queries: missing: the queries or sources/);
+  assert.equal(out.told, true);
+  assert.equal(w.told.length, 1);
+  assert.match(w.told[0].text, /round 1 of 2.*matches_request: it counts the week before.*queries: missing: the queries or sources/);
+  assert.deepEqual([latestCheck(r.id, "matches_request")!.status, latestCheck(r.id, "queries")!.status], ["fail", "fail"]);
 });
 
 /** A Slack draft announced by its terminal's hook, its words on file and bound. */
@@ -366,22 +385,26 @@ test("an analysis whose answer states no figures is not sent back for queries, a
   assert.equal(w.told.length, 0, "no rework round for any of them");
 });
 
-test("a numeric answer still owes all three: no query behind its figures is sent back, from a hand-off or a draft", async () => {
+test("a numeric answer still owes all three: what is missing is kept on the card with the yes, from a hand-off or a draft — no round for it", async () => {
   const { s } = world("investigation", true, "Inbox: ask the vendor contact for a cost-report backfill");
   w.verdict = 'VERDICT {"pass":true,"reasons":["answers it"],"aspects":{"queries":false,"crosscheck":true,"assumptions":false}}';
   handOff(s, { ask: "review", summary: "The gap is real: the account's cost is $0/day from the 2nd to the 31st, $310.50 the day before and $455 the day after.", proof: ["the daily cost table, by day"] });
   const r = reqOf(s);
   const out = await V.verifyRequest(r.id);
   assert.match(w.prompts[0], /it states what may be such figures: \$0\/day, \$310\.50, \$455\)/);
-  assert.deepEqual(TRIO.map((name) => latestCheck(r.id, name)!.status), ["fail", "pass", "fail"]);
-  assert.equal(out.ready, false);
-  assert.match(w.told[0].text, /queries: missing: the queries or sources.*assumptions: missing/);
-  // A draft with figures is told just the same.
+  assert.deepEqual(TRIO.map((name) => latestCheck(r.id, name)!.status), ["skip", "pass", "skip"]);
+  assert.equal(out.ready, true, out.reason ?? "");
+  assert.match(L.queueView(undefined).items.find((i) => i.request_id === r.id)!.line, /checks pass \(not stated: queries, assumptions\)$/);
+  // A draft with figures: the same — the reader's no is on file, and the terminal is not sent back for it.
   const d = world("investigation", true, "Inbox: how many migrated accounts got a concession?").s;
   w.verdict = 'VERDICT {"pass":true,"reasons":["answers it"],"aspects":{"queries":false,"crosscheck":false,"assumptions":true}}';
   draftIn(d, "120 of 64.5K migrated accounts got one (0.2%), $180K since 2023.");
-  await V.verifyRequest(reqOf(d).id, { trigger: "draft" });
-  assert.match(w.told[1].text, /queries: missing.*crosscheck: missing/);
+  const rd = reqOf(d);
+  const dout = await V.verifyRequest(rd.id, { trigger: "draft" });
+  assert.deepEqual(TRIO.map((name) => latestCheck(rd.id, name)!.status), ["skip", "skip", "pass"]);
+  assert.match(latestCheck(rd.id, "crosscheck")!.note!, /^missing: a headline number is reproduced .* — kept for the operator/);
+  assert.equal(dout.told, false);
+  assert.equal(w.told.length, 0, "no round for either");
 });
 
 test("figures the reader says are not derived from data: n/a with its reason, never a pass; an n/a without one is not counted", async () => {

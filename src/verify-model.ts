@@ -9,7 +9,7 @@
  * computing, no check command configured, the reader unavailable): it is recorded with its reason
  * and the item is not passed off as checked.
  */
-import { deliveredLinks, type CheckName, type CheckStatus, type Evidence } from "./ledger-model.js";
+import { deliveredLinks, keptMiss, type CheckName, type CheckStatus, type Evidence } from "./ledger-model.js";
 import type { GoalKind } from "./types.js";
 
 export type CheckResult = {
@@ -202,7 +202,8 @@ export function judgeWalkthrough(shown: Array<{ caption: string; shots: Array<{ 
 /**
  * What the reader is asked to judge beyond "does it do what was asked", per work type, as check names.
  * `figures`: owed only by figures the answer derives from data — an answer with none (a cause, a yes/no,
- * a drafted request) has it as `na`, never as a pass (judgeAspects).
+ * a drafted request) has it as `na`, never as a pass (judgeAspects). A miss on these alone does not send
+ * the work back: it is kept on the card (settleRound).
  */
 export const ASPECTS: Partial<Record<GoalKind, Array<{ name: CheckName; ask: string; figures?: boolean }>>> = {
   investigation: [
@@ -237,10 +238,14 @@ const DATE_OR_TIME = [
   /^(?:0?[1-9]|1[0-2])[./](?:19|20)\d{2}$/, // 10.2026
   /^(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\b/, // 20261101, 20261101-20261201
   /^\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}$/, // 4/28/25
+  // A day with no year: 11/16, 10/2, 08-31. Only a month of 10-12 or one written 0x, so 7/7 and 9/12 stay tallies.
+  /^(?:0[1-9]|1[0-2])[/-](?:0?[1-9]|[12]\d|3[01])$/,
   /^\d{1,2}:\d{2}/, // 10:22, 16:20:21Z
   /^\d{1,2}(?:am|pm)$/i, // 9am
   /^\d{10,}(?:\.\d+)?$/, // an epoch or an id: 1700000000.123456
 ];
+/** A commit or an id in hex: 2251155d reads like a count of days. */
+const HEX_ID = /^(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}$/i;
 const TRIM = /^[()[\]{}<>"'“”‘’`*_,;:!?…—–]+|[()[\]{}<>"'“”‘’`*_,;:!?….—–]+$/g;
 const bare = (t: string) => t.replace(TRIM, "").replace(/['’]s$/i, "");
 const word = (t: string | undefined) => (t ?? "").toLowerCase().replace(/[^a-z.]/g, "").replace(/\.$/, "");
@@ -250,10 +255,11 @@ const scrub = (t: string) =>
 
 /**
  * The figures these texts state, in order, at most 8: numbers that are quantities (counts, money, rates,
- * percentages, ranges, ratios) or quantities in words. Not figures: names with digits (R-042, #311, v12),
- * dates and clock times, list markers, a number labelled by the word before it ("step 2", "exit 143"),
- * and a count restated from the request with its article ("the 3 connections" when he asked about "the 3
- * connections"). Pure — it decides only whether there is anything for queries to re-run.
+ * percentages, ranges, ratios) or quantities in words. Not figures: names with digits (R-042, #311, v12, a
+ * commit like 2251155d), dates (a day with no year too: 11/16, 08-31) and clock times, list markers, a
+ * number labelled by the word before it ("step 2", "exit 143"), and a count restated from the request with
+ * its article ("the 3 connections" when he asked about "the 3 connections"). Pure — it decides only
+ * whether there is anything for queries to re-run.
  */
 export function figuresIn(texts: Array<string | null | undefined>, said = ""): string[] {
   // The request's own counts: "<article> <count> <word>", as he said them.
@@ -277,7 +283,7 @@ export function figuresIn(texts: Array<string | null | undefined>, said = ""): s
           continue;
         }
         if (i === 0 && /^\(?\d{1,2}[.)]$/.test(toks[i])) continue; // a list marker
-        if (!QUANTITY.test(t) || DATE_OR_TIME.some((re) => re.test(t))) continue;
+        if (!QUANTITY.test(t) || DATE_OR_TIME.some((re) => re.test(t)) || HEX_ID.test(t)) continue;
         if (/^(?:19|20)\d{2}$/.test(t) && !/^[a-z]{3,}s$/.test(next)) continue; // a year, unless it counts something ("2000 rows")
         // "Oct 2", "11 Nov" ("412 may be low" is no date), "step 2", "9 am".
         if (MONTHS.has(prev) || (MONTHS.has(next) && next !== "may") || LABELS.has(prev) || CLOCK.has(next) || restated) continue;
@@ -464,6 +470,25 @@ export function pickReviewer(
 }
 
 // ───────────────────────────── back to the terminal ─────────────────────────────
+
+/** The slots owed only by figures from data: the analysis three (ASPECTS' `figures`). */
+export const FIGURE_SLOTS: ReadonlySet<CheckName> = new Set(
+  Object.values(ASPECTS).flatMap((list) => (list ?? []).filter((a) => a.figures).map((a) => a.name)),
+);
+
+/**
+ * Whether a pass spends one of the terminal's rounds. A figure slot the reader marks missing (queries,
+ * crosscheck, assumptions) is the reader's checklist, not a gap in what was asked: alone, it does not
+ * send the work back. It stays on the card as a gap said with the yes — `skip`, with what is missing
+ * (ledger-model.ts keptMiss) — never a fail and never a pass. Beside anything else that goes back (the
+ * reader says it does not do what was asked, the critic, a red suite, a code review, or the red team's
+ * `otherLines`), the round is spent anyway and it rides along, as before. Same array back when nothing moves.
+ */
+export function settleRound(results: CheckResult[], otherLines = 0): CheckResult[] {
+  const sent = results.filter((c) => c.status === "fail" && c.tellable);
+  if (!sent.length || otherLines > 0 || sent.some((c) => !FIGURE_SLOTS.has(c.name))) return results;
+  return results.map((c) => (c.status === "fail" && c.tellable ? { ...c, status: "skip" as const, tellable: false, note: keptMiss(c.note) } : c));
+}
 
 export const MAX_ROUNDS = 2;
 

@@ -848,7 +848,7 @@ reviews list|approve|changes|merge   verdict <reviewId> approve|changes
 run list|get   activity   cost   cal   status
 steps declare|start|done|skip                   (worker progress checklist, §5b)
 goal set|done|clear   goal add|list|drop|reopen  (this terminal's finish line, or several — §5d)
-ask "question" [--options a,b]   asks            (mc ask; asks = open asks list)
+ask "question" [--options "a|b"]   asks          (mc ask; asks = open asks list)
 answer <id8> "text"                              (operator/Robert side of mc ask)
 tell <TICKET> "directive"   inbox                (operator/Robert → worker mailbox, §5b)
 inbox add|list|resolve|rank                      (the workspace inbox: Slack triage files here — §5)

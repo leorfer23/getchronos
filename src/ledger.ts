@@ -33,7 +33,7 @@ import { requests, type CheckRow, type DecisionItem, type Deliverable, type Requ
 import { heldBy, holderAsks, isOperatorsAsk } from "./robert-asks.js";
 import { statusOf } from "./term-status.js";
 import {
-  DEFERRED_OPENERS, EXECUTABLE, FINAL_DELIVERABLE, OPEN_STATES, WORK, deliveredLinks, derivePrereqs, expectedChecks, ledgerLines, pickTurn, queueOrder,
+  DEFERRED_OPENERS, EXECUTABLE, FINAL_DELIVERABLE, OPEN_STATES, WORK, deliveredLinks, derivePrereqs, expectedChecks, isKeptMiss, ledgerLines, pickTurn, queueOrder,
   readiness, rollUp, slotsFor, viaOf, wordsOfSession,
   type Action, type Readiness, type AttributionHow, type DeliverableKind, type DeliverableState, type ItemView, type LineRow, type LinkRole, type LiveStepView,
   type LiveTurnView, type Prereq, type TerminalAct, type TerminalView, type TurnLane, type Via,
@@ -987,7 +987,11 @@ export function queueView(ws: string | undefined) {
     };
     const title = titleOf(r, requests.linksFor(r.id));
     const where = ws === undefined && r.workspace_id ? ` in ${wsInfo(r.workspace_id)?.name}` : "";
-    const gaps = rd.gaps.length ? ` (not checked: ${rd.gaps.map((g) => g.name).join(", ")})` : "";
+    // A gap is said with the yes: a slot nobody could check, or one checked and kept here instead of sent back.
+    const unchecked = rd.gaps.filter((g) => !isKeptMiss(g.note)).map((g) => g.name);
+    const kept = rd.gaps.filter((g) => isKeptMiss(g.note)).map((g) => g.name);
+    const said = [unchecked.length ? `not checked: ${unchecked.join(", ")}` : "", kept.length ? `not stated: ${kept.join(", ")}` : ""].filter(Boolean).join("; ");
+    const gaps = said ? ` (${said})` : "";
     const verified = rd.ready ? `checks pass${gaps}` : rd.status === "none" ? "nothing to check" : rd.failed.length || rd.gate_unmet.length || rd.stale || requests.lastVerification(r.id) ? `not ready: ${notReadyLine(rd)}` : "not verified yet";
     const line = i.action === "answer"
       ? `Answer: ${clip(i.label, 160)}${where}`
