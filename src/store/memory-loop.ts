@@ -258,3 +258,73 @@ export const memoryKpis = {
     return db.prepare("DELETE FROM memory_kpis WHERE day < ?").run(day).changes;
   },
 };
+
+// ───────────────────────────── rules on trial ─────────────────────────────
+
+export type TrialStatus = "trial" | "kept" | "reverted";
+
+export interface MemoryTrial {
+  id: string;
+  workspace_id: string;
+  /** memory-tiers entryHash of the rule's prose — how the line is found in the index. */
+  hash: string;
+  text: string;
+  topic: string;
+  /** JSON string[]: the operator's words it answers — the same thing said again means it did not hold. */
+  answers: string | null;
+  /** JSON string[]: the signal and proposal ids it came from. */
+  sources: string | null;
+  run_id: string | null;
+  status: TrialStatus;
+  reason: string | null;
+  /** JSON {recurred, reads, votes_up, votes_down}. */
+  metrics: string | null;
+  started_at: string;
+  ends_at: string;
+  decided_at: string | null;
+}
+
+export const memoryTrials = {
+  add(t: Pick<MemoryTrial, "workspace_id" | "hash" | "text" | "topic" | "started_at" | "ends_at"> & Partial<Pick<MemoryTrial, "answers" | "sources" | "run_id">>): MemoryTrial {
+    const id = randomUUID();
+    db.prepare(
+      `INSERT INTO memory_trials (id,workspace_id,hash,text,topic,answers,sources,run_id,status,started_at,ends_at) VALUES (?,?,?,?,?,?,?,?, 'trial', ?,?)`,
+    ).run(id, t.workspace_id, t.hash, t.text, t.topic, t.answers ?? null, t.sources ?? null, t.run_id ?? null, t.started_at, t.ends_at);
+    return this.get(id)!;
+  },
+  get(id: string): MemoryTrial | undefined {
+    return db.prepare("SELECT * FROM memory_trials WHERE id=?").get(id) as MemoryTrial | undefined;
+  },
+  /** ONE workspace, newest first; optionally one status. */
+  list(workspace_id: string, f: { status?: TrialStatus; limit?: number } = {}): MemoryTrial[] {
+    if (!workspace_id) return [];
+    return db.prepare(`SELECT * FROM memory_trials WHERE workspace_id=? ${f.status ? "AND status=?" : ""} ORDER BY started_at DESC, rowid DESC LIMIT ?`)
+      .all(...(f.status ? [workspace_id, f.status] : [workspace_id]), Math.max(1, Math.min(1000, f.limit ?? 200))) as MemoryTrial[];
+  },
+  /** Workspaces with a rule on trial — what the judge walks. */
+  workspacesOnTrial(): string[] {
+    return (db.prepare("SELECT DISTINCT workspace_id FROM memory_trials WHERE status='trial'").all() as { workspace_id: string }[]).map((r) => r.workspace_id);
+  },
+  /** Rules put on trial in ONE workspace since `since` (ISO) — the daily cap counts these. */
+  startedSince(workspace_id: string, since: string): number {
+    return (db.prepare("SELECT COUNT(*) n FROM memory_trials WHERE workspace_id=? AND started_at >= ?").get(workspace_id, since) as { n: number }).n;
+  },
+  /** Verdicts in ONE workspace in [since, until). */
+  decidedIn(workspace_id: string, since: string, until: string): MemoryTrial[] {
+    return db.prepare("SELECT * FROM memory_trials WHERE workspace_id=? AND decided_at >= ? AND decided_at < ? ORDER BY decided_at").all(workspace_id, since, until) as MemoryTrial[];
+  },
+  decide(workspace_id: string, id: string, d: { status: "kept" | "reverted"; reason: string; metrics?: string | null; at: string }): boolean {
+    return db.prepare("UPDATE memory_trials SET status=?, reason=?, metrics=COALESCE(?, metrics), decided_at=? WHERE id=? AND workspace_id=? AND status='trial'")
+      .run(d.status, d.reason.slice(0, 300), d.metrics ?? null, d.at, id, workspace_id).changes > 0;
+  },
+  setMetrics(workspace_id: string, id: string, metrics: string): void {
+    db.prepare("UPDATE memory_trials SET metrics=? WHERE id=? AND workspace_id=?").run(metrics, id, workspace_id);
+  },
+  /** Undo of the pass that started them: they never happened. */
+  remove(workspace_id: string, ids: string[]): number {
+    let n = 0;
+    const st = db.prepare("DELETE FROM memory_trials WHERE id=? AND workspace_id=?");
+    db.transaction(() => { for (const id of ids) n += st.run(id, workspace_id).changes; })();
+    return n;
+  },
+};

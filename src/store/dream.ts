@@ -27,6 +27,10 @@ export interface DreamRun {
   receipt: string | null;
   /** JSON DreamSnapshot — never leaves the daemon except through undo. */
   snapshot: string | null;
+  /** JSON ShownSignals — the signals and retro proposals the bundle showed (migration 175). */
+  signals: string | null;
+  /** JSON PassEval — the eval score before and after this pass, and whether the gate undid it. */
+  eval: string | null;
   error: string | null;
   created_at: string;
   gathered_at: string | null;

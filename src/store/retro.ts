@@ -130,6 +130,14 @@ export const retroProposals = {
     if (f.kind) { where.push("kind = ?"); args.push(f.kind); }
     return db.prepare(`SELECT * FROM retro_proposals WHERE ${where.join(" AND ")} ORDER BY created_at DESC, rowid DESC LIMIT 500`).all(...args) as RetroProposal[];
   },
+  /**
+   * Undo of the memory pass that decided it: back to pending. Only a decision the loop made (`by`) is
+   * reopened — never one from the operator's own hand.
+   */
+  reopen(id: string, workspace_id: string, by: string): boolean {
+    return db.prepare("UPDATE retro_proposals SET status='pending', decided_at=NULL, decided_by=NULL, ref=NULL WHERE id=? AND workspace_id=? AND decided_by=?")
+      .run(id, workspace_id, by).changes > 0;
+  },
   /** pending → approved | dismissed, once. Null when it was not pending any more. */
   decide(id: string, d: { status: "approved" | "dismissed"; by: string; ref?: string | null; text?: string }): RetroProposal | null {
     const r = db.prepare("UPDATE retro_proposals SET status=?, decided_at=?, decided_by=?, ref=?, text=COALESCE(?, text) WHERE id=? AND status='pending'")

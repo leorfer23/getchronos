@@ -361,6 +361,7 @@ const HELP = `mc — Mission Control backlog CLI
   mc memory kpis [--days N] [--json]                      is memory useful here: the daily line (find rate, repeated corrections, rules, tokens, $)
   mc memory eval [--run]                                  the eval set's latest score (hit@1/3/8); --run scores it now (admin)
   mc memory measure [--day YYYY-MM-DD]                    harvest and measure a day now — default today so far (admin)
+  mc memory trials [--limit N]                            rules the daily memory pass is trying here (7 days each), and which it kept or reverted
   mc dream runs [--workspace ID]                          recent dream passes (the twice-daily memory pass) with their receipts
   mc dream undo <run> [--workspace ID]                    put the newest pass back — memos, inbox, archive, clocks
   mc dream run [--workspace ID|slug]                      dream now, outside the 13:00/22:00 slots (admin; no workspace = every active one)
@@ -2868,15 +2869,19 @@ function askOptions(multi) {
           process.exit(1);
         }
         const out = [(dry ? "DRY RUN — nothing written. " : "") + j.receipt];
+        // The eval gate (src/memory-loop.ts): a pass that made memory harder to find was undone before this answered.
+        if (j.undone) out.unshift(`UNDONE by the eval gate — ${j.undone}. Nothing of this pass stands; its signals and proposals wait for the next one.`);
+        else if (j.eval && j.eval.gated) out.push(`eval hit@3 ${Math.round(j.eval.before * 100)}% → ${Math.round(j.eval.after * 100)}% on ${j.eval.items} items — the pass stands`);
         if (j.writes.length) out.push("writes: " + j.writes.map((w) => `${w.slug} ${w.chars == null ? "(retired)" : w.chars + " chars"}`).join(", "));
         if (j.archived.length) out.push(`archived (${j.archived.length}):\n` + j.archived.slice(0, 40).map((a) => `  - ${a.text.slice(0, 120)} — from ${a.from} · ${a.reason}`).join("\n") + (j.archived.length > 40 ? `\n  …+${j.archived.length - 40} more` : ""));
-        if (!dry) out.push(`undo: mc dream undo ${j.run.slice(0, 8)}`);
+        if (!dry && !j.undone) out.push(`undo: mc dream undo ${j.run.slice(0, 8)}`);
         return console.log(out.join("\n"));
       }
       if (sub === "runs") {
         const r = await req("GET", base + "/runs?limit=" + (Number(opt.limit) || 10));
         if (!r.runs.length) return console.log("(no dream passes yet in this workspace)");
-        return console.log(r.runs.map((x) => `${x.id.slice(0, 8)}  ${x.status.padEnd(10)} ${(x.finished_at || x.created_at).slice(0, 16).replace("T", " ")}  ${x.receipt || x.error || x.slot || ""}`).join("\n"));
+        const ev = (x) => (x.eval && x.eval.gated ? `  · eval ${Math.round(x.eval.before * 100)}→${Math.round(x.eval.after * 100)}%` : "");
+        return console.log(r.runs.map((x) => `${x.id.slice(0, 8)}  ${x.status.padEnd(10)} ${(x.finished_at || x.created_at).slice(0, 16).replace("T", " ")}  ${x.receipt || x.error || x.slot || ""}${ev(x)}`).join("\n"));
       }
       if (sub === "undo") {
         const id = pos[2] || die("dream undo needs a run id (see mc dream runs)");
@@ -2935,6 +2940,20 @@ function askOptions(multi) {
         return console.log(out.join("\n"));
       }
       die("retro: unknown subcommand " + sub + " (show|runs|run|context|apply)");
+    }
+    if (cmd === "memory" && pos[1] === "trials") {
+      // Rules on trial (src/memory-trial.ts): read-only — the loop keeps or reverts each on day 7.
+      const wsId = opt.workspace || process.env.MC_WORKSPACE;
+      if (!wsId) die("memory trials needs --workspace or MC_WORKSPACE — memory is workspace-walled");
+      const r = await req("GET", "/workspaces/" + wsId + "/memory/trials?limit=" + (Number(opt.limit) || 30));
+      if (!r.trials.length) return console.log("(no rules tried here yet — the daily memory pass puts one on trial when the operator's corrections call for it)");
+      const mark = { trial: "…", kept: "✓", reverted: "✕" };
+      return console.log(r.trials.map((t) => {
+        const m = t.metrics || {};
+        const head = `${mark[t.status] || "·"} ${t.status.padEnd(8)} ${t.started_at.slice(0, 10)}  ${t.text}`;
+        const tail = t.status === "trial" ? `    until ${t.ends_at.slice(0, 10)} · asked again ${m.recurred ?? 0}× · read ${m.reads ?? 0}×` : `    ${t.reason || ""}`;
+        return head + "\n" + tail;
+      }).join("\n"));
     }
     if (cmd === "memory" && (pos[1] === "kpis" || pos[1] === "eval" || pos[1] === "measure")) {
       // Is memory useful to agents here (src/memory-kpis.ts, src/memory-eval.ts).

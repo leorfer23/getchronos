@@ -20,7 +20,7 @@
  * refuses any plan that leaves a memo over its real cap, so the overshoot lives for hours, not weeks.
  *
  * `mc learn` is an inbox (`session-learnings`, never injected): the dream pass (src/dream-pass.ts)
- * triages it into the tree twice a day. `mc remember` writes straight into the tree.
+ * triages it into the tree (daily, when there is enough to file). `mc remember` writes straight into the tree.
  */
 import { notes as store, sessions } from "./store.js";
 import { kv } from "./store/kv.js";

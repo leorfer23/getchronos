@@ -986,6 +986,11 @@ export interface NewNote {
   repo_ids?: string[] | null;
   /** Exact slug (kebab-case) instead of one derived from the title; refused if already taken. */
   slug?: string;
+  /**
+   * Restore a deleted note under the id it had (a memory pass's undo), so what pointed at it — usage
+   * history, eval items — points at it again. Ignored when that id is in use.
+   */
+  restore_id?: string;
 }
 
 export type SkillStatus = "pending" | "active" | "archived";

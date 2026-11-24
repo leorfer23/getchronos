@@ -3153,6 +3153,39 @@ CREATE INDEX IF NOT EXISTS idx_robert_wakes_subject ON robert_wakes(subject);`),
       );`),
   },
 
+  {
+    version: 175,
+    name: "memory loop, close: rules on trial, and what each memory pass took in and how it scored (src/memory-trial.ts, src/memory-loop.ts)",
+    // memory_trials: one row per rule the loop put into a workspace's memory index on a 7-day trial — the
+    //   rule, the operator words it answers (a recurrence check), what it came from, and the verdict:
+    //   trial → kept | reverted. A reverted rule's text is never proposed again in those words.
+    // dream_runs.signals: the signals and retro proposals a pass's bundle showed (JSON), consumed or decided
+    //   when the pass applies, given back when it is undone.
+    // dream_runs.eval: the eval score before and after the pass (JSON) — the gate that undoes a pass that
+    //   makes memory harder to find.
+    // Renumber if parallel work takes 175.
+    up: (db) => db.exec(`
+      CREATE TABLE IF NOT EXISTS memory_trials (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        hash TEXT NOT NULL,
+        text TEXT NOT NULL,
+        topic TEXT NOT NULL,
+        answers TEXT,
+        sources TEXT,
+        run_id TEXT,
+        status TEXT NOT NULL DEFAULT 'trial',
+        reason TEXT,
+        metrics TEXT,
+        started_at TEXT NOT NULL,
+        ends_at TEXT NOT NULL,
+        decided_at TEXT
+      );
+      CREATE INDEX IF NOT EXISTS idx_memory_trials_ws ON memory_trials(workspace_id, status, ends_at);
+      ALTER TABLE dream_runs ADD COLUMN signals TEXT;
+      ALTER TABLE dream_runs ADD COLUMN eval TEXT;`),
+  },
+
 ];
 
 export const LATEST_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;

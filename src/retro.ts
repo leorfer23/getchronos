@@ -11,7 +11,8 @@
  * Per workspace, never one job for several: the numbers are gathered by code here, and only when the
  * operator's own words turned up something to make a rule of does a `retro:<slug>` job run — on that
  * workspace's own Claude profile (runner.ts: ws.config_dir), read-only, writing only through `mc retro
- * apply` into pending proposals. Nothing reaches memory before his tap.
+ * apply` into pending proposals, which the workspace's next daily memory pass takes in (src/dream-pass.ts):
+ * a rule it adopts goes on a 7-day trial (src/memory-trial.ts) — no tap needed.
  *
  * The product workspace (the one holding Chronos's own checkout, else the oldest personal one) goes
  * last: its job also gets every workspace's findings summed — enum → count, nothing else — and may
@@ -106,7 +107,7 @@ export function retroGoal(ws: Workspace, run: RetroRun, product: boolean): strin
     `Weekly self-retro for workspace "${ws.name}" (run ${run.id}). Start with \`mc retro context --run ${run.id}\`, ` +
     `turn the operator's corrections and repeated asks into at most 5 one-line rules (each citing the candidate ids it answers), ` +
     `write the week's notes${product ? `, and draft up to 3 improvement proposals for Chronos from the cross-workspace counts in \`product\`` : ""}, ` +
-    `then \`mc retro apply\` exactly as your instructions say. Read-only: nothing reaches memory until the operator approves on the Desk.`
+    `then \`mc retro apply\` exactly as your instructions say. Read-only: your rules go to this workspace's daily memory pass, which tries each one for 7 days.`
   );
 }
 

@@ -113,7 +113,7 @@ import { addSample, markPushed, proseBrief, proseGuide, saveGuide, startLearning
 import { proseSamples } from "./store/prose.js";
 import { recall, renderRecall } from "./recall.js";
 import { rateRoute, recordRead, recordRecall, sessionFor, usageRoute } from "./memory-usage.js";
-import { evalRoute, kpisRoute, measureRoute } from "./memory-kpis.js";
+import { evalRoute, kpisRoute, measureRoute, trialsRoute } from "./memory-kpis.js";
 import * as dreamRoutes from "./dream-routes.js";
 import * as retroRoutes from "./retro-routes.js";
 import * as inboxRoutes from "./inbox-routes.js";
@@ -2297,6 +2297,8 @@ export function startServer() {
   api.get("/workspaces/:id/memory/kpis", kpisRoute);
   api.post("/workspaces/:id/memory/eval", evalRoute);
   api.post("/workspaces/:id/memory/measure", measureRoute);
+  // The rules the memory loop put on a 7-day trial here, and its verdicts (src/memory-trial.ts).
+  api.get("/workspaces/:id/memory/trials", trialsRoute);
 
   // The dream pass (src/dream-pass.ts): gather one bundle, apply one plan, undo a pass. Walled per
   // workspace in the handlers; `POST /dream/run` (dream now, any slot) is admin-only.

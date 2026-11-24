@@ -1,12 +1,11 @@
 import { CONFIG } from "./config.js";
 import { settingOn } from "./settings.js";
-import { db, dreamRuns, jobs, kv, notes, repos, runs, workspaces } from "./store.js";
+import { dreamRuns, jobs, kv, repos, runs, workspaces } from "./store.js";
 import type { DreamSource } from "./store.js";
 import { dispatch } from "./dispatcher.js";
 import { agentDef, agentPrompt } from "./agent-defs.js";
-import { inboxLines } from "./dream-pass.js";
-import { INBOX_SLUG } from "./memory-tree.js";
-import { WORKLOG_SLUG } from "./worklog.js";
+import { DAILY_USD_CAP, loopReady, loopSpendToday, nextPassBudget, type Readiness } from "./memory-loop.js";
+import { judgeAllTrials } from "./memory-trial.js";
 import { REPO_ROOT } from "./repo-root.js";
 import type { Workspace } from "./types.js";
 
@@ -66,43 +65,16 @@ export function slotDay(slot: string): Date {
 
 // ───────────────────────────── the pass, per workspace ─────────────────────────────
 //
-// At each slot, ONE job per workspace that has had activity since its last pass (src/dream-pass.ts
-// holds what the job does). Never one job for several workspaces: the workspace wall is a security
-// boundary, so each dreamer runs on its own workspace's Claude profile (runner.ts: ws.config_dir),
-// sees only its own memory, and writes only through `mc` → the API, where every cap is enforced.
+// At each slot, ONE job per workspace whose memory loop is ready (src/memory-loop.ts loopReady: at most
+// one pass a day, only on new signal, never while its login is broken), most signal first, until the
+// day's memory budget is spent. src/dream-pass.ts holds what the job does. Never one job for several
+// workspaces: the workspace wall is a security boundary, so each dreamer runs on its own workspace's
+// Claude profile (runner.ts: ws.config_dir), sees only its own memory, and writes only through `mc` →
+// the API, where every cap and the eval gate are enforced.
 
 export const DREAM_KV = "dream.slot";
 /** An open pass younger than this whose job is still queued/running blocks a second dispatch. */
 const OPEN_RUN_HOURS = 3;
-
-export interface ActivitySignals {
-  inbox_lines: number;
-  worklog_changed: boolean;
-  sessions_ended: number;
-  lessons_new: number;
-  usage_rows: number;
-}
-
-/**
- * Anything to dream about? A backlog in the inbox always counts (a 70k inbox drains a chunk per pass
- * even on a quiet day); everything else only counts when it is newer than the last pass.
- */
-export function isActive(s: ActivitySignals): boolean {
-  return s.inbox_lines > 0 || s.worklog_changed || s.sessions_ended > 0 || s.lessons_new > 0 || s.usage_rows > 0;
-}
-
-export function activitySignals(ws: Pick<Workspace, "id">, since: string | null): ActivitySignals {
-  const from = since ?? "";
-  const n = (sql: string, ...args: unknown[]) => (db.prepare(sql).get(...args) as { n: number }).n;
-  const worklog = notes.bySlug(ws.id, WORKLOG_SLUG);
-  return {
-    inbox_lines: inboxLines(notes.bySlug(ws.id, INBOX_SLUG)?.body).length,
-    worklog_changed: !!worklog && worklog.updated_at > from,
-    sessions_ended: n("SELECT COUNT(*) n FROM sessions WHERE workspace_id=? AND ended_at > ?", ws.id, from),
-    lessons_new: n("SELECT COUNT(*) n FROM lessons WHERE workspace_id=? AND created_at > ?", ws.id, from),
-    usage_rows: n("SELECT COUNT(*) n FROM memory_usage WHERE workspace_id=? AND ts > ?", ws.id, from),
-  };
-}
 
 /** Is a pass for this workspace already under way (its job queued or running)? */
 export function passInFlight(workspace_id: string, now = new Date()): boolean {
@@ -123,12 +95,17 @@ export type StartResult = { workspace: string; run?: string; job_run?: string; s
  */
 export function startDream(
   ws: Workspace,
-  opts: { source: DreamSource; slot?: string | null; now?: Date; dispatch?: typeof dispatch },
+  opts: { source: DreamSource; slot?: string | null; now?: Date; dispatch?: typeof dispatch; budget?: number | null },
 ): StartResult {
   const now = opts.now ?? new Date();
   if (passInFlight(ws.id, now)) return { workspace: ws.slug, skipped: "a pass is already running" };
-  // Anything still open belonged to a job that ended without applying — this pass supersedes it.
-  for (const r of dreamRuns.open(ws.id)) dreamRuns.patch(r.id, { status: "abandoned", finished_at: now.toISOString() });
+  // Anything still open belonged to a job that ended without applying — this pass supersedes it. Its
+  // job's error is kept on the pass: the job row is reaped within a day, and an auth failure is what
+  // pauses the loop for this workspace (memory-loop.ts loginBroken).
+  for (const r of dreamRuns.open(ws.id)) {
+    const err = r.error ?? (r.run_id ? runs.get(r.run_id)?.error ?? null : null);
+    dreamRuns.patch(r.id, { status: "abandoned", finished_at: now.toISOString(), ...(err ? { error: err.slice(0, 500) } : {}) });
+  }
   const run = dreamRuns.create({ workspace_id: ws.id, source: opts.source, slot: opts.slot ?? null });
   const def = agentDef("dreamer");
   const job = jobs.create({
@@ -151,6 +128,9 @@ export function startDream(
     trigger_type: "manual",
     retry_max: 0, // a failed pass is retried at the next slot anyway — the activity it missed still counts
     timeout_sec: 1800,
+    // A slot pass's share of the day's memory budget, held by the CLI (memory-loop.ts nextPassBudget).
+    // A pass the operator starts by hand has none.
+    max_budget_usd: opts.budget ?? null,
     notify: "failures",
   });
   dreamRuns.patch(run.id, { job_id: job.id });
@@ -163,28 +143,43 @@ export function startDream(
   return { workspace: ws.slug, run: run.id, job_run: d.run_id };
 }
 
-/** Which workspaces a slot dreams for — pure over the signals, so the selection is testable. */
-export function pickActive<W extends Pick<Workspace, "id">>(list: W[], signals: (ws: W) => ActivitySignals): W[] {
-  return list.filter((ws) => isActive(signals(ws)));
+/** Which workspaces a slot dreams for, most signal first — pure over readiness, so the order is testable. */
+export function pickReady<W extends Pick<Workspace, "id">>(list: W[], ready: (ws: W) => Readiness): { ws: W; r: Readiness }[] {
+  return list.map((ws) => ({ ws, r: ready(ws) })).sort((a, b) => Number(b.r.ready) - Number(a.r.ready) || b.r.strength - a.r.strength);
 }
 
-/** One pass per active workspace, now — a slot's body, and `POST /api/dream/run` with no workspace. */
-export function dreamAll(source: DreamSource, slot: string | null, now = new Date()): StartResult[] {
+/**
+ * One pass per ready workspace, now, while the day's memory budget lasts — a slot's body, and `POST
+ * /api/dream/run` with no workspace. A quiet workspace is skipped without a word in the result; a paused
+ * one, or one the budget left out, says so.
+ */
+export function dreamAll(source: DreamSource, slot: string | null, now = new Date(), o: { dispatch?: typeof dispatch; spent?: () => number } = {}): StartResult[] {
   const out: StartResult[] = [];
   const on = workspaces.list().filter((w) => settingOn("memory.dream", w.id));
-  for (const ws of pickActive(on, (w) => activitySignals(w, dreamRuns.lastFinished(w.id)))) {
-    try { out.push(startDream(ws, { source, slot, now })); }
+  const spent = o.spent ?? (() => loopSpendToday(now));
+  for (const { ws, r } of pickReady(on, (w) => loopReady(w, now))) {
+    if (!r.ready) { if (r.paused) out.push({ workspace: ws.slug, skipped: r.reason }); continue; }
+    const usd = spent();
+    const budget = nextPassBudget(usd);
+    if (budget == null) { out.push({ workspace: ws.slug, skipped: `the memory loop's $${DAILY_USD_CAP.toFixed(2)} for today is spent ($${usd.toFixed(2)}) — next slot` }); continue; }
+    try { out.push(startDream(ws, { source, slot, now, dispatch: o.dispatch, budget })); }
     catch (e: any) { out.push({ workspace: ws.slug, error: e?.message ?? String(e) }); }
   }
   return out;
 }
 
-/** Monitor tick: at each dream slot (13:00, 22:00; caught up after sleep), dream every active workspace. */
-export async function maybeDream(): Promise<void> {
-  const slot = dueSlot(DREAM_KV);
+/**
+ * Monitor tick: at each dream slot (13:00, 22:00; caught up after sleep), judge the rules on trial, then
+ * dream every ready workspace.
+ */
+export async function maybeDream(now = new Date()): Promise<void> {
+  const slot = dueSlot(DREAM_KV, now);
   if (!slot) return;
   markSlot(DREAM_KV, slot);
-  const out = dreamAll("slot", slot);
+  const judged = judgeAllTrials(now);
+  const verdicts = Object.entries(judged).filter(([, j]) => j.kept || j.reverted).map(([w, j]) => `${w} ${j.kept} kept, ${j.reverted} reverted`);
+  if (verdicts.length) console.log(`[memory-trial] ${slot}: ${verdicts.join("; ")}`);
+  const out = dreamAll("slot", slot, now);
   if (out.length) {
     const line = out.map((r) => `${r.workspace} ${r.error ? "✗ " + r.error : r.skipped ? "· " + r.skipped : "→ " + r.run?.slice(0, 8)}`);
     console.log(`[dream] ${slot}: ${line.join(", ")}`);

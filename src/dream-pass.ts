@@ -36,10 +36,13 @@ import {
 } from "./store.js";
 import type { DreamRun, MemoryClock, MemoryUsageRow } from "./store.js";
 import { createNote, updateNote, deleteNote, appendNote } from "./notes.js";
+import { memorySignals, memoryTrials } from "./store.js";
+import { retroProposals } from "./store/retro.js";
+import { bundleSignals, parseShown, RULES_PER_DAY, RULES_TOPIC, localDayStart, type BundleSignals, type ShownRef } from "./memory-candidates.js";
 import { guard } from "./guard.js";
 import { isPersonaMemorySlug } from "./agent-memory.js";
 import { similarity, tokens } from "./text-similarity.js";
-import { daysBetween, entryHash, parseMarker, sectionPins, STALE_DAYS, today } from "./memory-tiers.js";
+import { daysBetween, entryHash, parseMarker, sectionPins, STALE_DAYS, today, trialMarker } from "./memory-tiers.js";
 import {
   ARCHIVE_SLUG, BRANCH_CAP, HOT_CAP, HOT_SLUG, INBOX_SLUG, INDEX_CAP, INDEX_SLUG, LINE_CAP, topicSlug,
 } from "./memory-tree.js";
@@ -58,6 +61,14 @@ export const CHUNK_LINES = 120;
 const RELEARN_SIM = 0.5;
 const INHERIT_SIM = 0.5;
 const REASON_CAP = 120;
+/** How long a rule the loop adds stays on trial before it is kept or reverted (src/memory-trial.ts). */
+export const TRIAL_DAYS = 7;
+/** A proposed rule this close to a line already in the index is that line. */
+const SAME_LINE = 0.8;
+/** …and this close to a rule reverted before, the same attempt again — refused. */
+export const NEVER_AGAIN = 0.6;
+/** Who decides what a pass decides: retro proposals, trial verdicts, an automatic undo. */
+export const LOOP_ACTOR = "memory-loop";
 
 const INDEX_SEED =
   "# Memory index\n\nOne line per rule, grouped by topic. `→ memory-x` = details in that memo (`mc memo get memory-x`).\n";
@@ -65,7 +76,7 @@ const ARCHIVE_SEED =
   "# Memory archive\n\nCold tier: everything the dream pass took out of this workspace's memory, with where it came from " +
   "and why. Never injected — `mc recall` finds it. Recovery is copy back (or `mc dream undo <run>`).\n";
 const INBOX_SEED =
-  "# Session learnings\n\nInbox of durable facts from agent sessions. The dream pass triages it into the memory tree twice a day.\n";
+  "# Session learnings\n\nInbox of durable facts from agent sessions. The daily memory pass triages it into the memory tree.\n";
 
 const sha = (s: string) => createHash("sha256").update(s).digest("hex").slice(0, 16);
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
@@ -82,6 +93,8 @@ export interface MemLine {
   section: string | null;
   pinned: boolean;
   pointer: string | null;
+  /** A rule the loop put in on trial (`<!--t:DATE-->`): nothing but the loop changes it until day 7. */
+  trial: boolean;
 }
 
 const BULLET_RE = /^\s*[-*]\s+(.*)$/;
@@ -110,7 +123,7 @@ export function memLines(body: string): MemLine[] {
     if (m) prose = m.text.trim();
     const p = POINTER_RE.exec(prose);
     if (p) prose = prose.slice(0, p.index).trim();
-    out.push({ raw, text: prose, hash: entryHash(prose), bullet: !!b, section, pinned: secPinned || m?.tier === "pinned", pointer: p ? p[1] : null });
+    out.push({ raw, text: prose, hash: entryHash(prose), bullet: !!b, section, pinned: secPinned || m?.tier === "pinned", pointer: p ? p[1] : null, trial: !!m?.trial });
   }
   return out;
 }
@@ -274,7 +287,7 @@ export interface DreamBundle {
   index: {
     chars: number;
     body: string;
-    lines: { hash: string; section: string | null; text: string; pointer: string | null; pinned: boolean; days_unreinforced: number | null; uses_30d: number }[];
+    lines: { hash: string; section: string | null; text: string; pointer: string | null; pinned: boolean; trial: boolean; days_unreinforced: number | null; uses_30d: number }[];
   };
   hot: { chars: number; body: string };
   branches: { slug: string; chars: number; over_cap: boolean; lines: number; repo: string | null; uses_30d: number; last_used: string | null; stale_soon: number }[];
@@ -286,6 +299,8 @@ export interface DreamBundle {
   lessons: { id: string; topic: string; rule: string; hits: number; last_fired: string | null; new: boolean }[];
   usage: { recalls_14d: number; top: { label: string | null; kind: string; count: number; last_used: string }[]; misses: { query: string; count: number }[] };
   conflicts: { id: string; a: string; b: string }[];
+  /** What happened since the last pass that memory should learn from, and what may become a rule (memory-candidates.ts). */
+  signals: BundleSignals;
 }
 
 const repoSlug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
@@ -321,7 +336,7 @@ export function dreamContext(ws: Workspace, runId?: string | null, now = new Dat
     const pointed = l.pointer ? tree.branches.get(l.pointer)?.id : undefined;
     const recalled = (usage.get(tree.index?.id ?? "") ?? []).filter((r) => r.kind === "recall_hit" && r.query && queryNames(r.query, l.text)).length;
     return {
-      hash: l.hash, section: l.section, text: l.text, pointer: l.pointer, pinned: l.pinned,
+      hash: l.hash, section: l.section, text: l.text, pointer: l.pointer, pinned: l.pinned, trial: l.trial,
       days_unreinforced: c ? daysBetween(c.reinforced, now) : null, uses_30d: uses(pointed) + recalled,
     };
   });
@@ -351,6 +366,7 @@ export function dreamContext(ws: Workspace, runId?: string | null, now = new Dat
     .sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 25);
   const les = lessonStore.list({ workspace_id: ws.id, state: "active" }).slice(0, 30);
   const rep = usageReport(ws.id, d14, now.getTime());
+  const sig = bundleSignals(ws.id, now);
 
   const bundle: DreamBundle = {
     run: run.id,
@@ -382,8 +398,11 @@ export function dreamContext(ws: Workspace, runId?: string | null, now = new Dat
       misses: rep.misses.slice(0, 15).map((m) => ({ query: m.query, count: m.count })),
     },
     conflicts: openConflicts(ws.id, 5).map((c) => ({ id: c.id.slice(0, 8), a: c.source_text, b: c.target_text })),
+    signals: sig.bundle,
   };
-  dreamRuns.patch(run.id, { status: "gathered", gathered_at: now.toISOString(), chunk: JSON.stringify(chunk.map((l) => l.id)) });
+  dreamRuns.patch(run.id, {
+    status: "gathered", gathered_at: now.toISOString(), chunk: JSON.stringify(chunk.map((l) => l.id)), signals: JSON.stringify(sig.shown),
+  });
   // Workspace-authored text going into a model's context: one guard pass over the serialized bundle
   // would mangle JSON, so guard the free-text bodies that can carry an injection.
   bundle.index.body = guard(bundle.index.body, "dream-bundle index", ws.id);
@@ -413,6 +432,12 @@ export interface DreamPlan {
   inbox?: InboxDecision[];
   reinforce?: { hash: string; by: string }[];
   archive?: { hash: string; reason: string }[];
+  /**
+   * New rules, each answering signals or proposals of this pass's bundle (their ids in `from`). The server
+   * adds each as an index line on a 7-day trial under `topic` (default "Operator rules"); at most what
+   * `signals.rules_left_today` says.
+   */
+  rules?: { rule: string; topic?: string; from: string[] }[];
   note?: string;
 }
 
@@ -431,6 +456,8 @@ export interface DreamStats {
   branches_retired: string[];
   reinforced: number;
   conflicts: number;
+  /** Rules this pass put on trial (counted in rules_added too). */
+  trials: number;
 }
 
 interface NoteWrite { slug: string; title: string; body: string | null; context: boolean; repo_ids?: string[] | null }
@@ -444,6 +471,12 @@ export interface Prepared {
   archive: ArchiveEntry[];
   clocks: { hash: string; reinforced: string; first_seen: string }[];
   conflicts: { inbox: InboxLine; target: MemLine; why: string | null }[];
+  /** Rules going on trial with this pass. */
+  trials: { hash: string; text: string; topic: string; answers: string[]; sources: string[] }[];
+  /** The signals the bundle showed — taken in when the pass applies. */
+  signalIds: string[];
+  /** The retro proposals the bundle showed: a rule answered it (approved), or the pass passed on it (dismissed). */
+  proposals: { id: string; status: "approved" | "dismissed"; ref: string | null }[];
   stats: DreamStats;
   receipt: string;
 }
@@ -477,7 +510,7 @@ export function preparePlan(ws: Workspace, plan: DreamPlan, now = new Date()): P
   // ── bodies: guard first, then check what will actually be stored ──
   const guardBody = (slug: string, body: string) => guard(String(body).replace(/\r\n/g, "\n").trim() + "\n", `dream ${slug}`, ws.id);
   if (typeof plan.hot !== "string") invalid.push("hot is required: rebuild memory-hot from the last 14 days (an empty string clears it)");
-  const newIndex = plan.index == null ? tree.index?.body ?? null : guardBody(INDEX_SLUG, plan.index);
+  let newIndex = plan.index == null ? tree.index?.body ?? null : guardBody(INDEX_SLUG, plan.index);
   const newHot = typeof plan.hot === "string" ? guardBody(HOT_SLUG, plan.hot) : tree.hot?.body ?? "";
   const branchPlan = plan.branches ?? {};
   if (typeof branchPlan !== "object" || Array.isArray(branchPlan)) invalid.push("branches must be an object of slug → body|null");
@@ -505,6 +538,51 @@ export function preparePlan(ws: Workspace, plan: DreamPlan, now = new Date()): P
     newBranches.set(slug, guardBody(slug, body));
     written.push(slug);
   }
+
+  // ── rules on trial are the loop's: the dreamer keeps them verbatim, and marks none by hand ──
+  const trialOld = memLines(tree.index?.body ?? "").filter((l) => l.bullet && l.trial);
+  const planIdx = memLines(newIndex ?? "");
+  const planRaws = new Set(planIdx.map((l) => l.raw.trim()));
+  for (const l of trialOld) {
+    if (!planRaws.has(l.raw.trim())) invalid.push(`memory-index: "${clip(l.text, 60)}" is a rule on trial — keep its line exactly as it is, marker included; the loop keeps or reverts it on day ${TRIAL_DAYS}`);
+  }
+  const trialOldHashes = new Set(trialOld.map((l) => l.hash));
+  for (const l of planIdx) {
+    if (l.bullet && l.trial && !trialOldHashes.has(l.hash)) invalid.push(`memory-index: "${clip(l.text, 60)}" carries a trial marker — only the server puts a rule on trial: propose it in "rules"`);
+  }
+
+  // ── new rules: each answers signals or proposals this pass showed, at most RULES_PER_DAY a day ──
+  const shown = parseShown(run.signals);
+  const rulesIn: unknown[] = plan.rules == null ? [] : Array.isArray(plan.rules) ? plan.rules : (invalid.push("rules must be an array of {rule, topic?, from}"), []);
+  const left = Math.max(0, RULES_PER_DAY - memoryTrials.startedSince(ws.id, localDayStart(now)));
+  if (rulesIn.length > left) caps.push(`at most ${RULES_PER_DAY} new rules a day in this workspace — ${left} left today, the plan has ${rulesIn.length}: keep the ones that cost the operator most`);
+  const reverted = memoryTrials.list(ws.id, { status: "reverted" });
+  const trials: Prepared["trials"] = [];
+  const cited = new Map<string, string>(); // retro proposal id → hash of the rule that answers it
+  rulesIn.forEach((item, i) => {
+    const r = (item ?? {}) as { rule?: unknown; topic?: unknown; from?: unknown };
+    const raw = String(r.rule ?? "");
+    if (/[\r\n]/.test(raw.trim())) invalid.push(`rules[${i}]: one line — no line breaks`);
+    const text = raw.replace(/\s+/g, " ").trim();
+    if (text.length < 12 || text.length > LINE_CAP) invalid.push(`rules[${i}]: ${text.length} chars — a rule is 12–${LINE_CAP} chars, one imperative line`);
+    if (/<!--|→\s*memory-/.test(text)) invalid.push(`rules[${i}]: the rule's words only — no markers or → pointers (the server adds the trial marker)`);
+    const from = Array.isArray(r.from) ? r.from.map((x) => String(x)) : [];
+    if (!from.length) invalid.push(`rules[${i}]: "from" must name the ids (signals.*.id or signals.proposals.*.id) it answers`);
+    const refs: ShownRef[] = [];
+    for (const id of from) { const x = shown.ids[id]; if (x) refs.push(x); else invalid.push(`rules[${i}]: ${id} is not a signal or proposal of this pass's bundle`); }
+    const dup = planIdx.find((l) => l.bullet && similarity(l.text, text) >= SAME_LINE);
+    if (dup) invalid.push(`rules[${i}]: the index already says this ("${clip(dup.text, 60)}") — leave it, or reword that line in the index`);
+    const again = reverted.find((t) => similarity(t.text, text) >= NEVER_AGAIN);
+    if (again) invalid.push(`rules[${i}]: tried before and reverted (${again.reason ?? "no effect"}) — never proposed again in these words; answer it another way, or leave it`);
+    if (trials.some((t) => similarity(t.text, text) >= SAME_LINE)) invalid.push(`rules[${i}]: says what another rule of this plan says — make it one rule`);
+    const topicIn = String(r.topic ?? "").replace(/[#\r\n]+/g, " ").replace(/\s+/g, " ").trim();
+    const topic = (topicIn && !sectionPins(topicIn) ? topicIn : RULES_TOPIC).slice(0, 40);
+    const line = guard(text, "dream rule", ws.id);
+    const hash = entryHash(line);
+    trials.push({ hash, text: line, topic, answers: [...new Set(refs.flatMap((x) => x.texts))].slice(0, 12), sources: refs.map((x) => x.id) });
+    for (const x of refs) if (x.kind === "proposal") cited.set(x.id, hash);
+  });
+  if (trials.length && !invalid.length) newIndex = insertRules(newIndex ?? INDEX_SEED, trials, day);
 
   // ── caps + shape ──
   if (newIndex && newIndex.length > INDEX_CAP) caps.push(`memory-index is ${newIndex.length}/${INDEX_CAP} chars — merge or drop lines, or move detail into branches`);
@@ -597,7 +675,8 @@ export function preparePlan(ws: Workspace, plan: DreamPlan, now = new Date()): P
       if (!l.bullet) continue;
       const c = stamp(l, INDEX_SLUG);
       const age = daysBetween(c.reinforced, now);
-      if (l.pinned || age < INDEX_STALE_DAYS) continue;
+      // A rule on trial is the loop's to keep or revert on day 7, never the clocks' to demote first.
+      if (l.pinned || l.trial || age < INDEX_STALE_DAYS) continue;
       // Stale in the index ≠ wrong: it leaves the always-loaded map for its branch, one hop away.
       drop.add(l.raw);
       const target = l.pointer ?? topicSlug(l.section ?? "general").replace(/-+$/, "");
@@ -693,17 +772,39 @@ export function preparePlan(ws: Workspace, plan: DreamPlan, now = new Date()): P
     branches_retired: retired,
     reinforced,
     conflicts: conflicts.length,
+    trials: trials.length,
   };
   return {
     run, writes, inboxBody, consumed, secrets, archive, clocks: [...nextClocks.values()], conflicts, stats,
+    trials,
+    signalIds: shown.signals,
+    proposals: shown.proposals.map((id) => ({ id, status: cited.has(id) ? "approved" as const : "dismissed" as const, ref: cited.get(id) ?? null })),
     receipt: receiptLine(ws.slug, stats, plan.note),
   };
+}
+
+/**
+ * Put each rule into the index body under its `## topic` (after that section's last line; a new section
+ * at the end when there is none), carrying the trial marker of `day`.
+ */
+export function insertRules(body: string, rules: { text: string; topic: string }[], day: string): string {
+  const lines = body.replace(/\n+$/, "").split("\n");
+  for (const r of rules) {
+    const bullet = `- ${r.text} ${trialMarker(day)}`;
+    const at = lines.findIndex((l) => { const h = HEADING_RE.exec(l.trim()); return !!h && h[1].length === 2 && h[2].toLowerCase() === r.topic.toLowerCase(); });
+    if (at < 0) { lines.push("", `## ${r.topic}`, bullet); continue; }
+    let end = at + 1;
+    while (end < lines.length && !HEADING_RE.test(lines[end].trim())) end++;
+    while (end > at + 1 && !lines[end - 1].trim()) end--;
+    lines.splice(end, 0, bullet);
+  }
+  return lines.join("\n") + "\n";
 }
 
 /** The one line the operator reads: "initech: +3 rules, 2 demoted, 12 archived, 40 inbox triaged (360 left), hot rebuilt (6 threads)". */
 export function receiptLine(slug: string, s: DreamStats, note?: string | null): string {
   const parts = [
-    s.rules_added ? `+${s.rules_added} rule${s.rules_added === 1 ? "" : "s"}` : null,
+    s.rules_added ? `+${s.rules_added} rule${s.rules_added === 1 ? "" : "s"}${s.trials ? ` (${s.trials} on trial)` : ""}` : null,
     s.rules_after !== s.rules_before + s.rules_added ? `${s.rules_before}→${s.rules_after} in index` : null,
     s.demoted ? `${s.demoted} demoted` : null,
     s.archived ? `${s.archived} archived` : null,
@@ -718,13 +819,19 @@ export function receiptLine(slug: string, s: DreamStats, note?: string | null): 
 
 // ───────────────────────────── APPLY + UNDO ─────────────────────────────
 
-interface SnapNote { slug: string; before: { title: string; body: string; context: number; repo_ids: string[] | null } | null; after: string | null }
+interface SnapNote { slug: string; before: { id?: string; title: string; body: string; context: number; repo_ids: string[] | null } | null; after: string | null }
 interface DreamSnapshot {
   notes: SnapNote[];
   inbox_restore: string[];
   archive_block: string | null;
   relations: string[];
   clocks: { hash: string; before: { reinforced: string; first_seen: string } | null }[];
+  /** Rules this pass put on trial (memory_trials ids). */
+  trials?: string[];
+  /** Signals this pass took in. */
+  signals?: string[];
+  /** Retro proposals this pass decided. */
+  proposals?: string[];
 }
 
 function writeNote(ws: Workspace, w: NoteWrite, cur: Note | undefined): string | null {
@@ -754,14 +861,14 @@ export function applyPlan(ws: Workspace, plan: DreamPlan, opts: { dry?: boolean;
 
   const tree = loadTree(ws);
   const byslug = (slug: string) => noteStore.bySlug(ws.id, slug);
-  const snap: DreamSnapshot = { notes: [], inbox_restore: p.consumed.filter((l) => !p.secrets.has(l.id)).map((l) => l.text), archive_block: null, relations: [], clocks: [] };
+  const snap: DreamSnapshot = { notes: [], inbox_restore: p.consumed.filter((l) => !p.secrets.has(l.id)).map((l) => l.text), archive_block: null, relations: [], clocks: [], trials: [], signals: [], proposals: [] };
   const prevClocks = memoryClocks.map(ws.id);
   const touched = new Set<string>();
 
   const tx = db.transaction(() => {
     for (const w of p.writes) {
       const cur = byslug(w.slug);
-      snap.notes.push({ slug: w.slug, before: cur ? { title: cur.title, body: cur.body, context: cur.context, repo_ids: cur.repo_ids ?? null } : null, after: writeNote(ws, w, cur) });
+      snap.notes.push({ slug: w.slug, before: cur ? { id: cur.id, title: cur.title, body: cur.body, context: cur.context, repo_ids: cur.repo_ids ?? null } : null, after: writeNote(ws, w, cur) });
       touched.add(w.slug);
     }
     if (p.inboxBody != null && tree.inbox) updateNote(tree.inbox.id, { body: p.inboxBody });
@@ -785,6 +892,18 @@ export function applyPlan(ws: Workspace, plan: DreamPlan, opts: { dry?: boolean;
       snap.clocks.push({ hash: c.hash, before: before ? { reinforced: before.reinforced, first_seen: before.first_seen } : null });
       memoryClocks.set(ws.id, c.hash, c.reinforced, c.first_seen);
     }
+    // The loop's half: rules on trial from today, the signals this pass took in, the retro proposals it settled.
+    const started = now.toISOString();
+    const ends = new Date(now.getTime() + TRIAL_DAYS * 86_400_000).toISOString();
+    for (const t of p.trials) {
+      const row = memoryTrials.add({ workspace_id: ws.id, hash: t.hash, text: t.text, topic: t.topic, answers: JSON.stringify(t.answers), sources: JSON.stringify(t.sources), run_id: p.run.id, started_at: started, ends_at: ends });
+      snap.trials!.push(row.id);
+    }
+    if (p.signalIds.length) { memorySignals.consume(ws.id, p.signalIds, started); snap.signals = p.signalIds; }
+    for (const d of p.proposals) {
+      // The operator may have tapped it meanwhile: his decision stands, and this one is skipped.
+      if (retroProposals.decide(d.id, { status: d.status, by: LOOP_ACTOR, ref: d.ref })) snap.proposals!.push(d.id);
+    }
     dreamRuns.patch(p.run.id, {
       status: "applied", finished_at: now.toISOString(), receipt: p.receipt,
       stats: JSON.stringify(p.stats), snapshot: JSON.stringify(snap),
@@ -806,7 +925,7 @@ export function applyPlan(ws: Workspace, plan: DreamPlan, opts: { dry?: boolean;
  * been edited since — undo must never overwrite the operator's own later edit. Inbox lines come back
  * (secrets excepted), the archive block leaves, the clocks and conflict rows it wrote are reverted.
  */
-export function undoRun(ws: Workspace, runId: string, now = new Date()): DreamRun {
+export function undoRun(ws: Workspace, runId: string, now = new Date(), o: { by?: string; reason?: string } = {}): DreamRun {
   const run = dreamRuns.get(runId) ?? dreamRuns.list(ws.id, 50).find((r) => r.id.startsWith(runId));
   if (!run || run.workspace_id !== ws.id) throw new DreamError(404, "dream run not found");
   if (run.status !== "applied") throw new DreamError(409, `dream run ${run.id.slice(0, 8)} is ${run.status} — only an applied pass can be undone`);
@@ -825,7 +944,7 @@ export function undoRun(ws: Workspace, runId: string, now = new Date()): DreamRu
       const cur = noteStore.bySlug(ws.id, s.slug);
       if (!s.before) { if (cur) deleteNote(cur.id); continue; }
       if (cur) { updateNote(cur.id, { body: s.before.body, context: !!s.before.context }); continue; }
-      createNote({ workspace_id: ws.id, slug: s.slug, title: s.before.title, body: s.before.body, context: !!s.before.context, repo_ids: s.before.repo_ids });
+      createNote({ workspace_id: ws.id, slug: s.slug, title: s.before.title, body: s.before.body, context: !!s.before.context, repo_ids: s.before.repo_ids, restore_id: s.before.id });
     }
     if (snap.inbox_restore?.length) {
       const inbox = noteStore.bySlug(ws.id, INBOX_SLUG) ?? createNote({ workspace_id: ws.id, slug: INBOX_SLUG, title: "Session learnings", body: INBOX_SEED });
@@ -840,16 +959,23 @@ export function undoRun(ws: Workspace, runId: string, now = new Date()): DreamRu
       if (c.before) memoryClocks.set(ws.id, c.hash, c.before.reinforced, c.before.first_seen);
       else memoryClocks.remove(ws.id, c.hash);
     }
-    dreamRuns.patch(run.id, { status: "undone", undone_at: now.toISOString() });
-    activity.add({ topic: "memory.dream.undo", actor: "operator", workspace_id: ws.id, entity: run.id, detail: `undid: ${run.receipt ?? ""}` });
+    // The pass never happened: its trials go, its signals count as new again, its proposals wait again.
+    if (snap.trials?.length) memoryTrials.remove(ws.id, snap.trials);
+    if (snap.signals?.length) memorySignals.unconsume(ws.id, snap.signals);
+    for (const id of snap.proposals ?? []) retroProposals.reopen(id, ws.id, LOOP_ACTOR);
+    const why = o.reason ? ` — ${clip(o.reason, 160)}` : "";
+    dreamRuns.patch(run.id, { status: "undone", undone_at: now.toISOString(), ...(o.reason ? { receipt: `${run.receipt ?? ""} — undone: ${clip(o.reason, 160)}` } : {}) });
+    activity.add({ topic: "memory.dream.undo", actor: o.by ?? "operator", workspace_id: ws.id, entity: run.id, detail: `undid: ${run.receipt ?? ""}${why}` });
   })();
   return dreamRuns.get(run.id)!;
 }
 
-/** Recent passes for the Desk / `mc dream runs` — never the snapshot (it holds whole memo bodies). */
+/** Recent passes for the Desk / `mc dream runs` — never the snapshot (it holds whole memo bodies) nor the operator words a bundle showed. */
 export function publicRun(r: DreamRun) {
-  const { snapshot: _s, chunk: _c, ...rest } = r;
-  return { ...rest, stats: r.stats ? (JSON.parse(r.stats) as DreamStats) : null };
+  const { snapshot: _s, chunk: _c, signals: _g, eval: ev, ...rest } = r;
+  let evalOut: unknown = null;
+  try { evalOut = ev ? JSON.parse(ev) : null; } catch {}
+  return { ...rest, stats: r.stats ? (JSON.parse(r.stats) as DreamStats) : null, eval: evalOut };
 }
 
 export function workspaceOf(idOrSlug: string): Workspace | undefined {

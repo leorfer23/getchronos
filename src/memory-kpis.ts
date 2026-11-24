@@ -7,7 +7,8 @@
  *   find       eval hit@3 (memory-eval.ts): can an agent searching here find the piece it needed
  *   repeats    the operator's corrections that restate a rule memory already holds, or repeat one he
  *              made in the last 14 days, per 100 terminals read that day
- *   rules      rules that landed that day (and, of the corrections of the last 14 days, how many have none)
+ *   rules      rules that landed that day, with the rules on trial the loop kept or reverted that day
+ *              (memory-trial.ts) — or, before there are any, how many recent corrections still have no rule
  *   tok/spawn  ≈ tokens of memory every agent here carries (agentContext, chars / 3.75)
  *   $          what the memory passes (dream:/retro: jobs) cost that day
  *
@@ -18,7 +19,7 @@
 import type express from "express";
 import { CONFIG } from "./config.js";
 import { checkScope, tokenOk } from "./authz.js";
-import { activity, db, dreamRuns, evalRuns, kv, memoryKpis, memorySignals, workspaces } from "./store.js";
+import { activity, dreamRuns, evalRuns, kv, memoryKpis, memorySignals, memoryTrials, workspaces } from "./store.js";
 import type { KpiRow, MemorySignal } from "./store.js";
 import { agentContext } from "./skills.js";
 import { harvestSignals } from "./memory-signals.js";
@@ -27,6 +28,8 @@ import { clauseSimilarity } from "./retro-scan.js";
 import { parseRefs } from "./memory-eval.js";
 import type { GatherDeps } from "./retro-pass.js";
 import { dueSlot, markSlot } from "./dream.js";
+import { loginBroken, loopSpend } from "./memory-loop.js";
+export { loopSpend, LOOP_JOB_PREFIXES } from "./memory-loop.js";
 import type { Workspace } from "./types.js";
 
 /** The audit's conversion (≈3.75 chars per token); the line says "≈" by writing k with one decimal. */
@@ -37,8 +40,6 @@ export const REPEAT_DAYS = 14;
 export const SAME_CORRECTION = 0.6;
 /** The arrow's left side: this many days back. */
 export const TREND_DAYS = 7;
-/** Jobs that are memory maintenance — their cost is the ledger's $. */
-export const LOOP_JOB_PREFIXES = ["dream:", "retro:"] as const;
 export const MEASURE_KV = "memory.measure.slot";
 export const MEASURED_KV = "memory.measure.day";
 /** How many missed days a late wake catches up. */
@@ -74,16 +75,6 @@ export function addDays(day: string, n: number): string {
 /** ≈ tokens of memory a spawn here carries: the standing block every agent gets (agentContext). */
 export function tokensPerSpawn(workspace_id: string): number {
   return Math.round(agentContext(workspace_id).length / CHARS_PER_TOKEN);
-}
-
-/** What memory maintenance cost in [since, until), metered by the CLI on each run. */
-export function loopSpend(workspace_id: string, since: string, until: string): number {
-  const like = LOOP_JOB_PREFIXES.map(() => "j.name LIKE ?").join(" OR ");
-  const r = db.prepare(
-    `SELECT COALESCE(SUM(r.cost_usd),0) s FROM runs r JOIN jobs j ON j.id = r.job_id
-     WHERE j.workspace_id = ? AND (${like}) AND r.started_at >= ? AND r.started_at < ?`,
-  ).get(workspace_id, ...LOOP_JOB_PREFIXES.map((p) => `${p}%`), since, until) as { s: number };
-  return Math.round(r.s * 100) / 100;
 }
 
 /** Index rules the memory passes added in [since, until). */
@@ -200,7 +191,8 @@ export async function measureDay(ws: Workspace, day: string, o: MeasureOpts = {}
   const spend = loopSpend(ws.id, since, until);
   const rules = rulesAdded(ws.id, since, until);
   const harvest = { signals: sig.added as Record<string, number>, eval: { added: ev.added, seen: ev.seen } };
-  const quiet = !sessions && !pairs.length && !today.length && !spend && !rules;
+  const decided = memoryTrials.decidedIn(ws.id, since, until);
+  const quiet = !sessions && !pairs.length && !today.length && !spend && !rules && !decided.length;
   if (quiet && !o.force) return { row: null, score: null, harvest };
 
   const score = await scoreEval(ws.id, "nightly");
@@ -225,11 +217,19 @@ export async function measureDay(ws: Workspace, day: string, o: MeasureOpts = {}
     rules_waiting: ctr.waiting,
     maintenance_usd: spend,
   };
-  const line = kpiLine(base, trendBase(ws.id, day));
+  const kept = decided.filter((t) => t.status === "kept").length;
+  const reverted = decided.length - kept;
+  const onTrial = memoryTrials.list(ws.id, { status: "trial" }).length;
+  const login = loginBroken(ws.id);
+  const line = kpiLine(base, trendBase(ws.id, day), {
+    rules: decided.length ? `(${kept} kept, ${reverted} reverted)` : onTrial ? `(${onTrial} on trial)` : undefined,
+    tail: login.broken ? ["paused: login broken"] : [],
+  });
   const detail = {
     hit1: score.hit1, hit8: score.hit8, mrr: score.mrr, by_source: score.by_source,
     returned: ev.returned, signals: sig.seen, signals_added: sig.added, eval_added: ev.added,
     sessions_typed: sig.sessions_typed, operator_turns: sig.operator_turns, rules_ruled: ctr.ruled,
+    trials: { kept, reverted, on_trial: onTrial }, paused: login.broken,
   };
   const row = memoryKpis.put({ ...base, line, detail: JSON.stringify(detail) });
   activity.add({ topic: "memory.kpi", actor: "memory", workspace_id: ws.id, entity: day, detail: line });
@@ -341,4 +341,17 @@ export async function measureRoute(req: express.Request, res: express.Response):
   } catch (e: any) {
     res.status(500).json({ error: e?.message ?? String(e) });
   }
+}
+
+/** GET /workspaces/:id/memory/trials — the rules the loop is trying here, and what became of the last ones. */
+export function trialsRoute(req: express.Request, res: express.Response): void {
+  const ws = walled(req, res);
+  if (!ws) return;
+  const parse = (x: string | null) => { try { return x ? JSON.parse(x) : null; } catch { return null; } };
+  res.json({
+    trials: memoryTrials.list(ws.id, { limit: Math.max(1, Math.min(200, Number(req.query?.limit) || 30)) }).map((t) => ({
+      id: t.id, text: t.text, topic: t.topic, status: t.status, reason: t.reason, metrics: parse(t.metrics),
+      started_at: t.started_at, ends_at: t.ends_at, decided_at: t.decided_at,
+    })),
+  });
 }
