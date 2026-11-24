@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { batteryPct, shouldHold, startCaffeinate } from "./caffeinate.js";
+import { batteryPct, powerReport, shouldHold, startCaffeinate } from "./caffeinate.js";
 
 test("batteryPct reads the internal battery's charge from pmset -g ps", () => {
   assert.equal(batteryPct("Now drawing from 'Battery Power'\n -InternalBattery-0 (id=1)\t80%; discharging; 5:01 remaining present: true"), 80);
@@ -40,4 +40,10 @@ test("startCaffeinate: one caffeinate while busy, killed when idle", () => {
   assert.equal(spawned[0].killed, true);
   assert.equal(c.held(), false);
   c.stop();
+});
+
+test("powerReport: on AC or battery, and a battery % only when there is an internal battery", () => {
+  assert.deepEqual(powerReport("Now drawing from 'Battery Power'\n -InternalBattery-0 (id=1)\t80%; discharging; 5:01 remaining present: true"), { ac: false, battery: 80 });
+  assert.deepEqual(powerReport("Now drawing from 'AC Power'\n -InternalBattery-0 (id=1)\t41%; charging; present: true"), { ac: true, battery: 41 });
+  assert.deepEqual(powerReport("Now drawing from 'AC Power'\n"), { ac: true, battery: null }, "a desktop Mac");
 });

@@ -218,6 +218,10 @@ export const CONFIG = {
     // opens still go there). A closed-lid laptop wakes for a few seconds at a time, says hello with an
     // idle machine's numbers — the most headroom of all — and sleeps before the spawn returns. 0 = off.
     hostSettleMs: Math.max(0, Number(process.env.CHRONOS_HOST_SETTLE_MS ?? 120_000) || 0),
+    // Background work (an agent's terminal, a headless run) prefers a computer on steady power — on AC,
+    // or one with no battery — over a laptop on battery, which sleeps the moment its lid closes. The
+    // operator's own terminals are placed as before. off = headroom alone decides, as before.
+    preferPower: !/^(0|off|false|no)$/i.test((process.env.CHRONOS_PLACEMENT_PREFER_POWER ?? "on").trim()),
   },
   // Auto-sync external ticket connectors (clickup/jira) every N minutes (0 = off).
   connectorSyncMin: Number(process.env.CHRONOS_CONNECTOR_SYNC_MIN ?? 30),

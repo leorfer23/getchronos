@@ -24,6 +24,8 @@ env.CHRONOS_SANDBOX_DEFAULT ??= "off";
 env.CHRONOS_QUOTA_GATE ??= "off";
 // A host that links up in a test takes auto-placed work at once; the settle window has its own tests.
 env.CHRONOS_HOST_SETTLE_MS ??= "0";
+// …and power is not read off the Mac running the suite (placement.test.ts covers the preference).
+env.CHRONOS_PLACEMENT_PREFER_POWER ??= "off";
 
 if (!(env.PATH ?? "").startsWith(bin + path.delimiter)) env.PATH = bin + path.delimiter + (env.PATH ?? "");
 // These two default to absolute paths in config.ts, so PATH alone does not reach them.

@@ -179,3 +179,27 @@ test("place(): runs need procs, an egress lock needs the host's proxy, brokered 
   assert.equal(where(req({ gh: true }), cand({ clis: ["claude"] })), "local");
   assert.equal(where(req({ gh: true }), cand()), "m2");
 });
+
+test("a headless run is background work: it stays off a host on battery when the brain is on power", async () => {
+  const { setBrainPowerProbe } = await import("./candidates.js");
+  const { setLoadProbe } = await import("../machine.js");
+  // The brain's own load must not be the test machine's: a calm brain, so only power decides.
+  setLoadProbe(() => ({ load1: 1.2, ncpu: 12, loadPerCore: 0.1, swapUsedMb: 0, swapTotalMb: 0, pressureLevel: 1 }));
+  const was = CONFIG.placement.preferPower;
+  CONFIG.placement.brainReserve = 0;
+  setBrainPowerProbe(() => ({ ac: true, battery: null }));
+  try {
+    CONFIG.placement.preferPower = true;
+    m2.setVitals({ at: Date.now(), cpu: 1, ram: 10, gpu: 0, loadPerCore: 0.05, pressure: 1, swapPct: 0, ncpu: 12, load1: 0.6, swapUsedMb: 0, swapTotalMb: 0, power: { ac: false, battery: 60 } });
+    const p = placeRun(mkJob()) as { host_id: string; reason: string | null };
+    assert.equal(p.host_id, "local");
+    // On AC again: back to the host with room, as before.
+    m2.setVitals({ at: Date.now(), cpu: 1, ram: 10, gpu: 0, loadPerCore: 0.05, pressure: 1, swapPct: 0, ncpu: 12, load1: 0.6, swapUsedMb: 0, swapTotalMb: 0, power: { ac: true, battery: 60 } });
+    CONFIG.placement.brainReserve = 100;
+    assert.equal((placeRun(mkJob()) as { host_id: string }).host_id, "h_m2");
+  } finally {
+    CONFIG.placement.preferPower = was;
+    setBrainPowerProbe(null);
+    setLoadProbe(null);
+  }
+});

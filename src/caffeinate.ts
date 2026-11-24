@@ -1,4 +1,4 @@
-import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { execFile, execFileSync, spawn, type ChildProcess } from "node:child_process";
 
 // The store-free half of awake.ts: hold a `caffeinate -i` assertion while a `busy()` says so. Split out
 // so `chronos host` (src/hostd) can keep ITS Mac awake with the same code — awake.ts reads the brain's
@@ -17,6 +17,30 @@ export function batteryPct(pmsetOutput: string): number | null {
 }
 
 export type Power = { ac: boolean; pct: number | null };
+
+/**
+ * What a computer reports about its power for placement (HOSTS.md → Placement): on AC or not, and the
+ * internal battery's charge — null when it has none (a desktop: a Mac mini never sleeps on a lid).
+ */
+export type PowerReport = { ac: boolean; battery: number | null };
+
+export function powerReport(pmsetOutput: string): PowerReport {
+  return { ac: onAcPower(pmsetOutput), battery: /InternalBattery/.test(pmsetOutput) ? batteryPct(pmsetOutput) : null };
+}
+
+/** `pmset -g ps`, or null when it cannot be read (not macOS, pmset failed): unknown, never a guess. */
+export function readPowerReport(): PowerReport | null {
+  if (process.platform !== "darwin") return null;
+  try { return powerReport(execFileSync("pmset", ["-g", "ps"], { encoding: "utf8", timeout: 5_000 })); } catch { return null; }
+}
+
+/** The same, without blocking the event loop (a host samples it with every vitals frame). */
+export function readPowerReportAsync(): Promise<PowerReport | null> {
+  if (process.platform !== "darwin") return Promise.resolve(null);
+  return new Promise((resolve) => {
+    execFile("pmset", ["-g", "ps"], { encoding: "utf8", timeout: 5_000 }, (err, out) => resolve(err ? null : powerReport(String(out))));
+  });
+}
 
 export function readPower(): Power {
   try {

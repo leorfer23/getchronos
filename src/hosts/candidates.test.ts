@@ -14,7 +14,8 @@ const { hosts, repos, sessions, workspaces } = await import("../store.js");
 const { createTicket, ticketBranch } = await import("../tickets.js");
 const { registerHost } = await import("./index.js");
 const { RemoteHost, VITALS_STALE_MS } = await import("./remote.js");
-const { hostProfiles, placementCandidates, placeRequest, settlingMs, stickyFor } = await import("./candidates.js");
+const { brainPower, hostProfiles, placementCandidates, placeRequest, setBrainPowerProbe, settlingMs, stickyFor } = await import("./candidates.js");
+const { CONFIG } = await import("../config.js");
 const { worktreeRootFor } = await import("../worktree-core.js");
 const { PROTOCOL_VERSION } = await import("../hostlink/wire.js");
 
@@ -152,4 +153,34 @@ test("settling: a host whose link came up moments ago sits out auto placement un
 test("the request: hosts that dropped this open are carried as `avoid`", () => {
   assert.deepEqual(placeRequest({ workspace_id: ws.id, avoidHosts: ["h_m2"] }, "operator").avoid, ["h_m2"]);
   assert.equal(placeRequest({ workspace_id: ws.id }, "operator").avoid, undefined);
+});
+
+test("power: a host's vitals carry it into the candidate; the brain's is probed (once a minute) only when the preference is on", () => {
+  m2.setVitals({ at: Date.now(), cpu: 5, ram: 30, gpu: 0, loadPerCore: 0.1, pressure: 1, swapPct: 10, ncpu: 12, load1: 1.2, swapUsedMb: 400, swapTotalMb: 4000, power: { ac: false, battery: 55 } });
+  assert.deepEqual(placementCandidates().find((h) => h.id === "h_m2")!.power, { ac: false, battery: 55 });
+
+  let probes = 0;
+  setBrainPowerProbe(() => { probes++; return { ac: true, battery: 80 }; });
+  const was = CONFIG.placement.preferPower;
+  try {
+    CONFIG.placement.preferPower = false;
+    assert.equal(placementCandidates()[0].power, null, "off: the brain's power is not read at all");
+    assert.equal(probes, 0);
+    CONFIG.placement.preferPower = true;
+    assert.deepEqual(placementCandidates()[0].power, { ac: true, battery: 80 });
+    placementCandidates();
+    assert.equal(probes, 1, "cached");
+    brainPower(Date.now() + 61_000);
+    assert.equal(probes, 2, "re-read after a minute");
+  } finally {
+    CONFIG.placement.preferPower = was;
+    setBrainPowerProbe(null);
+  }
+});
+
+test("the request: an agent's terminal is background work; the operator's is not", () => {
+  assert.equal(placeRequest({ workspace_id: ws.id }, "robert").background, true);
+  assert.equal(placeRequest({ workspace_id: ws.id }, "lead:1234abcd").background, true);
+  assert.equal(placeRequest({ workspace_id: ws.id }, "operator").background, false);
+  assert.equal(placeRequest({ workspace_id: ws.id }, "").background, false);
 });

@@ -144,11 +144,13 @@ function request(job: Pick<Job, "name" | "backend" | "workspace_id" | "sandbox">
     // Never past a host's own admission: a run is an agent's work, not the operator's hand.
     opened_by: "agent",
     fresh: !sticky,
+    // A headless run is background work: it prefers a computer on steady power (placement.ts powerTier).
+    background: true,
   };
 }
 
 function decide(req: PlaceRequest): Placement {
-  return place({ req, hosts: placementCandidates(), cfg: CONFIG.machine, reserve: CONFIG.placement.brainReserve, mode: CONFIG.placement.mode });
+  return place({ req, hosts: placementCandidates(), cfg: CONFIG.machine, reserve: CONFIG.placement.brainReserve, mode: CONFIG.placement.mode, preferPower: CONFIG.placement.preferPower });
 }
 
 /** A sticky run refused on its host: say so, and log a policy refusal as the violation it is. */

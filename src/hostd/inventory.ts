@@ -15,6 +15,7 @@ import { refreshProfiles } from "../config.js";
 import { grokSignedIn } from "../backends/grok-auth.js";
 import { detectOriginUrl } from "../repo-git.js";
 import { machineLoad, readVitals, swapPctOf } from "../machine.js";
+import { readPowerReportAsync } from "../caffeinate.js";
 import { REPO_ROOT } from "../repo-root.js";
 import { PROTOCOL_VERSION, type CheckoutInfo, type CliInfo, type GhAuthInfo, type Hello, type HostInstall, type HostVitals, type Inventory, type ProfileInfo } from "../hostlink/wire.js";
 import { checkNode } from "../../bin/host-core.mjs";
@@ -304,7 +305,7 @@ export async function buildHello(hostId: string, name = os.hostname().replace(/\
 
 /** One vitals frame: the Desk header's CPU/RAM/GPU plus the governor's load and memory signals. */
 export async function sampleHostVitals(): Promise<HostVitals> {
-  const [{ vitals }, load] = [await readVitals(), machineLoad()];
+  const [{ vitals }, load, power] = [await readVitals(), machineLoad(), await readPowerReportAsync()];
   const swap = swapPctOf(load);
   return {
     at: vitals.at,
@@ -318,6 +319,8 @@ export async function sampleHostVitals(): Promise<HostVitals> {
     load1: Math.round(load.load1 * 100) / 100,
     swapUsedMb: load.swapUsedMb == null ? null : Math.round(load.swapUsedMb),
     swapTotalMb: load.swapTotalMb == null ? null : Math.round(load.swapTotalMb),
+    // Protocol 1.7: a laptop on battery is one lid away from sleeping — placement keeps background work off it.
+    ...(power ? { power } : {}),
   };
 }
 

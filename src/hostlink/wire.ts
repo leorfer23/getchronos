@@ -19,7 +19,7 @@
  * and accepts any minor (a newer minor only adds optional fields or frame kinds the other side
  * ignores). Bump major only when an existing frame changes meaning.
  */
-export const PROTOCOL_VERSION = "1.6";
+export const PROTOCOL_VERSION = "1.7";
 // 1.1 (phase 3): hello.live[] carries `exit`/`transcript_offset`; `transcript` carries `offset`/`reset`;
 // brain → host `attach` and `release`. All additive: a 1.0 peer ignores what it does not know.
 // 1.2 (phase 4): vitals carry `ncpu`/`load1`/`swapUsedMb`/`swapTotalMb` (the brain runs the governor's
@@ -38,6 +38,8 @@ export const PROTOCOL_VERSION = "1.6";
 // freezes its work a little before it passes; hello.live[] marks frozen channels (`frozen`); the rpc
 // op `salvage` pushes a moved terminal's unsaved work to `wip/<id8>` and stops it. An older host
 // answers `salvage` "unknown op" and gets a plain kill, as before.
+// 1.7: vitals carry `power` (on AC, battery %, or no battery). Placement prefers a computer on steady
+// power for background work; an older host reports none and is placed as before (power unknown).
 
 /** Binary data frame header: magic(1) kind(1) ch(u32) seq(u64). */
 export const DATA_HEADER_BYTES = 14;
@@ -215,6 +217,11 @@ export type HostVitals = {
   load1?: number;
   swapUsedMb?: number | null;
   swapTotalMb?: number | null;
+  /**
+   * Protocol 1.7: on AC or battery, and the internal battery's charge (null = no battery: a desktop).
+   * Absent = the host did not say (older host, pmset unreadable).
+   */
+  power?: { ac: boolean; battery: number | null };
 };
 export type Capabilities = {
   clis: CliInfo[];
