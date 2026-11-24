@@ -174,6 +174,49 @@ test("write rules: a project writes only its own; the fleet writes no project's;
   assert.equal(w("robert", null, null, { op: "stow" }), null);
 });
 
+test("a workspace the operator marks as his own (kind personal) holds nothing back; a client still does", () => {
+  const OWN_LINE = "MARKER_OWN_WS_LINE_3d9e";
+  const OWN_SECTION = "MARKER_OWN_WS_SECTION_0b42";
+  const CLIENT_LINE = "MARKER_CLIENT_LINE_a71c";
+  const OWN_MEMORY = "MARKER_TOOLSHED_OWN_MEMORY_6f1d";
+  const T = workspaces.create({ slug: "toolshed", name: "Toolshed", kind: "personal", config_dir: path.join(tmp, "cfg-t") } as any);
+  try {
+    const body =
+      `# Memory — robert\n\n## Facts\n- the toolshed daemon restarts at 4am ${OWN_LINE}\n- Initech wants numbers on Mondays ${CLIENT_LINE}\n\n` +
+      `## Toolshed ops\n- deploys go through the self-deploy route ${OWN_SECTION}\n`;
+    assert.deepEqual(mem.heldBack(body, P.id).lines, [`- Initech wants numbers on Mondays ${CLIENT_LINE}`], "only the client's line");
+    mem.rewriteMemory("robert", body);
+    for (const scope of [null, P.id]) {
+      const block = mem.agentMemoryBlock("robert", scope);
+      for (const m of [OWN_LINE, OWN_SECTION]) assert.match(block, new RegExp(m), `${m} missing from the ${scope ? "personal" : "fleet"} prompt`);
+      assert.doesNotMatch(block, new RegExp(CLIENT_LINE), `the client's line in the ${scope ? "personal" : "fleet"} prompt`);
+    }
+    // Writes follow the same line: a fact naming it may go in, one naming a client may not.
+    const w = mem.memoryWriteRefusal;
+    assert.equal(w("robert", null, null, { op: "append", fact: "Toolshed backups run nightly" }), null);
+    assert.equal(w("robert", null, null, { op: "append", fact: "the Acme demo moved" })?.status, 422);
+    // Being the operator's own opens nothing else: its Robert writes only his own memory and carries none of the shared one.
+    assert.equal(w("robert", T.id, null, { op: "append", fact: "prefers mornings" })?.status, 403);
+    mem.rewriteMemory("robert", `# Memory — robert\n\n## Facts\n- ${OWN_MEMORY}\n`, T.id);
+    const own = mem.agentMemoryBlock("robert", T.id);
+    assert.match(own, new RegExp(OWN_MEMORY));
+    for (const m of [OWN_LINE, OWN_SECTION, CLIENT_LINE, OWN_A, OWN_B]) assert.doesNotMatch(own, new RegExp(m), `${m} in Toolshed's own Robert`);
+    assert.doesNotMatch(mem.agentMemoryBlock("robert", null), new RegExp(OWN_MEMORY), "its own memory stays its own");
+    // Marked a client again, it is held again — and the fleet's warm process sees that (its stamp moves).
+    const stamp = mem.agentMemoryStamp("robert");
+    workspaces.update(T.id, { kind: "client" });
+    assert.notEqual(mem.agentMemoryStamp("robert"), stamp);
+    const again = mem.heldBack(body, P.id).lines;
+    for (const m of [OWN_LINE, OWN_SECTION, CLIENT_LINE]) assert.ok(again.some((l) => l.includes(m)), `${m} not held once it is a client`);
+    assert.doesNotMatch(mem.agentMemoryBlock("robert", null), new RegExp(`${OWN_LINE}|${OWN_SECTION}`));
+    assert.equal(w("robert", null, null, { op: "append", fact: "Toolshed backups run nightly" })?.status, 422);
+  } finally {
+    const n = noteOf(T.id);
+    if (n) noteStore.remove(n.id);
+    workspaces.remove(T.id);
+  }
+});
+
 test("over the API: a project's Robert reads and writes his own project's memory only", async () => {
   const route = (ws: string) => `/workspaces/${ws}/agents/robert/memory`;
   const add = await call("POST", route(A.id), asRobert(A.id), { fact: "deploys freeze on Fridays" });

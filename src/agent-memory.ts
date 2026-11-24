@@ -19,10 +19,11 @@
  *
  * That personal note is the one persona memory several workspaces' facts were ever written into:
  * until 2026-11 every Robert, whatever his project, loaded it and wrote back to it. Until the operator
- * moves those facts out, it reaches a prompt minus every section and line that names another
- * workspace (heldBack), a Robert may only append to it — never a fact naming another workspace — and
+ * moves those facts out, it reaches a prompt minus every section and line that names another client
+ * workspace (heldBack), a Robert may only append to it — never a fact naming a client workspace — and
  * nothing rewrites or stows it while it still holds such lines (memoryWriteRefusal). The data itself
- * is never moved by code: that split is the operator's call.
+ * is never moved by code: that split is the operator's call. A workspace the operator marks as his own
+ * (kind "personal") is no client: naming it holds nothing back.
  *
  * Writes go through the agent itself (POST <memoryRoute>/memory) so recording a fact is one curl
  * mid-conversation, not a thing the operator has to do for them.
@@ -111,15 +112,20 @@ export function agentMemoryNote(agent: string, create = true, wsId: string | nul
   return createNote({ workspace_id: ws.id, title: titleOf(agent), body: SEED(agent, wsId) });
 }
 
-// ───────────── the shared memory, minus what names another workspace ─────────────
+// ───────────── the shared memory, minus what names a client workspace ─────────────
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** Every OTHER workspace's slug and name, lowercased, 3+ characters (shorter ones match too much). */
+/**
+ * Every OTHER client workspace's slug and name, lowercased, 3+ characters (shorter ones match too much).
+ * A workspace of kind "personal" is the operator's own — the shared memory's home, or another he marked
+ * the same way (the one he builds his own tools in, say): it holds no client's data, so naming it holds
+ * nothing back. Only "personal" is exempt: any other kind, or none, counts as a client.
+ */
 function otherWorkspaceWords(homeId: string): string[] {
   const words = new Set<string>();
   for (const w of workspaces.list(true)) {
-    if (w.id === homeId) continue;
+    if (w.id === homeId || w.kind === "personal") continue;
     for (const t of [w.slug, w.slug.replace(/[-_.]+/g, " "), w.name]) {
       const s = String(t ?? "").trim().toLowerCase();
       if (s.length >= 3) words.add(s);
@@ -128,7 +134,7 @@ function otherWorkspaceWords(homeId: string): string[] {
   return [...words];
 }
 
-/** A matcher for any other workspace named as a whole word (any case; spaces in a name match any run of space). */
+/** A matcher for any other client workspace named as a whole word (any case; spaces in a name match any run of space). */
 function otherWorkspaceMatcher(homeId: string): RegExp | null {
   const words = otherWorkspaceWords(homeId);
   if (!words.length) return null;
@@ -136,14 +142,14 @@ function otherWorkspaceMatcher(homeId: string): RegExp | null {
   return new RegExp(`(?<![\\p{L}\\p{N}])(?:${alt})(?![\\p{L}\\p{N}])`, "iu");
 }
 
-/** The first other workspace this text names (the word as written there), or null. */
+/** The first other client workspace this text names (the word as written there), or null. */
 export function namedWorkspace(text: string, homeId: string): string | null {
   const m = otherWorkspaceMatcher(homeId)?.exec(text);
   return m ? m[0] : null;
 }
 
 /**
- * `body` minus every line that names a workspace other than `homeId`, and every section under a heading
+ * `body` minus every line that names a client workspace other than `homeId`, and every section under a heading
  * that does. `held` counts the non-blank lines left out, `lines` are those lines verbatim (what the
  * operator moves to their own projects). The note itself is untouched: this is the view a prompt — or a
  * Robert reading it back — gets of the shared memory.
@@ -179,7 +185,7 @@ export function agentMemoryStamp(agent: string, wsId: string | null = null): str
   const n = agentMemoryNote(agent, false, wsId);
   if (!n) return "";
   if (!isSharedHome({ id: n.workspace_id })) return n.updated_at;
-  // A workspace added or renamed changes what the shared memory holds back, not its timestamp.
+  // A workspace added, renamed or re-kinded changes what the shared memory holds back, not its timestamp.
   const words = createHash("sha256").update(otherWorkspaceWords(n.workspace_id).sort().join("\n")).digest("hex").slice(0, 12);
   return `${n.updated_at}#${words}`;
 }
