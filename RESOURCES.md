@@ -664,6 +664,9 @@ own pool and a local auth story first. A host older than this PR answers "unknow
 - **Out of scope:** the per-client logged-in agent Chromes (ports 9222-9225 via chrome-lazy-mcp — they
   hold Google Workspace logins per client and stay as they are). Cloudflare remote Browser Rendering
   bindings are dropped (the operator's decision).
+  A terminal's preflight (`src/terminal-preflight.ts`) only *checks* a workspace's agent Chrome, from its
+  own settings `desk.agent_chrome_port` / `desk.agent_chrome_label`, and names the start command in the
+  agent's first prompt when it is down; `desk.agent_chrome_autostart` makes the spawn start it instead.
 
 ### Browser knobs
 

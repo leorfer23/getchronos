@@ -198,6 +198,27 @@ export async function syncAgentsMd(repoPath: string, root = process.cwd(), home 
   }
 }
 
+// Claude Code's own subagent worktrees (the Agent tool's `isolation: "worktree"`) live in
+// `<repo>/.claude/worktrees`. A Desk terminal's main checkouts are write-denied with that one path
+// re-granted (sandbox.ts SHARED_CHECKOUT_GRANTS) — but a repo with no `.claude` yet needs a `mkdir
+// <repo>/.claude` first, which the deny refuses: "EPERM: operation not permitted, mkdir
+// '<repo>/.claude'" (2 failed forks, 2026-11). The daemon, outside the sandbox, makes the directory
+// ahead of the spawn, so the re-grant that was already there can be used. It grants nothing new.
+// Excluded locally so the subagent worktrees never show up as untracked files in the checkout.
+// Never throws: a checkout it cannot touch opens a terminal without it.
+export async function ensureClaudeWorktreesDir(checkout: string): Promise<"created" | "noop"> {
+  try {
+    const dir = path.join(checkout, ".claude", "worktrees");
+    if (fs.existsSync(dir) || !fs.existsSync(path.join(checkout, ".git"))) return "noop";
+    fs.mkdirSync(dir, { recursive: true });
+    await gitExcludeLocal(checkout, ".claude/worktrees/");
+    return "created";
+  } catch (e: any) {
+    console.warn(`[terminal] ${checkout}: .claude/worktrees not created:`, e?.message ?? e);
+    return "noop";
+  }
+}
+
 // Install the `mc` agent CLI to ~/.mc/bin (a neutral path the per-workspace sandbox allows). Source
 // of truth is scripts/mc in the repo; copy it out so spawned agents can call `mc` via PATH.
 export function installMcCli(root = process.cwd(), home = os.homedir()) {
