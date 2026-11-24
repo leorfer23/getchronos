@@ -8278,9 +8278,10 @@ qs("#jobs-close").onclick = () => closeJobs();
 // ── memory ───────────────────────────────────────────────────────────────────────────────────
 // The workspace's memory as the tree agents see it (src/memory-tree.ts): the ★ memory-index trunk,
 // then ★ memory-hot, the memory-<topic> branches under their topics, other ★ memos, the inbox and
-// archive (cold), the rest of the vault, and the last dream passes with an Undo for the newest.
-// One memo open on the right. Caps mirror the daemon's so the meter tells the truth.
-const MEM = { ws: null, notes: [], dreams: [], open: null, dirty: false, fromInbox: null };
+// archive (cold), the rest of the vault, and one log: the last dream passes (Undo on the newest) and the
+// daily memory line (src/memory-kpis.ts — is memory useful to agents here). One memo open on the right.
+// Caps mirror the daemon's so the meter tells the truth.
+const MEM = { ws: null, notes: [], dreams: [], kpis: [], open: null, dirty: false, fromInbox: null };
 const MEM_INDEX = "memory-index", MEM_HOT = "memory-hot", MEM_ARCHIVE = "memory-archive", MEM_INBOX = "session-learnings";
 const MEM_CAP = { "memory-index": 3000, "memory-hot": 1500, branch: 6000, prompt: 8000 };
 const memIsBranch = (n) => /^memory-[a-z0-9-]+$/.test(n.slug) && n.slug !== MEM_INDEX && n.slug !== MEM_HOT && !n.slug.startsWith(MEM_ARCHIVE) && !/^Memory\s+—/.test(n.title);
@@ -8303,6 +8304,8 @@ async function memLoad() {
   catch (e) { MEM.notes = []; toast("memory: " + errMsg(e)); }
   try { MEM.dreams = (await api("/workspaces/" + encodeURIComponent(MEM.ws) + "/dream/runs?limit=5")).runs || []; }
   catch { MEM.dreams = []; }
+  try { MEM.kpis = (await api("/workspaces/" + encodeURIComponent(MEM.ws) + "/memory/kpis?days=3")).rows || []; }
+  catch { MEM.kpis = []; }
 }
 async function memUndoDream(b) {
   if (b.dataset.armed !== "1") { b.dataset.armed = "1"; b.textContent = "↶ Undo — sure?"; setTimeout(() => { if (b.isConnected) { b.dataset.armed = ""; b.textContent = "↶ Undo"; } }, 3000); return; }
@@ -8344,13 +8347,7 @@ function memRender() {
   if (inbox || archive) h += `<div class="grp">Cold · the dream pass files the inbox</div>` + (inbox ? item(inbox) : "") + (archive ? item(archive) : "");
   const rest = MEM.notes.filter((n) => !n.context && n.slug !== MEM_INBOX && n.slug !== MEM_ARCHIVE && !memIsBranch(n));
   if (rest.length) h += `<div class="grp">Other memos · on demand</div>` + rest.map((n) => item(n)).join("");
-  if (MEM.dreams.length) {
-    const newest = MEM.dreams.find((d) => d.status === "applied");
-    h += `<div class="grp">Dreams · 13:00 &amp; 22:00</div>` + MEM.dreams.map((d) =>
-      `<div class="mem-dream${d.status === "undone" ? " undone" : ""}"><span class="t">${esc(age(d.finished_at || d.created_at))} ago · ${esc(d.status)}</span>` +
-      `<span>${esc(d.receipt || d.error || (d.status === "applied" ? "" : "no changes applied"))}</span>` +
-      (newest && d.id === newest.id ? `<button data-undo="${esc(d.id)}">↶ Undo</button>` : "") + `</div>`).join("");
-  }
+  if (MEM.dreams.length || MEM.kpis.length) h += `<div class="grp">Dreams · 13:00 &amp; 22:00</div>` + memLog();
   qs("#mem-tree").innerHTML = h;
   for (const b of qsa("button[data-id]", qs("#mem-tree"))) b.onclick = async () => { if (MEM.dirty) await memSave(); MEM.open = b.dataset.id; MEM.fromInbox = null; memRender(); };
   for (const b of qsa("button[data-topic]", qs("#mem-tree"))) b.onclick = () => { qs("#mem-topic").value = b.dataset.topic; qs("#mem-fact").focus(); };
@@ -8362,6 +8359,21 @@ function memRender() {
   meter.textContent = `In every agent's prompt: ${prompt.toLocaleString()} / ${MEM_CAP.prompt.toLocaleString()} chars` + (prompt > MEM_CAP.prompt ? " — over budget, the index loads first and the rest is cut" : "");
   meter.classList.toggle("over", prompt > MEM_CAP.prompt);
   memEditor();
+}
+// One log, newest first: each dream pass's receipt, and each day's memory line (written after the day
+// ends, so it sorts above that day's passes). The line's arrows run from 7 days earlier to that day.
+function memLog() {
+  const newest = MEM.dreams.find((d) => d.status === "applied");
+  const dream = (d) =>
+    `<div class="mem-dream${d.status === "undone" ? " undone" : ""}"><span class="t">${esc(age(d.finished_at || d.created_at))} ago · ${esc(d.status)}</span>` +
+    `<span>${esc(d.receipt || d.error || (d.status === "applied" ? "" : "no changes applied"))}</span>` +
+    (newest && d.id === newest.id ? `<button data-undo="${esc(d.id)}">↶ Undo</button>` : "") + `</div>`;
+  const kpi = (k) =>
+    `<div class="mem-dream" title="find = can agents find what they need here (eval hit@3) · repeats = corrections that restate a rule memory already holds, or repeat one said before, per 100 terminals · rules = rules that landed · tok/spawn = memory every agent carries · $ = what the memory passes cost. Arrows: 7 days earlier → that day.">` +
+    `<span class="t">${esc(k.day)} · the day in memory</span><span>🧠 ${esc(k.line)}</span></div>`;
+  const dayEnd = (day) => { const [y, m, d] = String(day).split("-").map(Number); return new Date(y, m - 1, d + 1).toISOString(); };
+  return [...MEM.kpis.map((k) => ({ t: dayEnd(k.day), h: kpi(k) })), ...MEM.dreams.map((d) => ({ t: d.finished_at || d.created_at || "", h: dream(d) }))]
+    .sort((a, b) => (a.t < b.t ? 1 : a.t > b.t ? -1 : 0)).map((x) => x.h).join("");
 }
 function memEditor() {
   const ed = qs("#mem-ed");

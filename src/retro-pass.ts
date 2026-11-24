@@ -241,40 +241,58 @@ export interface GatherDeps {
 
 const candidateId = (wsId: string, text: string) => sha(`${wsId}|${normTurn(text)}`).slice(0, 10);
 
-export async function gatherRetro(ws: Workspace, runId: string, deps: GatherDeps = {}): Promise<RetroRun> {
-  const run = retroRuns.get(runId);
-  if (!run || run.workspace_id !== ws.id) throw new RetroError(404, "retro run not found");
-  const { since, until } = run;
+/** One workspace's terminals over a window, read: what the operator said, what the daemon typed, what broke. */
+export interface TerminalsRead {
+  /** The workspace's own terminals live during the window. */
+  rows: Session[];
+  /** His words, cut into clauses: spawn goals he typed, and every typed turn the daemon did not type. */
+  said: Said[];
+  /** Questions agents asked him in Claude Code's question dialog, with his answers. */
+  asks: { session_id: string; at: number; question: string; answer: string }[];
+  injected: Partial<Record<InjectKind, number>>;
+  toolErrors: Partial<Record<ToolErrorClass, number>>;
+  apiErrors: Partial<Record<ApiErrorClass, number>>;
+  /** Terminals an infra interruption hit. */
+  hit: Set<string>;
+  read: number;
+  skipped: number;
+  typedIn: number;
+  operatorTurns: number;
+}
+
+/**
+ * Read one workspace's terminals over [since, until): through its own `sessions` rows (the wall), their
+ * claude transcripts (headless runs, other CLIs and cloud agents skipped), every typed turn told apart
+ * — the operator's, or a line the daemon typed (turn-source.ts). The weekly retro and the daily memory
+ * harvest (src/memory-signals.ts) both read terminals through here.
+ */
+export async function readTerminals(ws: Pick<Workspace, "id">, since: string, until: string, deps: GatherDeps = {}): Promise<TerminalsRead> {
   const win = { since: Date.parse(since), until: Date.parse(until) };
   const locate = deps.locate ?? ((s: Session) => transcriptFor(s.id));
   const scan = deps.scan ?? scanTranscript;
 
-  // The wall: this workspace's own rows. Anything live during the week, including terminals opened before it.
+  // The wall: this workspace's own rows. Anything live during the window, including terminals opened before it.
   const ids = db.prepare(
     "SELECT id FROM sessions WHERE workspace_id = ? AND created_at < ? AND (ended_at IS NULL OR ended_at >= ?) ORDER BY created_at LIMIT 400",
   ).all(ws.id, until, since) as { id: string }[];
   const rows = ids.map((r) => sessions.get(r.id)).filter((s): s is Session => !!s && s.workspace_id === ws.id);
 
-  const injected: Partial<Record<InjectKind, number>> = {};
-  const toolErrors: Partial<Record<ToolErrorClass, number>> = {};
-  const apiErrors: Partial<Record<ApiErrorClass, number>> = {};
-  const said: Said[] = [];
-  const hit = new Set<string>();
-  let read = 0, skipped = 0, typedIn = 0, operatorTurns = 0;
+  const out: TerminalsRead = { rows, said: [], asks: [], injected: {}, toolErrors: {}, apiErrors: {}, hit: new Set(), read: 0, skipped: 0, typedIn: 0, operatorTurns: 0 };
+  const { said, injected, toolErrors, apiErrors, hit } = out;
 
   for (const s of rows) {
     // His spawn goal is his own words even though the seed that carried it is the daemon's.
     if (s.created_by === "operator" && s.spawn_goal && s.created_at >= since && s.created_at < until)
       for (const c of clauses(s.spawn_goal)) said.push({ text: c, session_id: s.id, at: Date.parse(s.created_at), line: s.spawn_goal });
-    if (s.cloud_agent_id || s.backend !== "claude-code") { skipped++; continue; }
+    if (s.cloud_agent_id || s.backend !== "claude-code") { out.skipped++; continue; }
     let raw: RawScan;
     try {
       const file = locate(s);
-      if (!file) { skipped++; continue; }
+      if (!file) { out.skipped++; continue; }
       raw = await scan(file, win);
-    } catch { skipped++; continue; } // a transcript that cannot be read is one terminal not counted, never a lost week
-    if (raw.headless) { skipped++; continue; }
-    read++;
+    } catch { out.skipped++; continue; } // a transcript that cannot be read is one terminal not counted, never a lost week
+    if (raw.headless) { out.skipped++; continue; }
+    out.read++;
     const trail = activity.list({ topic: "session.input", entity: s.id, limit: 1000 }) as { ts: string; detail: string | null }[];
     const seeded = !!(s.spawn_goal || s.ticket_id) && !!s.first_prompt;
     const kinds = classifyTurns(raw.turns, marksFor(s.id, trail), seeded ? textKey(s.first_prompt!) : null);
@@ -285,12 +303,22 @@ export async function gatherRetro(ws: Workspace, runId: string, deps: GatherDeps
       mine++;
       for (const c of clauses(t.text)) said.push({ text: c, session_id: s.id, at: t.at, line: t.text });
     });
-    if (mine) typedIn++;
-    operatorTurns += mine;
+    if (mine) out.typedIn++;
+    out.operatorTurns += mine;
+    for (const a of raw.asks ?? []) out.asks.push({ session_id: s.id, at: a.at, question: a.question, answer: a.answer });
     for (const [k, v] of Object.entries(raw.toolErrors)) bump(toolErrors, k as ToolErrorClass, v);
     for (const [k, v] of Object.entries(raw.apiErrors)) bump(apiErrors, k as ApiErrorClass, v);
     if (raw.apiErrors.network) hit.add(s.id);
   }
+  return out;
+}
+
+export async function gatherRetro(ws: Workspace, runId: string, deps: GatherDeps = {}): Promise<RetroRun> {
+  const run = retroRuns.get(runId);
+  if (!run || run.workspace_id !== ws.id) throw new RetroError(404, "retro run not found");
+  const { since, until } = run;
+  const win = { since: Date.parse(since), until: Date.parse(until) };
+  const { rows, said, injected, toolErrors, apiErrors, hit, read, skipped, typedIn, operatorTurns } = await readTerminals(ws, since, until, deps);
 
   // The verifier's rounds, aspects and the generic ones (only the catch-all reader verdict failed).
   const rounds = verifierWeek(ws.id, since, until);

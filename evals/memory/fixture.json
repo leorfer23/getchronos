@@ -1,0 +1,43 @@
+{
+  "about": "A made-up workspace (a small web + data team) for the memory eval in CI. Nothing here comes from a real workspace: the real eval sets are harvested per workspace into the DB and never leave it.",
+  "notes": [
+    { "slug": "memory-index", "context": true, "body": "# Memory index\n\nOne line per rule, grouped by topic. `→ memory-x` = details in that memo (`mc memo get memory-x`).\n\n## Deploy\n- Deploy only with scripts/release.sh, never by hand → memory-deploy\n\n## Data\n- Orders live in analytics.orders_v2; never query the raw events table → memory-warehouse\n\n## Comms\n- Only draft Slack messages; never send them → memory-comms\n" },
+    { "slug": "memory-deploy", "body": "# Memory: deploy\n\n- Deploy only with scripts/release.sh; it builds, tags and pushes in one step\n- Ship to staging first and wait for the smoke check before production\n- Roll back a bad deploy with scripts/release.sh --rollback <tag>\n- The deploy window is Tuesday and Thursday mornings\n" },
+    { "slug": "memory-warehouse", "body": "# Memory: warehouse\n\n- Orders: analytics.orders_v2 (one row per order, UTC timestamps)\n- Payments: analytics.payments_ledger, joined to orders on order_id\n- Refunds: analytics.refunds, never netted inside payments_ledger\n- Every warehouse timestamp is UTC; convert in the report, not in SQL views\n" },
+    { "slug": "memory-comms", "body": "# Memory: comms\n\n- The weekly update goes to the customer channel as a draft for the operator to send\n- Slack drafts are three to five short lines, no emojis, the number first\n" },
+    { "slug": "memory-testing", "body": "# Memory: testing\n\n- Run npm test before opening a pull request; the pre-push hook is off\n- Browser end-to-end tests run in CI only, never on the laptop\n" },
+    { "slug": "memory-auth", "body": "# Memory: auth\n\n- API tokens rotate monthly through the vault; ask the operator for a fresh one\n- Never paste a token into a ticket, a memo or a chat\n" },
+    { "slug": "memory-migrations", "body": "# Memory: migrations\n\n- Flyway migrations are numbered and never edited after merge; add a new one instead\n" },
+    { "slug": "runbook-queue", "body": "# Queue runbook\n\n- Restart the queue worker before reindexing search, or the reindex stalls\n" }
+  ],
+  "skills": [
+    { "name": "release-zip", "description": "build and upload the release zip to the shared folder" },
+    { "name": "backfill-orders", "description": "re-run the orders backfill for a date range and check row counts" }
+  ],
+  "lessons": [
+    { "rule": "Run the parity check before every template migration", "topic": "build" }
+  ],
+  "sessions": [
+    { "title": "deploy staging fix", "summary": "Fixed the staging deploy: release script failed on a missing tag, re-ran deploy to staging and production after the smoke check." },
+    { "title": "payments reconciliation", "summary": "Reconciled payments against orders for October; the payments ledger had duplicates from a retried webhook." },
+    { "title": "weekly update draft", "summary": "Drafted the weekly customer update in Slack and left it as a draft for the operator." },
+    { "title": "token rotation", "summary": "Rotated the API token for the reporting service after it expired; updated the vault entry." },
+    { "title": "queue stalled", "summary": "The search reindex stalled until the queue worker was restarted." }
+  ],
+  "items": [
+    { "source": "opened", "query": "release script deploy", "expect": ["memory-deploy"] },
+    { "source": "opened", "query": "payments table", "expect": ["memory-warehouse"] },
+    { "source": "rediscovered", "query": "which table for refunds", "expect": ["memory-warehouse"] },
+    { "source": "rediscovered", "query": "roll back a bad deploy", "expect": ["memory-deploy"] },
+    { "source": "ask", "query": "Where should the weekly update go?", "expect": ["memory-comms"] },
+    { "source": "ask", "query": "Are warehouse timestamps UTC or local?", "expect": ["memory-warehouse"] },
+    { "source": "ask", "query": "Can I edit the migration that was merged yesterday?", "expect": ["memory-migrations"] },
+    { "source": "correction", "query": "draft the weekly customer update for slack", "expect": ["memory-comms"] },
+    { "source": "correction", "query": "fix the flaky end-to-end test before the pull request", "expect": ["memory-testing"] },
+    { "source": "opened", "query": "rotate api token", "expect": ["memory-auth"] },
+    { "source": "opened", "query": "restart queue worker reindex", "expect": ["runbook-queue"] },
+    { "source": "opened", "query": "upload release zip", "expect": ["skill:release-zip"] },
+    { "source": "rediscovered", "query": "backfill orders for last week", "expect": ["skill:backfill-orders"] },
+    { "source": "ask", "query": "template migration parity check", "expect": ["lesson:0"] }
+  ]
+}

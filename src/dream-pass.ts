@@ -32,7 +32,7 @@
 import { createHash } from "node:crypto";
 import {
   db, notes as noteStore, repos, tickets, lessons as lessonStore, memoryUsage, memoryRelations,
-  dreamRuns, memoryClocks, workspaces, activity,
+  dreamRuns, memoryClocks, workspaces, activity, NEGATIVE_VOTES,
 } from "./store.js";
 import type { DreamRun, MemoryClock, MemoryUsageRow } from "./store.js";
 import { createNote, updateNote, deleteNote, appendNote } from "./notes.js";
@@ -196,11 +196,14 @@ export function inboxChunk(lines: InboxLine[], chars = CHUNK_CHARS, max = CHUNK_
 
 // ───────────────────────────── evidence + clocks ─────────────────────────────
 
-/** Usage rows since `sinceDay` (YYYY-MM-DD) grouped by the note they touched. */
+/**
+ * Usage rows since `sinceDay` (YYYY-MM-DD) grouped by the note they touched. A stale or wrong vote
+ * (`mc memo rate`) is evidence against a memo, never a use of it: it does not count here.
+ */
 function usageByNote(rows: MemoryUsageRow[]): Map<string, MemoryUsageRow[]> {
   const m = new Map<string, MemoryUsageRow[]>();
   for (const r of rows) {
-    if (r.ref_kind !== "note" || !r.ref) continue;
+    if (r.ref_kind !== "note" || !r.ref || NEGATIVE_VOTES.has(r.kind)) continue;
     (m.get(r.ref) ?? m.set(r.ref, []).get(r.ref)!).push(r);
   }
   return m;

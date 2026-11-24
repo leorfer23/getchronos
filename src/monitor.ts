@@ -14,6 +14,7 @@ import { esc } from "./telegram/api.js";
 import { kb, type Btn } from "./telegram/keyboards.js";
 import { maybeHygiene, reapEphemeralJobs } from "./hygiene.js";
 import { maybeDream } from "./dream.js";
+import { maybeMeasureMemory, pruneMemoryLoop } from "./memory-kpis.js";
 import { maybeRetro } from "./retro.js";
 import { networkUp } from "./net-up.js";
 import { maybeLearnProse } from "./prose.js";
@@ -384,6 +385,7 @@ function maybeRetentionSweep() {
     messages.prune(20_000);
     robertRuns.prune(20_000); // one row per Robert wake turn — a busy day is a few hundred
     pruneMemoryUsage();
+    pruneMemoryLoop();
   } catch (e: any) {
     console.warn("[monitor] retention sweep", e?.message ?? e);
   }
@@ -628,6 +630,9 @@ export function startMonitor() {
       await maybeWeeklyReport();
       await maybeHygiene();
       await maybeDream();
+      // Nightly, caught up after sleep: is memory useful to agents (src/memory-kpis.ts). Reads transcripts
+      // in the background so it never stalls this tick.
+      void maybeMeasureMemory().catch((e) => console.warn("[memory-kpis]", e?.message ?? e));
       // Weekly, caught up after sleep; gathers in the background so a slow week never stalls this tick.
       void maybeRetro({ network: networkUp }).catch((e) => console.warn("[retro]", e?.message ?? e));
       maybeLearnProse();

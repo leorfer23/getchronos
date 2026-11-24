@@ -4,7 +4,9 @@
  * to show it, and what may leave the workspace (findings) is built only from the enums below.
  *
  *   scanTranscript   one claude transcript → its typed turns (still unclassified), tool errors and API
- *                    errors by class. Streams the file; skips a headless (`sdk-cli`) run entirely.
+ *                    errors by class, and the questions its agent asked the operator in Claude Code's
+ *                    question dialog (AskUserQuestion) with his answers. Streams the file; skips a
+ *                    headless (`sdk-cli`) run entirely.
  *   clauses/cluster  the operator's own words → short clauses → groups of the same ask said again.
  *   duplicates       terminals opened on a job another live terminal already had (dup-goal.ts's test).
  */
@@ -86,6 +88,8 @@ export function apiErrorClass(code: string | null | undefined, text: string): Ap
 // ───────────────────────────── one transcript ─────────────────────────────
 
 export interface RawTurn { at: number; text: string; first: boolean }
+/** One question of an AskUserQuestion dialog and the answer it got (an option label, ticks, or his words). */
+export interface RawAsk { at: number; question: string; answer: string }
 export interface RawScan {
   /** An `sdk-cli` transcript: a headless run, not a terminal — nothing in it counts. */
   headless: boolean;
@@ -93,6 +97,31 @@ export interface RawScan {
   turns: RawTurn[];
   toolErrors: Partial<Record<ToolErrorClass, number>>;
   apiErrors: Partial<Record<ApiErrorClass, number>>;
+  /** Answered question dialogs inside the window, in order. Optional: a stub scan may leave it out. */
+  asks?: RawAsk[];
+}
+
+const ASK_TOOL = "AskUserQuestion";
+const ASK_TEXT_CAP = 400;
+/** `"question"="answer"` pairs, as Claude Code writes an answered dialog's tool result. */
+const ANSWER_PAIR_RE = /"((?:[^"\\]|\\.)*)"="((?:[^"\\]|\\.)*)"/g;
+
+/**
+ * The answers of one AskUserQuestion result: the structured copy when the CLI kept it (`toolUseResult
+ * .answers`, question → answer), else the `"question"="answer"` pairs of its text. Nothing parseable →
+ * no pairs: a guess at which question an answer belongs to would make a wrong eval item.
+ */
+export function dialogAnswers(toolUseResult: unknown, text: string): { question: string; answer: string }[] {
+  const out: { question: string; answer: string }[] = [];
+  const answers = (toolUseResult as { answers?: unknown } | null | undefined)?.answers;
+  if (answers && typeof answers === "object" && !Array.isArray(answers)) {
+    for (const [q, a] of Object.entries(answers as Record<string, unknown>)) {
+      if (typeof a === "string" && a.trim()) out.push({ question: q, answer: a });
+    }
+    if (out.length) return out;
+  }
+  for (const m of String(text ?? "").matchAll(ANSWER_PAIR_RE)) if (m[2].trim()) out.push({ question: m[1], answer: m[2] });
+  return out;
 }
 
 const TURN_CAP = 2000;
@@ -119,7 +148,7 @@ function typedTurn(o: any): string | null {
 }
 
 export async function scanTranscript(file: string, win: { since: number; until: number }): Promise<RawScan> {
-  const out: RawScan = { headless: false, turns: [], toolErrors: {}, apiErrors: {} };
+  const out: RawScan = { headless: false, turns: [], toolErrors: {}, apiErrors: {}, asks: [] };
   const tools = new Map<string, { name: string; cmd: string | null }>();
   let sawTyped = false;
   const inWin = (ts: unknown) => {
@@ -149,8 +178,18 @@ export async function scanTranscript(file: string, win: { since: number; until: 
         const t = inWin(o.timestamp);
         if (t === null) continue;
         for (const b of c) {
-          if (b?.type !== "tool_result" || b.is_error !== true) continue;
+          if (b?.type !== "tool_result") continue;
           const tool = tools.get(b.tool_use_id);
+          if (b.is_error !== true) {
+            // An answered question dialog: each question with the answer it got.
+            if (tool?.name === ASK_TOOL) {
+              const text = typeof b.content === "string" ? b.content : textOfBlocks(b.content);
+              for (const qa of dialogAnswers(o.toolUseResult, text)) {
+                out.asks!.push({ at: t, question: qa.question.slice(0, ASK_TEXT_CAP), answer: qa.answer.slice(0, ASK_TEXT_CAP) });
+              }
+            }
+            continue;
+          }
           const k = toolErrorClass(tool?.name ?? null, tool?.cmd ?? null, textOfBlocks(b.content));
           out.toolErrors[k] = (out.toolErrors[k] ?? 0) + 1;
         }
@@ -167,7 +206,7 @@ export async function scanTranscript(file: string, win: { since: number; until: 
     rl.close();
     input.destroy();
   }
-  if (out.headless) return { headless: true, turns: [], toolErrors: {}, apiErrors: {} };
+  if (out.headless) return { headless: true, turns: [], toolErrors: {}, apiErrors: {}, asks: [] };
   return out;
 }
 
