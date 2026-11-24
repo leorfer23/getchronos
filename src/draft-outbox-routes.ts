@@ -23,7 +23,7 @@
 import type express from "express";
 import { z } from "zod";
 import { callerScope } from "./authz.js";
-import { discardDraft, editDraft, gatePass, sendApproved, sendingStatus, viewOf } from "./draft-outbox.js";
+import { discardDraft, editDraft, gatePass, sendApproved, sendingStatus, settleSentElsewhere, viewOf } from "./draft-outbox.js";
 import { ledgerScope, operatorHand } from "./ledger-routes.js";
 import { workspaces } from "./store.js";
 import { drafts, DRAFT_STATES, LIVE_DRAFT_STATES, type DraftState } from "./store/drafts.js";
@@ -38,6 +38,7 @@ const SendSchema = z.object({
   surface: z.enum(["desk", "phone", "bar", "voice", "web"]).nullish(),
   how: z.enum(APPROVAL_HOWS).nullish(),
 });
+const SentElsewhereSchema = z.object({ evidence: z.string().trim().min(3).max(200) });
 const GateSchema = z.object({ gate: z.string().max(200), hash: z.string().max(100), layer: z.enum(["flag", "profile"]) });
 
 /** `?state=` → the states to list; null when it names one that does not exist. */
@@ -91,6 +92,18 @@ export function mountDraftOutboxRoutes(api: express.Router): void {
   api.post("/outbox/:id/discard", (req, res) => {
     if (!operatorHand(req, res)) return;
     const out = discardDraft(String(req.params.id));
+    if (!out.ok) { const { ok: _ok, status, ...body } = out; return res.status(status).json(body); }
+    res.json(out);
+  });
+
+  // The one write that is not his hand: the workspace's own Slack triage closing a draft he already
+  // sent himself. It sends nothing and reaches only its own workspace's waiting Slack drafts.
+  api.post("/outbox/:id/sent-elsewhere", validate(SentElsewhereSchema), (req, res) => {
+    // The workspace's own token (never a Robert's), else his hand.
+    const scope = callerScope(req);
+    const ws = scope && !scope.robert && req.get("x-mc-workspace-token") ? scope.ws : null;
+    if (!ws && !operatorHand(req, res)) return;
+    const out = settleSentElsewhere(String(req.params.id), ws, (req.body as z.infer<typeof SentElsewhereSchema>).evidence);
     if (!out.ok) { const { ok: _ok, status, ...body } = out; return res.status(status).json(body); }
     res.json(out);
   });

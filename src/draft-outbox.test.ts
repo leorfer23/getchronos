@@ -531,3 +531,22 @@ test("a draft says what it answers from its own workspace's inbox — never anot
   assert.equal(O.viewOf(top).destination.hint?.actor, "Ana");
   assert.equal(O.viewOf(O.keepDraft({ workspace_id: A.id, session_id: "s-hint3", kind: "slack", channel: "C0NOBODY01", channel_id: "C0NOBODY01", text: "x" })!).destination.hint, null);
 });
+
+// ── a draft he already sent himself, seen by the workspace's Slack triage ──
+test("sent in Slack: the draft's own workspace closes it with the evidence; nothing is sent; no other workspace or Robert can", async () => {
+  const d = slack(A);
+  const ev = { evidence: "you wrote to Ana at 14:02" };
+  assert.equal((await call("POST", `/outbox/${d.id}/sent-elsewhere`, asB, ev)).status, 404, "another workspace sees nothing");
+  assert.notEqual((await call("POST", `/outbox/${d.id}/sent-elsewhere`, { "x-mc-admin": robertToken(null, "rw", "operator"), "x-mc-operator": "1" }, ev)).status, 200, "not a Robert");
+  assert.equal((await call("POST", `/outbox/${d.id}/sent-elsewhere`, asA, { evidence: "" })).status, 400);
+  assert.equal(drafts.get(d.id)!.state, "open");
+  const r = await call("POST", `/outbox/${d.id}/sent-elsewhere`, asA, ev);
+  assert.equal(r.status, 200);
+  assert.equal(r.json.draft.state, "discarded");
+  assert.equal(r.json.draft.error, O.SENT_ELSEWHERE + "you wrote to Ana at 14:02");
+  assert.equal(sent.length, 0);
+  assert.deepEqual((await call("GET", "/outbox", ADMIN)).json.drafts, [], "gone from the live list");
+  assert.equal((await call("POST", `/outbox/${d.id}/sent-elsewhere`, asA, ev)).status, 409, "once");
+  const e = O.keepDraft({ workspace_id: A.id, run_id: "r-mail", kind: "email", to: "ana@acme.test", subject: "Hi", text: "Hello" } as any)!;
+  assert.equal((await call("POST", `/outbox/${e.id}/sent-elsewhere`, asA, ev)).status, 409, "only Slack");
+});
