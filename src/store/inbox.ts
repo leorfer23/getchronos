@@ -199,6 +199,24 @@ export const inbox = {
       `SELECT * FROM inbox_items ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY ${order} LIMIT @limit`,
     ).all({ workspace_id: filter.workspace_id ?? null, state: filter.state ?? null, limit: filter.limit ?? 200 }) as InboxItem[];
   },
+  /**
+   * The row a Slack draft answers, in the draft's OWN workspace only — so the outbox can say "reply to
+   * Ana: can you check the dashboard" instead of a bare conversation id. Strongest first: the row its
+   * terminal was dispatched from, then the row of that exact thread, then the newest row of that
+   * conversation. Any state: an answered row still names the conversation.
+   */
+  hintFor(workspace_id: string, d: { session_id?: string | null; channel_id?: string | null; thread_ts?: string | null }): InboxItem | undefined {
+    const q = (where: string, params: Record<string, unknown>) => db.prepare(
+      `SELECT * FROM inbox_items WHERE workspace_id=@ws AND source='slack' AND ${where} ORDER BY created_at DESC LIMIT 1`,
+    ).get({ ws: workspace_id, ...params }) as InboxItem | undefined;
+    const chan = (d.channel_id ?? "").trim();
+    // A dispatched row names the draft only when the draft goes where that row came from (or nothing says where).
+    const bySession = d.session_id ? q("dispatched_session=@s", { s: d.session_id }) : undefined;
+    if (bySession && (!chan || !bySession.thread_key || bySession.thread_key.startsWith(chan + ":"))) return bySession;
+    if (!chan) return undefined;
+    if (d.thread_ts) { const t = q("thread_key=@t", { t: `${chan}:${d.thread_ts}` }); if (t) return t; }
+    return q("substr(thread_key, 1, @n)=@pre", { pre: chan + ":", n: chan.length + 1 });
+  },
   /** Unread (`new`) per workspace — the Desk badge. Only the one workspace for a scoped caller. */
   counts(workspace_id?: string | null): Record<string, number> {
     wake();
