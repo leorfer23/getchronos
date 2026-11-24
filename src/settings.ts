@@ -493,6 +493,15 @@ defineSetting({
   options: () => ["off", "merge", "merge+deploy"],
   default: () => "off",
 });
+// Auto-pick (src/autopick.ts): Robert takes the option the agent marked "(recommended)" once you have had
+// five minutes to answer. Workspace-only and operator-only, exactly like robert.ship.
+defineSetting({
+  key: "robert.autopick", group: "Robert", level: "ws", type: "enum",
+  label: "Robert picks the recommended option",
+  help: "Off: every question with options waits for your answer. Reversible: when a question has one option marked \"(recommended)\", its card says \"Robert picks <option> at <time>\" and, unless you answer (or press change) within 5 minutes, Robert checks this workspace's memory and other terminals for a contrary decision and picks it. Never for a send outside, a merge or deploy, a delete, money or credits, a login or credentials, or a product or design call — those always wait for you.",
+  options: () => ["off", "reversible"],
+  default: () => "off",
+});
 defineSetting({
   key: "robert.close_done", group: "Robert", level: "ws", type: "bool",
   label: "Robert closes finished terminals",

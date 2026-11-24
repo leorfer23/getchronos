@@ -24,6 +24,7 @@ import type { Session } from "./types.js";
 import { sweepTriageDeadline } from "./ask-robert.js";
 import { sweepLeadAsks } from "./lead-asks.js";
 import { sweepTerminalPrompts } from "./terminal-prompts.js";
+import { sweepAutopicks } from "./autopick.js";
 import { askManagerWeb } from "./telegram/agent.js";
 import { sayUnprompted } from "./robert-outbox.js";
 import type { RobertStep } from "./robert-steps.js";
@@ -294,6 +295,9 @@ export async function sweepWatches(nowMs = Date.now()): Promise<void> {
     // Same promise for the questions that never became asks: a prompt Robert answered has to be
     // CONFIRMED landed, and one he never touched becomes the operator's card (src/terminal-prompts.ts).
     await sweepTerminalPrompts(nowMs).catch((e) => console.warn("[desk-watch] prompt sweep", e?.message ?? e));
+    // And for the questions with a recommended option whose auto-pick window closed: Robert checks, then
+    // picks or hands it back (src/autopick.ts). Fired in the background — a check is a model turn.
+    await sweepAutopicks(nowMs).catch((e) => console.warn("[desk-watch] autopick sweep", e?.message ?? e));
     for (const s of sessions.watched()) {
       // A terminal that died or was ticked off gets ONE closing report, then the watch lifts itself.
       // Leaving it armed would report on a corpse every ten minutes until someone noticed.

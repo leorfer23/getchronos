@@ -17,6 +17,8 @@ import { notify, esc } from "./telegram/api.js";
 import { kb, type Btn } from "./telegram/keyboards.js";
 import { sayUnprompted } from "./robert-outbox.js";
 import { askMarker, heldBy, isRobertAsk } from "./robert-asks.js";
+import { autopickLine, noteAskAnswered, scheduleAskAutopick } from "./autopick.js";
+import { isLoginCardHead, loginPeers } from "./login-asks.js";
 
 function parseOptions(ask: Ask): string[] {
   try {
@@ -92,6 +94,13 @@ export async function notifyAskCreated(ask: Ask, job: Job | undefined, opts: { d
     return;
   }
 
+  // His from the start: a marked recommendation starts Robert's auto-pick window where the workspace
+  // allows it (autopick.ts), before the card goes out, so the card can say when.
+  scheduleAskAutopick(ask);
+  // Another terminal here already waits on the same sign-in: this one joins that card (login-asks.ts) —
+  // the "? N" list draws them as one, and his answer to it answers all of them. No second phone card.
+  if (!isLoginCardHead(ask)) return;
+
   // It is the operator's from the start, so it is a card in the Desk chat too — the live Ask widget,
   // not a sentence he has to scroll back for. Robert's own asks skip this: his reply already carries
   // the card, in the bubble where he asked.
@@ -116,6 +125,8 @@ export function askCard(ask: Ask, job: Job | undefined, lead?: string): { text: 
   const lines = lead ? [esc(lead)] : [];
   lines.push(`❓ <b>${esc(who)}</b> asks:`, esc(ask.question));
   if (options.length) lines.push(`Options: ${options.map(esc).join(" / ")}`);
+  const auto = autopickLine(ask.id);
+  if (auto) lines.push(esc(auto));
   lines.push(`Free-form: <code>mc answer ${id8} "..."</code>`);
   const rows: Btn[][] = [];
   for (let i = 0; i < options.length; i += 2) {
@@ -169,8 +180,12 @@ export async function answerAsk(
   idOrPrefix: string,
   answerText: string,
   by: string,
-  /** The terminal he typed it into (ask-in-terminal.ts) — that one already has it on screen. */
-  opts: { typedIn?: string } = {},
+  /**
+   * typedIn: the terminal he typed it into (ask-in-terminal.ts) — that one already has it on screen.
+   * autopick: the auto-pick row this answer IS (autopick.ts) — Robert taking the recommended option.
+   * fanout: one of the answers his single answer to a login card hands on (login-asks.ts).
+   */
+  opts: { typedIn?: string; autopick?: string; fanout?: boolean } = {},
 ): Promise<{ ok: true; ask: Ask } | { ok: false; error: string; status?: number }> {
   const cur = resolveAsk(idOrPrefix);
   if (!cur) return { ok: false, error: "ask not found" };
@@ -193,6 +208,8 @@ export async function answerAsk(
   }
   const updated = asks.answer(cur.id, answerText, by);
   if (!updated) return { ok: false, error: `ask already ${cur.status}` };
+  // Somebody answered inside Robert's auto-pick window (or it is the pick itself): the row says which.
+  noteAskAnswered(updated, by, answerText, opts.autopick ?? null);
 
   // A terminal's ask has no run behind it — its `mc ask-robert` is sitting on the long-poll and the
   // bus event below is the whole delivery. Everything from here that touches a run is run-only.
@@ -239,8 +256,9 @@ export async function answerAsk(
   }
 
   // The Telegram callback already confirms in-chat (edits/replies the tapped card) — a second
-  // service-level notice for that same tap would say the same thing twice.
-  if (by !== "telegram") void notifyAnswered(updated, tk).catch((e) => console.error("[asks] telegram confirm failed", e));
+  // service-level notice for that same tap would say the same thing twice. An auto-pick sends its own
+  // (with the way to change it), and the rest of a login card's answers ride on the first one's.
+  if (by !== "telegram" && !opts.autopick && !opts.fanout) void notifyAnswered(updated, tk).catch((e) => console.error("[asks] telegram confirm failed", e));
 
   // Read-only runs (plan:/review:/…) never park and their asks are advisory (a planner's
   // fire-and-forget question, a reviewer that already fell back to `changes`): re-dispatching on
@@ -253,6 +271,15 @@ export async function answerAsk(
     if ("error" in resumed) {
       const msg = `⚠️ answered ${updated.id.slice(0, 8)} but could not resume — ${resumed.error}`;
       void notify(msg).catch(() => {});
+    }
+  }
+
+  // One card per login (login-asks.ts): his answer to one sign-in question answers every other open one
+  // in this workspace waiting on the same login, so every waiting terminal hears it now. Only a person's
+  // answer is handed on — never Robert's or a Lead's, never an auto-pick, never one already handed on.
+  if (!isAgentAnswer(by) && !opts.autopick && !opts.fanout) {
+    for (const peer of loginPeers(updated, { anyRoute: true })) {
+      await answerAsk(peer.id, answerText, by, { fanout: true }).catch((e) => console.warn("[asks] login fan-out failed", e?.message ?? e));
     }
   }
 

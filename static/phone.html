@@ -118,6 +118,9 @@
   .askc.done .ak-ok { color:var(--accent); font-weight:800; flex:none; }
   .askc.done .ak-q1 { flex:1 1 55%; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .askc.done .ak-a { flex:0 1 auto; min-width:0; max-width:45%; color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  /* Robert's auto-pick (src/autopick.ts): "change" calls off his countdown, or replaces his pick. */
+  .ak-chg { flex:none; min-height:32px; border:0; background:none; padding:0 4px; color:var(--accent); font-size:14.5px; font-weight:600; text-decoration:underline; }
+  .ak-ops button.best { box-shadow:inset 0 0 0 1.5px var(--accent); }
 
   /* ── the dock: the call (when it is on) over the composer + the talk button ── */
   .dock { flex:none; background:var(--bg); padding:0 0 calc(var(--sab) + 10px); }
@@ -2334,7 +2337,7 @@ if (DESKTOP) {
 }
 
 // ── live updates ────────────────────────────────────────────────────────────
-const BUS_TOPICS = ["settings.changed", "session.status", "session.activity", "agent.state", "session.started", "session.ended", "session.updated", "session.usage", "agent.delta", "agent.push", "agent.asked", "agent.turn.done", "ask.created", "ask.answered", "artifact.created", "artifact.updated", "artifact.event", "draft.ready", "alert.raised", "focus.event"].join(",");
+const BUS_TOPICS = ["settings.changed", "session.status", "session.activity", "agent.state", "session.started", "session.ended", "session.updated", "session.usage", "agent.delta", "agent.push", "agent.asked", "agent.turn.done", "ask.created", "ask.answered", "autopick.updated", "artifact.created", "artifact.updated", "artifact.event", "draft.ready", "alert.raised", "focus.event"].join(",");
 let busRetry = 1000, reloadT, bus = null;
 const reloadSoon = () => { clearTimeout(reloadT); reloadT = setTimeout(() => load().catch(() => {}), 250); };
 function connectBus() {

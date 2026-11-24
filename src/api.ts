@@ -13,7 +13,7 @@ import { CONFIG } from "./config.js";
 import { serveHtml } from "./static-html.js";
 import { guideRoutes } from "./guide-routes.js";
 import { bus } from "./bus.js";
-import { activity, agentChat, asks, board, calEvents, calendars, chat, quotePrompt, quoteExcerpt, connectorSyncs, egressLog, events, ideas, jobs, jots, launches, lessons, repos, reviews, runs, searchIndex, sessions, sessionGoals, skills, steps, tickets, ticketLinks, triggers, watches, workspaces, workspaceVars, repoAccelerators, isAcceleratorTool, accelTelemetry } from "./store.js";
+import { activity, agentChat, asks, autopicks, board, calEvents, calendars, chat, quotePrompt, quoteExcerpt, connectorSyncs, egressLog, events, ideas, jobs, jots, launches, lessons, repos, reviews, runs, searchIndex, sessions, sessionGoals, skills, steps, tickets, ticketLinks, triggers, watches, workspaces, workspaceVars, repoAccelerators, isAcceleratorTool, accelTelemetry } from "./store.js";
 import { accelStatus } from "./accel/status.js";
 import { buildGraphify, queryGraphify, GraphifyError } from "./accel/graphify.js";
 import { postToBoard } from "./board.js";
@@ -181,7 +181,9 @@ import { RepoGitError, resolveRepoGitFields } from "./repo-git.js";
 import type { GoalKind, LessonState, Session } from "./types.js";
 import { redactConnectorConfig, publicTrigger } from "./redact.js";
 import { sharedRepoViews } from "./shared-repos.js";
-import { answerDialog } from "./dialog-answer.js";
+import { answerDialog, claimDialogWalk, releaseDialogWalk } from "./dialog-answer.js";
+import { autopickView, cancelAutopick, dialogClosed, overrideAutopick, rollupAutopicks, scheduleDialogAutopick } from "./autopick.js";
+import { loginGroupKey, loginJoinsCard } from "./login-asks.js";
 import { checkToken, operatorOrFleet, operatorOrRobertOf, robertIdentity, robertScopeOf, setRobertGate, requireAdmin, tokenlessGate, tokenlessMode, tokenlessReport, tokenOk, callerScope, checkScope, checkRepoScope, forwardedGate, leadMayType, leadScope, operatorMayCloseTerminal, spawnRefusal, type LeadScope } from "./authz.js";
 import { wsByIdOrSlug, wsRefs } from "./ws-ref.js";
 import { auditProfiles } from "./profile-audit.js";
@@ -208,7 +210,7 @@ import {
   NewWsTriggerSchema, PatchWsTriggerSchema,
   NewJotSchema, JotPatchSchema, JotAppendSchema, JotFollowUpSchema, JotResolveSchema, JOT_BODY_MAX, RunJotSchema, ReorderJotsSchema, PlanNextDaySchema, StartDaySchema,
   NewTicketSchema, PatchTicketSchema, TicketLinkSchema, TicketNoteSchema, PushCommentSchema, PushStatusSchema, PushHoursSchema,
-  DeclareStepsSchema, SetStepSchema, NewAskSchema, AnswerAskSchema, EscalateAskSchema, HoldSchema, WatchSchema, ClipboardSchema, NewSharedFileSchema, SharedFileChunkSchema, SharedFileCompleteSchema, ClaimWorktreeSchema, ShareRepoSchema, RemoveWorktreeSchema, NewMessageSchema,
+  DeclareStepsSchema, SetStepSchema, NewAskSchema, AnswerAskSchema, AutopickOverrideSchema, EscalateAskSchema, HoldSchema, WatchSchema, ClipboardSchema, NewSharedFileSchema, SharedFileChunkSchema, SharedFileCompleteSchema, ClaimWorktreeSchema, ShareRepoSchema, RemoveWorktreeSchema, NewMessageSchema,
   DispatchTicketSchema, SetPlanSchema, GradeSchema, NewAttachmentSchema,
   ReviewNotesSchema, ReviewVerdictSchema,
   NewCalendarSchema, PatchCalendarSchema, CalendarIngestSchema, ImportLocalCalendarsSchema,
@@ -981,12 +983,19 @@ export function startServer() {
     const own = asks.forSession(s.id);
     const held = holderAsks(s.id).filter((a) => !own.some((o) => o.id === a.id));
     const rows = [...own, ...held].sort((a, b) => a.created_at.localeCompare(b.created_at)).slice(-40);
+    const picks = autopicks.latestForAsks(rows.map((a) => a.id));
+    // Robert's auto-picks on its own question dialog: the one counting down now, and the ones he made.
+    const dialogPicks = autopicks.forSession(s.id).filter((p) => p.kind === "dialog");
+    const liveDialog = dialogPicks.find((p) => p.status === "pending" || p.status === "checking");
     res.json({
       asks: rows.map((a) => ({
         id: a.id, question: a.question, options: parseAskOptions(a.options), status: a.status,
         answer: a.answer, answered_by: a.answered_by, answered_at: a.answered_at, created_at: a.created_at,
         route: a.route, escalated: !!a.escalated_at, triage: a.escalated_at ? a.triage : null, for_operator: isOperatorsAsk(a),
+        autopick: picks.has(a.id) ? autopickView(picks.get(a.id)!) : null,
       })),
+      dialog_autopick: liveDialog ? autopickView(liveDialog) : null,
+      dialog_picks: dialogPicks.filter((p) => p.status === "picked" || p.status === "overridden").map(autopickView),
       outcome: s.outcome,
       // The hand-offs before it (a follow-up, a round of changes), oldest first.
       earlier: s.outcome_prev,
@@ -1114,6 +1123,10 @@ export function startServer() {
       return;
     }
     const status = applyHook(s.id, req.body);
+    // Its own question dialog opened (AskUserQuestion's PreToolUse hands over the whole question): a
+    // recommended option starts Robert's auto-pick window; the dialog closing ends it (autopick.ts).
+    if (req.body.event === "ask" && req.body.questions?.length) scheduleDialogAutopick(s.id, req.body.questions);
+    else if (["answered", "prompt", "stop", "session_end"].includes(req.body.event)) dialogClosed(s.id, null);
     if (req.body.event === "session_end") forgetMemorySeen(s.id);
     // A ★ memo changed since this terminal's prompt was baked: hand the new text back for the CLI
     // hook to print as context on the prompt being submitted.
@@ -1207,17 +1220,18 @@ export function startServer() {
   // Its question dialog (Claude Code's AskUserQuestion), answered from the Desk card or composer: the
   // ticks and/or its own words, walked in by reading its screen after every key (src/dialog-answer.ts)
   // — a multi-select takes no single key run. The operator's hand only: the admin token, none of the
-  // Robert/Lead doors /input has. One walk per terminal at a time: two would interleave their keys.
-  const dialogWalks = new Set<string>();
+  // Robert/Lead doors /input has. One walk per terminal at a time (dialog-answer.ts claimDialogWalk —
+  // Robert's auto-pick holds the same lock): two would interleave their keys.
   api.post("/sessions/:id/dialog", validate(SessionDialogSchema), async (req, res) => {
     if (!tokenOk(req.get("x-mc-admin"), CONFIG.adminToken))
       return res.status(403).json({ error: "answering a terminal's question is the operator's (x-mc-admin)" });
     const s = sessions.get(req.params.id);
     if (!s || !isLive(s.id) || s.cloud_agent_id) return res.status(404).json({ error: "that terminal is not live here" });
-    if (dialogWalks.has(s.id)) return res.status(409).json({ error: "already answering it — one moment" });
     if (!inputAllowed(s.id)) return res.status(429).json({ error: "rate limit — too many inputs this minute" });
+    if (!claimDialogWalk(s.id)) return res.status(409).json({ error: "already answering it — one moment" });
     noteInput(s.id);
-    dialogWalks.add(s.id);
+    // His answer, not Robert's: a window still running on this dialog is over (autopick.ts).
+    dialogClosed(s.id, "operator");
     try {
       const r = await answerDialog(s.id, { picks: req.body.picks, text: req.body.text ?? null });
       if (!r.ok) return res.status(409).json({ error: r.error });
@@ -1227,7 +1241,7 @@ export function startServer() {
       void operatorAnswered(s.id, said).catch((e) => console.warn("[ask-in-terminal]", e?.message ?? e));
       res.json(r);
     } finally {
-      dialogWalks.delete(s.id);
+      releaseDialogWalk(s.id);
     }
   });
   // A file dragged from Finder onto this terminal on the Desk (or an image pasted into it): raw
@@ -3154,8 +3168,9 @@ export function startServer() {
       // it becomes an ordinary ask; the response carries the route actually granted, which is how
       // `mc` knows to say so in one line instead of claiming it asked a Lead that never heard it.
       // A Ship terminal's question is the operator's merge/deploy word (ship-guard.ts): it never
-      // stops at Robert or a Lead, whatever the CLI asked for.
-      const route = isShipTerminal(sess)
+      // stops at Robert or a Lead, whatever the CLI asked for. Nor does a sign-in another terminal is
+      // already waiting on: it joins that one card (login-asks.ts) — Robert cannot sign in for him.
+      const route = isShipTerminal(sess) || loginJoinsCard(sess.workspace_id, req.body.question)
         ? "operator"
         : req.body.route === "lead" && !mayRouteToLead(sess.id) ? fallback : (req.body.route ?? fallback);
       const ask = asks.create({
@@ -3212,7 +3227,16 @@ export function startServer() {
     const bucket = filterByBucket(rows, parseBucketFilter(req.query.bucket));
     // `for_operator`: whether it is his to answer NOW (not still with Robert or a Lead) — the Desk's
     // "? N" count. The rest stay in the list so a surface can tell which terminals are already asking.
-    res.json(bucket.map((a) => ({ ...a, ticket_key: a.ticket_id ? (tickets.get(a.ticket_id)?.key ?? null) : null, for_operator: isOperatorsAsk(a) })));
+    // `autopick`: Robert's countdown on it, or what became of one (autopick.ts). `login_group`: the
+    // sign-in it waits on — the Desk draws one card for every open ask that shares it (login-asks.ts).
+    const picks = autopicks.latestForAsks(bucket.map((a) => a.id));
+    res.json(bucket.map((a) => {
+      const p = picks.get(a.id);
+      return {
+        ...a, ticket_key: a.ticket_id ? (tickets.get(a.ticket_id)?.key ?? null) : null, for_operator: isOperatorsAsk(a),
+        autopick: p ? autopickView(p) : null, login_group: loginGroupKey(a),
+      };
+    }));
   });
 
   // One ask, whatever its state — the chat's Ask card reads the row, so a card from yesterday shows
@@ -3221,7 +3245,8 @@ export function startServer() {
     const ask = resolveAsk(req.params.id);
     if (!ask) return res.status(404).json({ error: "not found" });
     if (!checkScope(req, res, ask.workspace_id)) return;
-    res.json({ ...ask, ticket_key: ask.ticket_id ? (tickets.get(ask.ticket_id)?.key ?? null) : null, for_operator: isOperatorsAsk(ask) });
+    const p = autopicks.latestForAsk(ask.id);
+    res.json({ ...ask, ticket_key: ask.ticket_id ? (tickets.get(ask.ticket_id)?.key ?? null) : null, for_operator: isOperatorsAsk(ask), autopick: p ? autopickView(p) : null, login_group: loginGroupKey(ask) });
   });
 
   // "Later" is an answer: date the question off the live list instead of leaving it live or
@@ -3260,6 +3285,29 @@ export function startServer() {
     // same as typing it into the pane (src/proactive-score.ts). Robert answers with by "robert".
     if (ask.session_id && by === "operator" && tokenOk(req.get("x-mc-admin"), CONFIG.adminToken)) noteOperatorInput(ask.session_id);
     res.json(out.ask);
+  });
+
+  // Robert's auto-pick (autopick.ts), from its card: "change" while the window runs gives the question
+  // back with no countdown; once he picked, the operator's own answer replaces his and the asking agent
+  // is told. The operator's hand only — the admin token itself, never a Robert credential: Robert does
+  // not get to call off or rewrite a decision in the operator's name.
+  const operatorHandOnly = (req: express.Request, res: express.Response): boolean => {
+    if (tokenOk(req.get("x-mc-admin"), CONFIG.adminToken)) return true;
+    res.status(403).json({ error: "changing an auto-pick is the operator's (x-mc-admin)" });
+    return false;
+  };
+  api.post("/autopicks/:id/cancel", (req, res) => {
+    if (!operatorHandOnly(req, res)) return;
+    const r = cancelAutopick(req.params.id, "operator", "he pressed change");
+    if (!r) return res.status(404).json({ error: "not found" });
+    if (r.status !== "cancelled") return res.status(409).json({ error: `already ${r.status}`, autopick: autopickView(r) });
+    res.json(autopickView(r));
+  });
+  api.post("/autopicks/:id/override", validate(AutopickOverrideSchema), async (req, res) => {
+    if (!operatorHandOnly(req, res)) return;
+    const out = await overrideAutopick(req.params.id, req.body.answer, "operator");
+    if (!out.ok) return res.status(out.status).json({ error: out.error });
+    res.json({ ...autopickView(out.autopick), delivered: out.delivered, why: out.why });
   });
 
   // Open an interactive terminal that --resumes the headless run's agent session (Claude).
@@ -3423,7 +3471,33 @@ export function startServer() {
       workspace: slug(r.workspace_id),
     });
     for (const [id, t] of Object.entries(rollup.by_workspace)) Object.assign(t, { workspace: id === "default" ? "default" : slug(id) });
-    res.json({ since: new Date(since).toISOString(), runs: all.slice(0, limit).map(shape), rollup });
+    // Auto-picks in the same window (autopick.ts) — each check is one of the turns above (topic ask.autopick).
+    const picks = rollupAutopicks(autopicks.list({ since: new Date(since).toISOString(), ...(wsFilter ? { workspace_id: wsFilter } : {}), limit: 0 }));
+    for (const [id, t] of Object.entries(picks.by_workspace)) Object.assign(t, { workspace: slug(id === "default" ? null : id) });
+    res.json({ since: new Date(since).toISOString(), runs: all.slice(0, limit).map(shape), rollup, autopicks: wsFilter === null ? null : picks });
+  });
+
+  // Robert's auto-picks (autopick.ts): every question that carried a marked recommendation in a workspace
+  // with auto-pick on, what became of it, and the window's rollup — picks, the operator answering first,
+  // his changes afterwards: the override rate per workspace. Scoped like /robert/runs.
+  api.get("/robert/autopicks", (req, res) => {
+    const scope = callerScope(req);
+    if (scope === null) return res.status(401).json({ error: "invalid workspace token" });
+    let wsFilter: string | undefined = scope.ws ?? undefined;
+    const ref = typeof req.query.ws === "string" ? req.query.ws.trim() : "";
+    if (scope.ws === null && ref) {
+      const w = workspaces.get(ref) ?? workspaces.getBySlug(ref);
+      if (!w) return res.status(404).json({ error: "workspace not found" });
+      wsFilter = w.id;
+    }
+    const since = sinceMs(req.query.since ?? "7d");
+    if (since === undefined) return res.status(400).json({ error: "since: 24h, 90m, 7d or an ISO date" });
+    const limit = Math.min(1000, Math.max(1, Number(req.query.limit ?? 200) || 200));
+    const rows = autopicks.list({ since: new Date(since).toISOString(), ...(wsFilter ? { workspace_id: wsFilter } : {}), limit: 0 });
+    const slug = (id: string | null) => (id ? workspaces.get(id)?.slug ?? id : "default");
+    const rollup = rollupAutopicks(rows);
+    for (const [id, t] of Object.entries(rollup.by_workspace)) Object.assign(t, { workspace: slug(id === "default" ? null : id) });
+    res.json({ since: new Date(since).toISOString(), rows: rows.slice(0, limit).map((r) => ({ ...autopickView(r), workspace: slug(r.workspace_id) })), rollup });
   });
 
   // Robert's self-wake opens at most one terminal through here; the caps are the daemon's, not his.

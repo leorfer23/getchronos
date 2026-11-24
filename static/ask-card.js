@@ -38,15 +38,31 @@
   function opts(row) {
     try { var o = row.options ? JSON.parse(row.options) : []; return Array.isArray(o) ? o : []; } catch (e) { return []; }
   }
+  function hhmm(iso) {
+    var t = Date.parse(iso || ""); if (!t) return "";
+    var d = new Date(t);
+    return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+  }
+  // "(recommended)" at the end of an option: the agent's own pick (src/autopick.ts reads the same mark).
+  var REC = /\s*[([]\s*(recommended|recomendad[oa]|rec)\s*[)\]]\s*$/i;
+  // Robert's auto-pick on a question (src/autopick.ts): a window running (pending), his check (checking).
+  function autoLive(a) { return !!a && (a.status === "pending" || a.status === "checking"); }
+  function autoNote(a) {
+    if (!autoLive(a)) return null;
+    return a.status === "checking" ? "checking before he picks “" + a.label + "”" : "picks “" + a.label + "” at " + hhmm(a.due_at) + " unless you answer";
+  }
 
   // ── items ──────────────────────────────────────────────────────────────────────────────────────
   function fromAsk(r) {
+    var auto = r.autopick || null;
+    // Robert's recommendation rides with an ask he handed up — it is the one line worth reading twice —
+    // and so does his auto-pick countdown, where the workspace lets him pick (the phone's deck reads `note`).
+    var note = [r.escalated_at && r.triage ? r.triage : null, autoNote(auto)].filter(Boolean).join(" · ") || null;
     return {
       key: "ask:" + r.id, kind: "ask", id: r.id,
       who: r.asked_by || r.ticket_key || "An agent",
       question: r.question,
-      // Robert's recommendation rides with an ask he handed up — it is the one line worth reading twice.
-      note: r.escalated_at && r.triage ? r.triage : null,
+      note: note, auto: auto,
       options: opts(r), text: true,
       at: Date.parse(r.created_at) || 0,
       status: r.status, answer: r.answer, by: r.answered_by,
@@ -70,10 +86,18 @@
   function collect(asks, sessions, askOf, who) {
     var asking = new Set();
     var out = [];
+    // One card per sign-in (src/login-asks.ts): every open question waiting on the same login is one
+    // card; answering it answers all of them (the daemon hands the answer on).
+    var logins = new Map();
     (asks || []).forEach(function (r) {
       if (r.status !== "open") return;
       if (r.session_id) asking.add(r.session_id);
-      if (r.for_operator) out.push(fromAsk(r));
+      if (!r.for_operator) return;
+      var g = r.login_group ? logins.get(r.login_group) : null;
+      if (g) { g.group.push(r.id); g.who = g.group.length + " terminals wait on this sign-in"; return; }
+      var it = fromAsk(r);
+      if (r.login_group) { it.group = [r.id]; logins.set(r.login_group, it); }
+      out.push(it);
     });
     var live = new Set((sessions || []).filter(function (s) { return s.live; }).map(function (s) { return s.id; }));
     (sessions || []).forEach(function (s) {
@@ -91,20 +115,30 @@
     if (it.status === "cancelled") {
       return '<div class="askc done gone" data-akey="' + esc(it.key) + '"><span class="ak-q1">' + esc(it.question) + '</span><span class="ak-a">dropped</span></div>';
     }
-    if (it.status === "answered") {
-      return '<div class="askc done" data-akey="' + esc(it.key) + '" title="' + esc(named(it.who) + " asked: " + it.question + (it.answer ? "\n→ " + it.answer : "")) + '">' +
+    if (it.status === "answered" && !it.overriding) {
+      // Robert took the recommended option for him (src/autopick.ts): said so, with the way to change it.
+      var a = it.auto, picked = a && a.status === "picked" && it.by === "robert", changed = a && a.status === "overridden";
+      var said = changed ? a.override_answer : it.answer || "answered";
+      var tag = picked ? named("Robert") + " picked it" : changed ? "you changed " + named("Robert") + "'s pick" : it.by && it.by !== "operator" && it.by !== "human" ? it.by : "";
+      return '<div class="askc done" data-akey="' + esc(it.key) + '" title="' + esc(named(it.who) + " asked: " + it.question + (said ? "\n→ " + said : "")) + '">' +
         '<span class="ak-ok">✓</span><span class="ak-q1">' + esc(it.question) + '</span>' +
-        '<span class="ak-a">' + esc(it.answer || "answered") + (it.by && it.by !== "operator" && it.by !== "human" ? ' <i>· ' + esc(it.by) + '</i>' : "") + '</span></div>';
+        '<span class="ak-a">' + esc(said) + (tag ? ' <i>· ' + esc(tag) + '</i>' : "") + '</span>' +
+        (picked ? '<button type="button" class="ak-chg" data-akauto="change" title="Answer it yourself instead — the terminal is told">change</button>' : "") + '</div>';
     }
+    // Changing Robert's pick: the same card, open again, minus the option he took.
+    var over = !!it.overriding && !!it.auto;
     var ops = (it.options || []).map(function (o, i) {
-      return '<button type="button" data-akopt="' + i + '" title="' + esc(o) + '">' + esc(o) + '</button>';
+      if (over && o === it.auto.option) return "";
+      return '<button type="button" data-akopt="' + i + '" title="' + esc(o) + '"' + (REC.test(o) ? ' class="best"' : "") + '>' + esc(o) + '</button>';
     }).join("");
+    var live = !over && autoLive(it.auto);
     return '<div class="askc" data-akey="' + esc(it.key) + '">' +
-      '<div class="ak-h"><span class="ak-i">?</span><span class="ak-who">' + esc(named(it.who)) + '</span><span class="ak-age">' + esc(ago(it.at)) + '</span></div>' +
+      '<div class="ak-h"><span class="ak-i">?</span><span class="ak-who">' + esc(over ? "Change " + named("Robert") + "'s pick (“" + it.auto.label + "”)" : named(it.who)) + '</span><span class="ak-age">' + esc(ago(it.at)) + '</span></div>' +
       '<div class="ak-q">' + esc(it.question) + '</div>' +
-      (it.note ? '<div class="ak-note"><b>' + esc(named("Robert")) + ':</b> ' + esc(it.note) + '</div>' : "") +
+      (it.note && !over ? '<div class="ak-note"><b>' + esc(named("Robert")) + ':</b> ' + esc(it.note) +
+        (live ? ' · <button type="button" class="ak-chg" data-akauto="cancel" title="No auto-pick — it waits for your answer">change</button>' : "") + '</div>' : "") +
       (ops ? '<div class="ak-ops">' + ops + '</div>' : "") +
-      (it.text ? '<form class="ak-f"><input name="a" placeholder="' + (ops ? "or say something else…" : "Your answer…") + '" autocomplete="off" enterkeyhint="send"><button>Answer</button></form>' : "") +
+      (it.text ? '<form class="ak-f"><input name="a" placeholder="' + (ops ? "or say something else…" : "Your answer…") + '" autocomplete="off" enterkeyhint="send"><button>' + (over ? "Change it" : "Answer") + '</button></form>' : "") +
       '</div>';
   }
   var byKey = new Map(); // key → item currently drawn somewhere
@@ -137,6 +171,12 @@
     var card = document.querySelectorAll('.askc-host[data-akey="' + it.key + '"] .askc');
     card.forEach(function (c) { c.classList.add("sending"); });
     try {
+      if (it.overriding && it.auto) {
+        // His answer in place of Robert's pick: recorded, and the terminal that asked is told.
+        var r = await C.api("/autopicks/" + it.auto.id + "/override", { method: "POST", body: JSON.stringify({ answer: said }) });
+        C.toast(r && r.delivered ? "changed — the terminal was told" : "changed — " + ((r && r.why) || "the terminal could not be told"));
+        return void refreshAsk(it.id);
+      }
       if (it.kind === "ask") {
         var row = await C.api("/asks/" + it.id + "/answer", { method: "POST", body: JSON.stringify({ answer: said, by: "operator" }) });
         rows.set(row.id, row);
@@ -157,8 +197,26 @@
       C.toast(msg.slice(0, 140));
     }
   }
+  async function autoCancel(it) {
+    try {
+      await C.api("/autopicks/" + it.auto.id + "/cancel", { method: "POST", body: "{}" });
+      C.toast("no auto-pick — it waits for your answer");
+    } catch (e) {
+      var msg = String((e && e.message) || e);
+      try { msg = JSON.parse(msg).error || msg; } catch (x) {}
+      C.toast(msg.slice(0, 140));
+    }
+    refreshAsk(it.id);
+  }
   function wire(el) {
     el.addEventListener("click", function (e) {
+      var ab = e.target.closest("[data-akauto]");
+      if (ab) {
+        var ah = ab.closest(".askc-host"); var ait = ah && byKey.get(ah.dataset.akey);
+        if (!ait || !ait.auto) return;
+        if (ab.dataset.akauto === "cancel") return void autoCancel(ait);
+        return void paint(Object.assign({}, ait, { overriding: true, status: "open" }));
+      }
       var b = e.target.closest("[data-akopt]");
       if (!b) return;
       var h = b.closest(".askc-host"); var it = h && byKey.get(h.dataset.akey);
@@ -259,9 +317,11 @@
   }
 
   /** Bus events the widget wants: what changes a card or the count. The page forwards them all. */
-  var TOPICS = ["ask.created", "ask.answered"];
+  var TOPICS = ["ask.created", "ask.answered", "autopick.updated"];
   function onEvent(e) {
     if (!C || !e) return;
+    // Robert's auto-pick moved (a window started, he picked, he handed it back, it was changed).
+    if (e.topic === "autopick.updated") { if (e.ask_id && document.querySelector('.askc-host[data-akey="ask:' + e.ask_id + '"]')) refreshAsk(e.ask_id); return loadSoon(); }
     if (e.topic === "ask.answered" && e.ask_id) { if (document.querySelector('.askc-host[data-akey="ask:' + e.ask_id + '"]')) refreshAsk(e.ask_id); return loadSoon(); }
     if (e.topic === "ask.created") return loadSoon();
     // An escalation files no event of its own; its card arrives as one of Robert's rows.

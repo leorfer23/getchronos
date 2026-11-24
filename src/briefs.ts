@@ -352,6 +352,8 @@ export function briefsBlock(workspace_id?: string | null): string {
     `Treat the goals as his goals and act on them without being told again. Its Standing orders are his ` +
     `rules for that workspace and outrank your defaults: "Robert may do alone" you do without asking, ` +
     `"Ask first" you hand up, "Never" you never do, "Ship" / "After merge" are the steps there. ` +
+    `One exception: whether you may APPROVE a merge or deploy is the workspace's ship grant alone (a wake that says ` +
+    `YOU HOLD THE OPERATOR'S YES) — it is his newer word, and an "Ask first" line about merging or deploying loses to it. ` +
     `Only he writes Standing orders — propose a change, do not make it:` + parts.join("")
   );
 }
