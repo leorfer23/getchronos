@@ -7,7 +7,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { ACTIVE_MS, buildStatus, isHostStatus, linkView, mcPortCandidates, redact, repoFolder, secretsPort, workItem, type WorkSource } from "./status.js";
+import { ACTIVE_MS, TermLooks, buildStatus, isHostStatus, linkView, mcPortCandidates, redact, repoFolder, secretsPort, workItem, type WorkSource } from "./status.js";
 import { startForwarder } from "./forwarder.js";
 
 const NOW = 1_800_000_000_000;
@@ -30,10 +30,11 @@ test("shape: exactly these keys, top level and per work item", () => {
   assert.deepEqual(Object.keys(s).sort(), [
     "active", "at", "commit", "fenced", "host_id", "last_error", "link", "name", "reason", "since", "state", "url", "version", "work",
   ]);
-  assert.deepEqual(Object.keys(s.work[0]).sort(), ["active", "backend", "frozen", "id", "kind", "last_output_at", "repo", "started_at"]);
+  assert.deepEqual(Object.keys(s.work[0]).sort(), ["active", "backend", "frozen", "id", "kind", "last_output_at", "line", "needs_you", "phase", "repo", "started_at", "word"]);
   assert.deepEqual(s.work[0], {
     kind: "terminal", id: "4f3a9c21", repo: "app", backend: "claude-code",
     started_at: NOW - 12 * 60_000, last_output_at: NOW - 1000, active: true, frozen: false,
+    phase: null, word: null, line: null, needs_you: false,
   });
   assert.equal(s.fenced, null);
   assert.equal(s.commit, "bbbbbbbbbbbb", "a short commit");
@@ -144,4 +145,50 @@ test("the fence shows: frozen items are not active, and `fenced` says since when
   assert.deepEqual(s.work.map((w) => [w.id, w.active, w.frozen]), [["run-1", true, false], ["4f3a9c21", false, true]]);
   assert.deepEqual(s.fenced, { since: NOW - 30_000, reason: "no word from the brain for 18 min", frozen: 1 });
   assert.equal(linkView("rejected"), "offline", "a refused host is not coming back on its own");
+});
+
+// ───────────── protocol 1.8: what the brain says each terminal is doing ─────────────
+
+const look = { phase: "decide", word: "decide", line: "merge or wait?", needs_you: true, since: NOW - 5000 };
+
+test("a terminal's look comes out as phase / word / line / needs_you, and what needs you sorts first", () => {
+  const s = status([
+    src({ id: "aaaaaaaa-1", startedAt: NOW - 60 * 60_000 }),
+    src({ id: "bbbbbbbb-2", lastOut: NOW - 10 * 60_000, look }),
+  ]);
+  assert.equal(s.work[0].id, "bbbbbbbb", "needs you beats active");
+  assert.deepEqual({ phase: s.work[0].phase, word: s.work[0].word, line: s.work[0].line, needs_you: s.work[0].needs_you },
+    { phase: "decide", word: "decide", line: "merge or wait?", needs_you: true });
+  assert.equal(s.work[1].phase, null, "no look = not known here");
+});
+
+test("TermLooks: validates, cleans and clips; 'ended' forgets; bounded", () => {
+  const l = new TermLooks(3);
+  assert.equal(l.set(null), false);
+  assert.equal(l.set({ session_id: "s1", phase: "Working!" }), false, "phase must be a plain word");
+  assert.equal(l.set({ session_id: "", phase: "working" }), false);
+  assert.equal(l.set({ session_id: "s1", phase: "working", word: "working", line: "a\u001b[31m\nb  " + "x".repeat(300), needs_you: "yes", since: NOW }, NOW), true);
+  const g = l.get("s1")!;
+  assert.ok(g.line.startsWith("a [31m b x"), g.line);
+  assert.equal(g.line.length, 160);
+  assert.equal(g.needs_you, false, "only a real true counts");
+  assert.deepEqual(Object.keys(g).sort(), ["line", "needs_you", "phase", "since", "word"]);
+  l.set({ session_id: "s1", phase: "your_turn" }, NOW);
+  assert.equal(l.get("s1")!.word, "your turn", "a missing word falls back to the phase");
+  l.set({ session_id: "s1", phase: "ended" }, NOW);
+  assert.equal(l.get("s1"), null);
+  for (const id of ["a", "b", "c", "d"]) l.set({ session_id: id, phase: "working" }, NOW);
+  assert.equal(l.size, 3);
+  assert.equal(l.get("a"), null, "the oldest goes first");
+});
+
+test("TermLooks.prune: drops terminals no longer here, but spares a look that beat its spawn", () => {
+  const l = new TermLooks(200, 60_000);
+  l.set({ session_id: "old", phase: "working" }, NOW - 120_000);
+  l.set({ session_id: "fresh", phase: "working" }, NOW - 5_000);
+  l.set({ session_id: "live", phase: "working" }, NOW - 120_000);
+  l.prune(["live"], NOW);
+  assert.equal(l.get("old"), null);
+  assert.ok(l.get("fresh"), "within the grace");
+  assert.ok(l.get("live"));
 });

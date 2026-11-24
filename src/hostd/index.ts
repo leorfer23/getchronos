@@ -44,7 +44,7 @@ import { checkGit, checkDeps, shellPath } from "../../bin/host-core.mjs";
 import { defaultRunner, detectInstall, installForJoin, kickstart, launchdPid, npmCliFor, runUpdate } from "./update.js";
 import { writeHostPlist } from "./join.js";
 import { installMenubar, menubarPaths, menubarState, refreshMenubar, uninstallMenubar, type MenubarDeps } from "./menubar.js";
-import { buildStatus, isHostStatus, mcPortCandidates as portCandidates } from "./status.js";
+import { TermLooks, buildStatus, isHostStatus, mcPortCandidates as portCandidates } from "./status.js";
 import type { UpdateFrame, UpdateStatus, UpdateTarget } from "../hostlink/wire.js";
 import type { HostSelf } from "./resolve.js";
 import { startCaffeinate } from "../caffeinate.js";
@@ -310,6 +310,10 @@ async function cmdRun(): Promise<number> {
       try { fs.writeFileSync(NAME_FILE, knownName + "\n", { mode: 0o600 }); } catch {}
     }
   });
+  // What the brain says each of our terminals is doing (protocol 1.8) — read by the status endpoint
+  // below, for the menu bar's wallpaper. Kept only while the terminal runs here (pruned per read).
+  const looks = new TermLooks();
+  link.on("term_status", (f: unknown) => { looks.set(f); });
   // The brain's policy for this host: an extra veto next to CHRONOS_HOST_DENY, never a loosening.
   link.on("policy", (f: { deny?: unknown; gh_dirs?: unknown }) => {
     terminals.setPolicy(f?.deny);
@@ -342,16 +346,20 @@ async function cmdRun(): Promise<number> {
         heavy,
         // An allowlist of fields (status.ts): loopback-only and unauthenticated, so never a token, an
         // env var, a workspace or a title — what the menu bar item and `host status` read.
-        status: () => buildStatus({
-          hostId: id,
-          name: self().name,
-          link: { state: link.state, since: link.since, url: link.url, lastError: link.lastError },
-          version: chronosVersion(),
-          commit: buildCommit,
-          work: [...terminals.work(), ...procs.work()],
-          home: os.homedir(),
-          fence,
-        }),
+        status: () => {
+          const terms = terminals.work();
+          looks.prune(terms.map((w) => w.id));
+          return buildStatus({
+            hostId: id,
+            name: self().name,
+            link: { state: link.state, since: link.since, url: link.url, lastError: link.lastError },
+            version: chronosVersion(),
+            commit: buildCommit,
+            work: [...terms.map((w) => ({ ...w, look: looks.get(w.id) })), ...procs.work()],
+            home: os.homedir(),
+            fence,
+          });
+        },
       });
       // Agents opened from now on point MC_API at the port that actually bound.
       terminals.setMcPort(port);

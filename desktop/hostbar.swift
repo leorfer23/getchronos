@@ -16,8 +16,13 @@
 //   link down    the idle hourglass with a small warning badge; the count stays (agents keep running
 //                while the link is down), the reason in the tooltip;
 //   host down    an empty outline hourglass, dimmed, and "–".
-// Everything else is in the menu. Two flags check the build without a menu bar: `--render <dir>` writes
-// each look as PNG (1x and 2x, light and dark), `--print` polls once and prints what it would show.
+// Everything else is in the menu. Three flags check the build without a menu bar: `--render <dir>` writes
+// each look as PNG (1x and 2x, light and dark), `--print` polls once and prints what it would show, and
+// `--wall-png <file> [WxH]` polls once and writes the wallpaper (below) as it would look.
+//
+// WALLPAPER (host mode, menu → Wallpaper, off by default): the same status full screen at the desktop's
+// level — behind every window, on every Space, click-through — with what each terminal is doing as the
+// brain resolved it (protocol 1.8: phase + one line, only for terminals running on this Mac).
 //
 // BRAIN mode (`--brain`, what scripts/build-brainbar.sh installs on the Mac that runs the daemon): the
 // same mark and the same four looks, for the WHOLE fleet. It polls the daemon's admin-only
@@ -42,6 +47,11 @@ struct Work: Decodable {
   let started_at: Double
   let last_output_at: Double
   let active: Bool
+  // Protocol 1.8: what the brain says this terminal is doing (status.ts TermLooks). Absent from older hosts.
+  let phase: String?
+  let word: String?
+  let line: String?
+  let needs_you: Bool?
 }
 
 struct Status: Decodable {
@@ -153,7 +163,7 @@ enum Look { case working, idle, alert, down }
 
 /// The favicon's hourglass (64-unit grid, content x 6…58, y 7…68) scaled to the menu bar. Strokes are
 /// set in points, not scaled: 2.4 units would be 0.6pt here and vanish at 1x.
-func hourglass(_ look: Look, height h: CGFloat = 16, label: String = "Chronos host") -> NSImage {
+func hourglass(_ look: Look, height h: CGFloat = 16, label: String = "Chronos host", ink fixedInk: NSColor? = nil, stroke: CGFloat = 1.1) -> NSImage {
   let s = h / 61.0
   let markW = (52 * s).rounded(.up)
   let size = NSSize(width: markW + (look == .alert ? 4 : 0), height: h)
@@ -170,8 +180,9 @@ func hourglass(_ look: Look, height h: CGFloat = 16, label: String = "Chronos ho
     bottom.line(to: p(53, 61))
     bottom.curve(to: p(32, 39), controlPoint1: p(54, 49), controlPoint2: p(37, 45))
     bottom.close()
-    let ink: NSColor = look == .working ? SLATE : .black // black = the template's ink
-    let sand: NSColor = look == .working ? AMBER : .black
+    // black = the template's ink. The wallpaper passes its own ink: it draws on a dark desktop, not a bar.
+    let ink: NSColor = fixedInk ?? (look == .working ? SLATE : .black)
+    let sand: NSColor = look == .working ? AMBER : (fixedInk?.withAlphaComponent(0.55) ?? .black)
     // Sand first, clipped to each bulb (the favicon's #sand group), then the glass over it. Working: sand
     // in both bulbs, running. Idle / link down: all of it settled in the bottom bulb — nothing is flowing.
     // Host down: no sand at all (the 404 pose: both bulbs empty).
@@ -187,10 +198,10 @@ func hourglass(_ look: Look, height h: CGFloat = 16, label: String = "Chronos ho
       // The stream: sand is running. Only while something is actually working.
       sand.setFill()
       let c = p(32, 0).x
-      NSRect(x: c - 0.4, y: p(0, 36).y, width: 0.8, height: 14 * s).fill()
+      NSRect(x: c - stroke * 0.36, y: p(0, 36).y, width: stroke * 0.72, height: 14 * s).fill()
     }
     ink.setStroke()
-    for bulb in [top, bottom] { bulb.lineWidth = 1.1; bulb.stroke() }
+    for bulb in [top, bottom] { bulb.lineWidth = stroke; bulb.stroke() }
     ink.setFill()
     for y in [7.0, 59.0] {
       NSBezierPath(roundedRect: NSRect(origin: p(6, CGFloat(y)), size: NSSize(width: 52 * s, height: 9 * s)), xRadius: 4.5 * s, yRadius: 4.5 * s).fill()
@@ -222,7 +233,7 @@ func hourglass(_ look: Look, height h: CGFloat = 16, label: String = "Chronos ho
     return true
   }
   // Template everywhere but "working": macOS then inks it for light/dark bars and highlight itself.
-  img.isTemplate = look != .working
+  img.isTemplate = look != .working && fixedInk == nil
   img.accessibilityDescription = label
   return img
 }
@@ -286,9 +297,12 @@ func menuRows(_ s: Status?) -> [Row] {
   let work = s.work ?? []
   if work.isEmpty { rows.append(.header("Nothing running")) }
   for w in work {
-    // "● app — claude-code · 12m": filled = producing output right now, hollow = idle.
-    rows.append(.work("\(w.active ? "●" : "○")  \(w.repo ?? "~") — \(w.backend) · \(ago(w.started_at))",
-                      "\(w.kind) \(w.id) · last output \(ago(w.last_output_at)) ago"))
+    // "● app — claude-code · 12m": filled = producing output right now, hollow = idle. With the brain's
+    // look (1.8) the backend gives way to what it is doing: "◆ app — decide: merge or wait? · 31m".
+    let dot = w.needs_you == true ? "◆" : w.active ? "●" : "○"
+    let what = w.word.map { word in w.line.map { "\(word): \(clipped($0))" } ?? word } ?? w.backend
+    rows.append(.work("\(dot)  \(w.repo ?? "~") — \(what) · \(ago(w.started_at))",
+                      "\(w.kind) \(w.id) · \(w.backend) · last output \(ago(w.last_output_at)) ago"))
   }
   return rows
 }
@@ -304,6 +318,8 @@ final class Bar: NSObject, NSMenuDelegate {
   let feed: Feed
   let brain: Bool
   let menu = NSMenu()
+  /// Host mode only: this Mac's work as the desktop's wallpaper, while <hostHome>/wallpaper exists.
+  let wall = Wall()
 
   init(brain: Bool) {
     self.brain = brain
@@ -326,6 +342,11 @@ final class Bar: NSObject, NSMenuDelegate {
   }
 
   func render() {
+    if !brain {
+      // The flag file is the switch, so a `touch` over SSH turns it on as surely as the menu does.
+      if wallOn() != wall.isOn { wallOn() ? wall.show() : wall.hide() }
+      wall.update((feed as? Poller)?.status)
+    }
     guard let b = item.button else { return }
     let v = feed.title()
     b.image = hourglass(v.look, label: feed.label)
@@ -371,6 +392,13 @@ final class Bar: NSObject, NSMenuDelegate {
       desk.target = self
       menu.addItem(desk)
     }
+    if !brain {
+      let w = NSMenuItem(title: "Wallpaper", action: #selector(toggleWall), keyEquivalent: "")
+      w.target = self
+      w.state = wall.isOn ? .on : .off
+      w.toolTip = "Show this Mac's work full screen, behind every window"
+      menu.addItem(w)
+    }
     let log = NSMenuItem(title: brain ? "Open daemon log" : "Open host log", action: #selector(openLog), keyEquivalent: "")
     log.target = self
     menu.addItem(log)
@@ -394,6 +422,18 @@ final class Bar: NSObject, NSMenuDelegate {
     }
   }
 
+  @objc func toggleWall() {
+    if wall.isOn {
+      try? FileManager.default.removeItem(atPath: wallFlag)
+      wall.hide()
+    } else {
+      try? FileManager.default.createDirectory(atPath: hostHome, withIntermediateDirectories: true)
+      FileManager.default.createFile(atPath: wallFlag, contents: nil)
+      wall.show()
+      wall.update((feed as? Poller)?.status)
+    }
+  }
+
   // Exit 0: the LaunchAgent restarts the item only after a crash, so Quit means quit until next login.
   @objc func quit() { NSApp.terminate(nil) }
 }
@@ -406,6 +446,320 @@ func openRun(_ args: [String]) -> Bool {
   guard (try? p.run()) != nil else { return false }
   p.waitUntilExit()
   return p.terminationStatus == 0
+}
+
+// ───────────── the wallpaper: this Mac's work, full screen, behind every window ─────────────
+//
+// "Is m2 working, and on what?" from across the room, without opening the Desk. A borderless window at
+// the desktop's own level — above the picture, below the icons and every app — on every Space, that
+// takes no clicks and no focus: it IS the wallpaper while it is on. Drawn natively from the same 3 s poll
+// as the menu (no web view, no extra process), redrawn only when what it shows changes; the only motion
+// is the working dots blinking once a second (see layoutPulses for why never a continuous animation).
+//
+// Off by default. On = the file <hostHome>/wallpaper exists (the menu's "Wallpaper" item writes and
+// removes it), so `touch ~/.chronos-host/wallpaper` over SSH turns it on too. It never keeps the display
+// awake: the Mac's own display sleep and screen lock stay exactly as they are.
+
+let wallFlag = (hostHome as NSString).appendingPathComponent("wallpaper")
+func wallOn() -> Bool { FileManager.default.fileExists(atPath: wallFlag) }
+
+/// The Desk's dark theme (static/desk.html), so a phase reads the same colour on the wall as on a card.
+func hex(_ v: Int) -> NSColor { NSColor(srgbRed: CGFloat((v >> 16) & 255) / 255, green: CGFloat((v >> 8) & 255) / 255, blue: CGFloat(v & 255) / 255, alpha: 1) }
+let W_BG = hex(0x121614), W_INK = hex(0xE6ECE8), W_MUTED = hex(0x93A099), W_FAINT = hex(0x6B7671), W_LINE = hex(0x2B322E)
+let W_WARN = hex(0xD9A83F)
+
+func phaseColor(_ w: Work) -> NSColor {
+  if w.needs_you == true && w.phase != "blocked" { return hex(0xB795F2) }
+  switch w.phase ?? "" {
+  case "blocked": return hex(0xE0705F)
+  case "decide": return hex(0xB795F2)
+  case "review": return hex(0x56B693)
+  case "your_turn": return W_WARN
+  case "waiting": return hex(0x86AEE6)
+  case "working": return hex(0x5CC3D8)
+  case "stalled": return W_MUTED
+  default: return w.active ? hex(0x5CC3D8) : W_FAINT
+  }
+}
+
+/// Working = what the dot pulses for: the brain says so, or (no word from the brain) output right now.
+func wallWorking(_ w: Work) -> Bool { w.phase.map { $0 == "working" } ?? w.active }
+
+/// Wall order: what needs the operator, then working, then the rest; oldest first within each.
+func wallRank(_ w: Work) -> Int {
+  if w.needs_you == true { return 0 }
+  switch w.phase ?? (w.active ? "working" : "idle") {
+  case "blocked", "decide": return 0
+  case "working": return 1
+  case "waiting": return 2
+  case "review", "your_turn": return 3
+  default: return 4
+  }
+}
+
+/// The header's one line under the name. Pure.
+func wallSummary(_ s: Status) -> String {
+  let work = s.work ?? []
+  if work.isEmpty { return "nothing running" }
+  let needs = work.filter { wallRank($0) == 0 }.count
+  let busy = work.filter { wallRank($0) != 0 && wallWorking($0) }.count
+  var parts: [String] = []
+  if needs > 0 { parts.append("\(needs) need\(needs == 1 ? "s" : "") you") }
+  if busy > 0 { parts.append("\(busy) working") }
+  let rest = work.count - needs - busy
+  if rest > 0 { parts.append("\(rest) idle") }
+  return parts.joined(separator: " · ")
+}
+
+/// Everything the wall shows, as text: the view redraws only when this changes — about once a minute
+/// while nothing moves (the "12m" ticks), not on every 3 s poll. Pure.
+func wallKey(_ s: Status?) -> String {
+  guard let s = s else { return "down" }
+  var k = "\(s.name ?? "")|\(s.linkView)|\(s.reason ?? "")|\(s.since.map(ago) ?? "")"
+  for w in s.work ?? [] {
+    k += "\n\(w.repo ?? "~")|\(w.kind)|\(w.backend)|\(w.phase ?? "")|\(w.word ?? "")|\(w.line ?? "")|\(w.needs_you == true)|\(w.active)|\(ago(w.started_at))"
+  }
+  return k
+}
+
+final class WallView: NSView {
+  var status: Status? { didSet { needsDisplay = true } }
+  /// Where content may go, in this view's coordinates: the screen minus the menu bar and the Dock.
+  var safe: NSRect = .zero { didSet { needsDisplay = true } }
+  private var pulses: [CALayer] = []
+  /// Where draw() put each working dot; the pulse layers follow it, outside draw().
+  private var dots: [(NSPoint, NSColor)] = []
+  private var pulsed = ""
+
+  override var isFlipped: Bool { true }
+  override var isOpaque: Bool { true }
+
+  override init(frame: NSRect) {
+    super.init(frame: frame)
+    wantsLayer = true
+  }
+  required init?(coder: NSCoder) { fatalError() }
+
+  private func text(_ s: String, _ size: CGFloat, _ weight: NSFont.Weight, _ color: NSColor, mono: Bool = false, kern: CGFloat = 0) -> NSAttributedString {
+    let ps = NSMutableParagraphStyle()
+    ps.lineBreakMode = .byTruncatingTail
+    let font = mono ? NSFont.monospacedDigitSystemFont(ofSize: size, weight: weight) : NSFont.systemFont(ofSize: size, weight: weight)
+    return NSAttributedString(string: s, attributes: [.font: font, .foregroundColor: color, .paragraphStyle: ps, .kern: kern])
+  }
+
+  private func draw(_ a: NSAttributedString, at p: NSPoint, width: CGFloat) {
+    a.draw(with: NSRect(x: p.x, y: p.y, width: max(0, width), height: a.size().height + 2), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+  }
+
+  override func draw(_ dirty: NSRect) {
+    W_BG.setFill()
+    bounds.fill()
+    dots = []
+    let r = safe.isEmpty ? bounds : safe
+    // Type scales with the screen, so a 14" laptop and a 27" display both read from across the room.
+    let k = max(0.8, min(1.6, r.width / 1500))
+    guard let s = status else {
+      if !pulsed.isEmpty { pulsed = ""; DispatchQueue.main.async { [weak self] in self?.layoutPulses() } }
+      let mark = hourglass(.down, height: 120 * k, ink: W_FAINT, stroke: 3 * k)
+      mark.draw(in: NSRect(x: r.midX - mark.size.width / 2, y: r.midY - 110 * k, width: mark.size.width, height: mark.size.height))
+      let t = text("Chronos host is not running", 30 * k, .medium, W_MUTED)
+      draw(t, at: NSPoint(x: r.midX - t.size().width / 2, y: r.midY + 40 * k), width: t.size().width + 4)
+      return
+    }
+    let work = (s.work ?? []).enumerated().sorted { (wallRank($0.element), $0.offset) < (wallRank($1.element), $1.offset) }.map { $0.element }
+    let x0 = r.minX + r.width * 0.08
+    let x1 = r.maxX - r.width * 0.08
+    var y = r.minY + r.height * 0.10
+    let link = s.linkView
+    let anyWorking = work.contains(where: wallWorking)
+
+    // Header: the mark, the computer's name, one line of counts.
+    let look: Look = link != "online" ? .alert : anyWorking ? .working : .idle
+    let mark = hourglass(look == .alert ? .idle : look, height: 64 * k, ink: look == .working ? SLATE : W_MUTED, stroke: 2.2 * k)
+    mark.draw(in: NSRect(x: x0, y: y, width: mark.size.width, height: mark.size.height))
+    let tx = x0 + mark.size.width + 26 * k
+    draw(text(s.name ?? "host", 46 * k, .semibold, W_INK), at: NSPoint(x: tx, y: y - 6 * k), width: x1 - tx)
+    draw(text(wallSummary(s), 22 * k, .regular, W_MUTED), at: NSPoint(x: tx, y: y + 48 * k), width: x1 - tx)
+    y += 64 * k + 30 * k
+    if link != "online" {
+      var why = "⚠  \(linkWord(link))"
+      if let since = s.since { why += " · \(ago(since))" }
+      if let reason = s.reason { why += " — \(reason)" }
+      draw(text(why, 19 * k, .medium, W_WARN), at: NSPoint(x: x0, y: y), width: x1 - x0)
+      y += 34 * k
+    }
+    W_LINE.setFill()
+    NSRect(x: x0, y: y, width: x1 - x0, height: 1).fill()
+    y += 34 * k
+
+    if work.isEmpty { return } // the header already says "nothing running"; less is the point
+    // One row per terminal or run: dot, repo, what it is doing, how long. Two lines, sized to be read
+    // from a few metres; as many as fit, then "+N more".
+    let rowH = 92 * k
+    let fit = max(1, Int((r.maxY - y - 40 * k) / rowH))
+    let shown = work.count > fit ? Array(work.prefix(fit - 1)) : work
+    for w in shown {
+      let c = phaseColor(w)
+      let dotD = 14 * k
+      let dc = NSPoint(x: x0 + dotD / 2, y: y + 20 * k)
+      c.setFill()
+      NSBezierPath(ovalIn: NSRect(x: dc.x - dotD / 2, y: dc.y - dotD / 2, width: dotD, height: dotD)).fill()
+      if wallWorking(w) { dots.append((dc, c)) }
+      let lx = x0 + dotD + 22 * k
+      let when = text(ago(w.started_at), 20 * k, .regular, W_FAINT, mono: true)
+      let whenW = when.size().width
+      draw(when, at: NSPoint(x: x1 - whenW, y: y + 4 * k), width: whenW + 4)
+      let repo = text(w.repo ?? "~", 28 * k, .semibold, W_INK)
+      let repoW = min(repo.size().width, (x1 - lx) * 0.45)
+      draw(repo, at: NSPoint(x: lx, y: y), width: repoW + 2)
+      let word = (w.word ?? (w.active ? "working" : "idle")).uppercased()
+      draw(text(word, 15 * k, .bold, c, kern: 1.4 * k), at: NSPoint(x: lx + repoW + 18 * k, y: y + 10 * k), width: x1 - whenW - lx - repoW - 40 * k)
+      let line = w.line ?? (w.kind == "run" ? "headless run · \(w.backend)" : w.backend)
+      draw(text(line, 21 * k, .regular, w.line == nil ? W_FAINT : W_MUTED), at: NSPoint(x: lx, y: y + 40 * k), width: x1 - lx)
+      y += rowH
+    }
+    if shown.count < work.count {
+      draw(text("+\(work.count - shown.count) more", 20 * k, .regular, W_FAINT), at: NSPoint(x: x0 + 36 * k, y: y), width: x1 - x0)
+    }
+    let key = dots.map { "\($0.0.x),\($0.0.y),\($0.1)" }.joined(separator: ";")
+    if key != pulsed {
+      pulsed = key
+      // Layers change after this pass, never during it.
+      DispatchQueue.main.async { [weak self] in self?.layoutPulses() }
+    }
+  }
+
+  /// The blink: working dots dim and come back once a second, like the Desk's working chip. A discrete
+  /// toggle of a dot-sized layer, never a running animation: a 60 fps pulse here kept the window server
+  /// compositing the whole screen-sized window (measured ~40% of a core on a 2560×1440 display), this is
+  /// two tiny repaints a second. No working dot, no timer.
+  private var blink: Timer?
+  private func layoutPulses() {
+    guard let root = layer else { return }
+    for l in pulses { l.removeFromSuperlayer() }
+    pulses = []
+    blink?.invalidate()
+    blink = nil
+    let list = status == nil ? [] : dots
+    if list.isEmpty || window == nil { return }
+    let k = max(0.8, min(1.6, (safe.isEmpty ? bounds : safe).width / 1500))
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    for (p, _) in list {
+      let d = 14 * k + 2
+      let l = CALayer()
+      // A layer-backed flipped view still hands Core Animation bottom-up coordinates: flip y by hand.
+      let y = root.isGeometryFlipped ? p.y : bounds.height - p.y
+      l.frame = CGRect(x: p.x - d / 2, y: y - d / 2, width: d, height: d)
+      l.cornerRadius = d / 2
+      l.backgroundColor = W_BG.withAlphaComponent(0.65).cgColor
+      l.isHidden = true
+      root.addSublayer(l)
+      pulses.append(l)
+    }
+    CATransaction.commit()
+    let t = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
+      guard let self = self else { return }
+      CATransaction.begin()
+      CATransaction.setDisableActions(true)
+      for l in self.pulses { l.isHidden.toggle() }
+      CATransaction.commit()
+    }
+    t.tolerance = 0.2
+    RunLoop.main.add(t, forMode: .common)
+    blink = t
+  }
+
+  override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    if window == nil { blink?.invalidate(); blink = nil }
+  }
+}
+
+/// The window(s). One on the screen with the menu bar; rebuilt when screens change.
+final class Wall {
+  private var window: NSWindow?
+  private var view: WallView?
+  private var last: Status?
+  private var screenObs: NSObjectProtocol?
+
+  var isOn: Bool { window != nil }
+
+  func show() {
+    if window != nil { return }
+    guard let screen = NSScreen.screens.first else { return }
+    let w = NSWindow(contentRect: screen.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+    w.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)))
+    w.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
+    w.ignoresMouseEvents = true
+    w.isOpaque = true
+    w.hasShadow = false
+    w.backgroundColor = W_BG
+    w.isReleasedWhenClosed = false
+    w.animationBehavior = .none
+    let v = WallView(frame: NSRect(origin: .zero, size: screen.frame.size))
+    w.contentView = v
+    w.setFrame(screen.frame, display: false)
+    window = w
+    view = v
+    place(screen)
+    v.status = last
+    key = wallKey(last)
+    w.orderFront(nil)
+    screenObs = NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+      guard let self = self, let s = NSScreen.screens.first else { return }
+      self.window?.setFrame(s.frame, display: false)
+      self.place(s)
+    }
+  }
+
+  func hide() {
+    window?.orderOut(nil)
+    window = nil
+    view = nil
+    if let o = screenObs { NotificationCenter.default.removeObserver(o) }
+    screenObs = nil
+  }
+
+  private var key: String?
+
+  func update(_ s: Status?) {
+    last = s
+    let k = wallKey(s)
+    if k == key { return }
+    key = k
+    view?.status = s
+  }
+
+  /// The safe area: the screen's visible frame (no menu bar, no Dock), in the view's flipped coordinates.
+  private func place(_ screen: NSScreen) {
+    guard let v = view else { return }
+    let f = screen.frame, vf = screen.visibleFrame
+    v.frame = NSRect(origin: .zero, size: f.size)
+    v.safe = NSRect(x: vf.minX - f.minX, y: f.maxY - vf.maxY, width: vf.width, height: vf.height)
+  }
+}
+
+/// `--wall-png <file> [WxH]`: one poll, then the wallpaper as it would look, written as a PNG. How tests
+/// (and a person without the host's screen) see what the wall draws from the real status.
+func wallPNG(_ file: String, _ size: String?) -> Int32 {
+  _ = NSApplication.shared
+  let feed = Poller()
+  var done = false
+  feed.onChange = { done = true }
+  feed.tick()
+  let deadline = Date().addingTimeInterval(20)
+  while !done && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+  let dims = (size ?? "1512x982").split(separator: "x").compactMap { Double($0) }
+  let sz = NSSize(width: dims.count == 2 ? dims[0] : 1512, height: dims.count == 2 ? dims[1] : 982)
+  let v = WallView(frame: NSRect(origin: .zero, size: sz))
+  v.safe = NSRect(x: 0, y: 37, width: sz.width, height: sz.height - 37 - 80) // a menu bar and a Dock
+  v.status = feed.status
+  guard let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return 1 }
+  v.cacheDisplay(in: v.bounds, to: rep)
+  guard let png = rep.representation(using: .png, properties: [:]) else { return 1 }
+  do { try png.write(to: URL(fileURLWithPath: file)) } catch { return 1 }
+  return 0
 }
 
 // ───────────── brain mode: the whole fleet, from the daemon (src/hostlink/bar.ts) ─────────────
@@ -646,6 +1000,7 @@ let brainMode = args.contains("--brain")
 args.removeAll { $0 == "--brain" }
 if args.count >= 2 && args[0] == "--render" { exit(renderPreviews(to: args[1])) }
 if args.count >= 1 && args[0] == "--print" { exit(printOnce(brainMode ? BrainPoller() : Poller())) }
+if args.count >= 2 && args[0] == "--wall-png" { exit(wallPNG(args[1], args.count >= 3 ? args[2] : nil)) }
 
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory) // no Dock icon, no app menu

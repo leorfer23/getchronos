@@ -199,6 +199,19 @@ test("desktop/hostbar.swift compiles with swiftc -O, draws every look, and reads
       "title: working 1", "tooltip: m2 · connected · 1 working of 2", "m2 · connected", "---",
       "●  app — claude-code · 12m", "○  api — codex · 3h", "",
     ].join("\n"));
+    // Protocol 1.8: with the brain's look a row says what the terminal is doing, and what needs the
+    // operator comes first; --wall-png draws the wallpaper from the same poll.
+    work = [
+      work[0],
+      { kind: "terminal", id: "77aa88bb-cccc", cwd: "/x/web", backend: "claude-code", startedAt: now - 31 * 60_000, lastOut: now - 600_000,
+        look: { phase: "decide", word: "decide", line: "merge or wait?", needs_you: true, since: now - 60_000 } },
+    ];
+    assert.equal((await print()).split("\n").slice(4, 6).join("\n"), "◆  web — decide: merge or wait? · 31m\n●  app — claude-code · 12m");
+    const png = path.join(dir, "wall.png");
+    await execFileP(bin, ["--wall-png", png, "1512x982"], { env: { ...process.env, CHRONOS_HOST_HOME: dir }, timeout: 30_000 });
+    const bytes = fs.readFileSync(png);
+    assert.equal(bytes.subarray(1, 4).toString(), "PNG", "a PNG");
+    assert.ok(bytes.readUInt32BE(16) >= 1512 && bytes.readUInt32BE(20) >= 982, "at the size asked (or its 2x)");
     work = [];
     assert.match(await print(), /^title: idle\ntooltip: m2 · connected · nothing running\nm2 · connected\n---\nNothing running\n$/);
     link = "offline";
