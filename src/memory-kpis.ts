@@ -203,7 +203,7 @@ export async function measureDay(ws: Workspace, day: string, o: MeasureOpts = {}
   const quiet = !sessions && !pairs.length && !today.length && !spend && !rules;
   if (quiet && !o.force) return { row: null, score: null, harvest };
 
-  const score = scoreEval(ws.id, "nightly");
+  const score = await scoreEval(ws.id, "nightly");
   const earlier = memorySignals.list(ws.id, { kind: "correction", since: iso(Date.parse(since) - REPEAT_DAYS * 86_400_000), until: since });
   const repeats = repeatedCorrections(today, earlier).length;
   const ctr = correctionToRule(ws.id, until, pieces);
@@ -317,12 +317,16 @@ export function kpisRoute(req: express.Request, res: express.Response): void {
 }
 
 /** POST /workspaces/:id/memory/eval — score the eval set now (the operator: it runs every item through recall). */
-export function evalRoute(req: express.Request, res: express.Response): void {
+export async function evalRoute(req: express.Request, res: express.Response): Promise<void> {
   const ws = walled(req, res);
   if (!ws) return;
   if (!isAdmin(req)) { res.status(403).json({ error: "scoring the memory eval is the operator's (x-mc-admin)" }); return; }
-  const s = scoreEval(ws.id, "manual");
-  res.json({ ...s, run: { ...s.run, by_source: s.by_source } });
+  try {
+    const s = await scoreEval(ws.id, "manual");
+    res.json({ ...s, run: { ...s.run, by_source: s.by_source } });
+  } catch (e: any) {
+    res.status(500).json({ error: e?.message ?? String(e) });
+  }
 }
 
 /** POST /workspaces/:id/memory/measure {day?} — harvest and measure a day now (default today so far). */

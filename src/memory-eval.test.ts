@@ -13,7 +13,7 @@ import type { EvalItem } from "./store.js";
 import { createNote } from "./notes.js";
 import {
   coverageOf, evalWorthy, harvestEval, liveItems, matchAnswer, matchPieces, memoryPieces, OPEN_WINDOW_MS, revealedPairs,
-  scoreEval, scoreItems,
+  scoreEval, scoreItems, scoreItemsAsync,
 } from "./memory-eval.js";
 import { rateRoute, recordVote } from "./memory-usage.js";
 import { dreamContext } from "./dream-pass.js";
@@ -153,7 +153,7 @@ test("harvestEval: recall → open pairs become items; asks and corrections only
 
 // ───────────────────────────── scoring ─────────────────────────────
 
-test("scoreItems: the real recall() — hit@1/3/8 and MRR overall and per source; a gone piece is a miss and nightly drops it", () => {
+test("scoreItems: the real recall() — hit@1/3/8 and MRR overall and per source; a gone piece is a miss and nightly drops it", async () => {
   const ws = mkWs("score");
   const a = memo(ws, "memory-kafka", "# Memory: kafka\n\n- When kafka consumer lag spikes restart the partition rebalancer\n");
   const b = memo(ws, "memory-flyway", "# Memory: flyway\n\n- Flyway migrations are numbered and never edited after merge\n");
@@ -168,13 +168,14 @@ test("scoreItems: the real recall() — hit@1/3/8 and MRR overall and per source
   assert.equal(s.by_source.opened!.hit1, 1);
   assert.equal(s.by_source.rediscovered!.hit8, 0);
   assert.equal(memoryUsage.list(ws.id).length, 0, "scoring is not use: recall() records nothing");
+  assert.deepEqual(await scoreItemsAsync(ws.id, items), s, "the yielding scorer gives the same numbers");
 
   for (const it of items) evalItems.upsert(ws.id, { source: it.source, query: it.query, expect: it.expect, key: it.key });
   evalItems.upsert(ws.id, { source: "opened", query: "zanzibar quux", expect: [{ kind: "note", ref: c.id }], key: "gone" });
   notes.remove(c.id);
   searchIndex.removeRef(c.id);
   assert.equal(liveItems(ws.id).dead.length, 1);
-  const nightly = scoreEval(ws.id, "nightly");
+  const nightly = await scoreEval(ws.id, "nightly");
   assert.equal(nightly.items, 3, "an item whose piece is gone measures nothing now");
   assert.equal(evalItems.count(ws.id), 3, "and leaves the set");
   assert.equal(evalRuns.latest(ws.id)!.trigger, "nightly");

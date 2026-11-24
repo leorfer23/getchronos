@@ -14,7 +14,10 @@
  *                                     correction             a correction of his that restates a rule memory
  *                                                            holds: {the terminal's goal → that rule}.
  *   scoreItems / scoreEval          SCORE. The real recall() in-process, no model: hit@1/3/8 and MRR, overall
- *                                   and per source. Nightly, on demand, and around every memory pass.
+ *                                   and per source. Nightly, on demand, and around every memory pass. On the
+ *                                   live DB one recall costs ~25 ms (p50), ~100 ms (p90), so a whole set is
+ *                                   scored with scoreItemsAsync, which hands the event loop back after every
+ *                                   recall: scoring never freezes the daemon.
  *   revealedPairs                   COVERAGE. Of the memos opened ≤15 min after a recall, the share it returned.
  *
  * Private by construction: items live in the DB (memory_eval_items), per workspace, never in the repo.
@@ -323,26 +326,47 @@ export interface EvalScore {
 }
 
 /**
- * The real recall() over these items: an item is a hit at k when any piece it expects is among the
- * first k hits. Pure read — recall() records nothing (the route does), so scoring never counts as use.
+ * Where the real recall() puts the first piece this item expects: 1..8, or 0 when it is not among the
+ * hits. Pure read — recall() records nothing (the route does), so scoring never counts as use.
  */
-export function scoreItems(workspace_id: string, items: EvalItem[]): EvalScore {
+export function rankOf(workspace_id: string, it: EvalItem): number {
+  const want = new Set(it.expect.map((e) => `${e.kind}:${e.ref}`));
+  return recall(workspace_id, it.query, 8).findIndex((h) => !!h.source_ref && want.has(`${h.kind}:${h.source_ref}`)) + 1;
+}
+
+/** An item is a hit at k when its rank is 1..k. */
+function tally(items: EvalItem[], ranks: number[]): EvalScore {
   let h1 = 0, h3 = 0, h8 = 0, rr = 0;
   const by: Partial<Record<EvalSource, SourceScore>> = {};
-  for (const it of items) {
-    const want = new Set(it.expect.map((e) => `${e.kind}:${e.ref}`));
-    const hits = recall(workspace_id, it.query, 8);
-    const rank = hits.findIndex((h) => !!h.source_ref && want.has(`${h.kind}:${h.source_ref}`)) + 1;
+  items.forEach((it, i) => {
+    const rank = ranks[i];
     const s = (by[it.source] ??= { items: 0, hit1: 0, hit3: 0, hit8: 0 });
     s.items++;
     if (rank === 1) { h1++; s.hit1++; }
     if (rank >= 1 && rank <= 3) { h3++; s.hit3++; }
     if (rank >= 1) { h8++; s.hit8++; rr += 1 / rank; }
-  }
+  });
   const n = items.length;
   const frac = (x: number) => (n ? round3(x / n) : null);
   for (const s of Object.values(by)) if (s) { s.hit1 = round3(s.hit1 / s.items); s.hit3 = round3(s.hit3 / s.items); s.hit8 = round3(s.hit8 / s.items); }
   return { items: n, hit1: frac(h1), hit3: frac(h3), hit8: frac(h8), mrr: frac(rr), by_source: by };
+}
+
+/** Score a small set in one go (a test, the synthetic fixture). A workspace's whole set goes through scoreItemsAsync. */
+export function scoreItems(workspace_id: string, items: EvalItem[]): EvalScore {
+  return tally(items, items.map((it) => rankOf(workspace_id, it)));
+}
+
+const breathe = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+/** Score a set, handing the event loop back after every recall: the daemon keeps serving while it runs. */
+export async function scoreItemsAsync(workspace_id: string, items: EvalItem[]): Promise<EvalScore> {
+  const ranks: number[] = [];
+  for (const it of items) {
+    ranks.push(rankOf(workspace_id, it));
+    await breathe();
+  }
+  return tally(items, ranks);
 }
 
 /** The items whose answer still exists — an item about a memo that is gone measures nothing now. */
@@ -354,10 +378,10 @@ export function liveItems(workspace_id: string, items = evalItems.list(workspace
 }
 
 /** Score this workspace's eval set now and keep the result. Items whose answer is gone are dropped from the set. */
-export function scoreEval(workspace_id: string, trigger: EvalTrigger, ref: string | null = null): EvalScore & { run: EvalRunRow } {
+export async function scoreEval(workspace_id: string, trigger: EvalTrigger, ref: string | null = null): Promise<EvalScore & { run: EvalRunRow }> {
   const { live, dead } = liveItems(workspace_id);
   if (dead.length && (trigger === "nightly" || trigger === "manual")) evalItems.remove(workspace_id, dead.map((d) => d.id));
-  const s = scoreItems(workspace_id, live);
+  const s = await scoreItemsAsync(workspace_id, live);
   const run = evalRuns.add({ workspace_id, trigger, ref, items: s.items, hit1: s.hit1, hit3: s.hit3, hit8: s.hit8, mrr: s.mrr, by_source: JSON.stringify(s.by_source) });
   return { ...s, run };
 }

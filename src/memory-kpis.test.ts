@@ -261,14 +261,14 @@ test("routes: a workspace reads its own ledger; another's token gets 404; scorin
   kpisRoute(fakeReq(a.id, { "x-mc-workspace-token": tokB }), cross);
   assert.equal(cross.statusCode, 404);
   const ev = fakeRes();
-  evalRoute(fakeReq(a.id, { "x-mc-workspace-token": tokA }), ev);
+  await evalRoute(fakeReq(a.id, { "x-mc-workspace-token": tokA }), ev);
   assert.equal(ev.statusCode, 403, "a workspace token does not run the scorer");
   const ms = fakeRes();
   await measureRoute(fakeReq(a.id, { "x-mc-workspace-token": tokA }), ms);
   assert.equal(ms.statusCode, 403, "a workspace token does not read every transcript");
   (CONFIG as any).adminToken = "test-admin-token";
   const adm = fakeRes();
-  evalRoute(fakeReq(a.id, { "x-mc-admin": "test-admin-token" }), adm);
+  await evalRoute(fakeReq(a.id, { "x-mc-admin": "test-admin-token" }), adm);
   assert.equal(adm.statusCode, 200);
   assert.equal(adm.body.items, 0);
   const mAdm = fakeRes();
