@@ -34,6 +34,7 @@ import { bus } from "./bus.js";
 import { reportAgentState } from "./agent-lifecycle.js";
 import { checkSupervision } from "./supervision-guard.js";
 import { REPO_ROOT, inRepo } from "./repo-root.js";
+import { backupOffThread } from "./store/backup.js";
 
 const hoursAgo = (h: number) => new Date(Date.now() - h * 3600_000).toISOString();
 const todayStr = () => new Date().toISOString().slice(0, 10);
@@ -316,7 +317,14 @@ function maybeRotateLogs() {
   }
 }
 
-// Always-on hourly DB backup (SQLite online backup — consistent while the daemon runs). Debounced to
+// Both backups copy on a worker thread (store/backup.ts): db.backup() stepped the whole ~900 MB file
+// through this event loop and, on a Mac short of memory, held /api hostage for 7–17 minutes an hour.
+// An in-memory DB (tests) has no file a second connection could open, so it keeps the in-thread copy.
+function backupDb(dest: string): Promise<unknown> {
+  return CONFIG.dbPath === ":memory:" ? db.backup(dest) : backupOffThread(CONFIG.dbPath, dest);
+}
+
+// Always-on hourly DB backup (consistent snapshot while the daemon runs). Debounced to
 // once per clock hour via the monitor tick; keeps hourlyBackupRetain files. Failure is never silent.
 let lastHourlyKey = "";
 async function maybeHourlyBackup() {
@@ -327,7 +335,7 @@ async function maybeHourlyBackup() {
   try {
     fs.mkdirSync(HOURLY_DIR, { recursive: true });
     const dest = path.join(HOURLY_DIR, `chronos-${key}.db`);
-    await db.backup(dest);
+    await backupDb(dest);
     pruneBackups(HOURLY_DIR, CONFIG.hourlyBackupRetain, HOURLY_RE);
     console.log(`[monitor] hourly backup -> ${dest}`);
   } catch (e: any) {
@@ -345,7 +353,7 @@ async function maybeBackup() {
   try {
     fs.mkdirSync(BACKUP_DIR, { recursive: true });
     const dest = path.join(BACKUP_DIR, `chronos-${todayStr()}.db`);
-    await db.backup(dest);
+    await backupDb(dest);
     pruneBackups(BACKUP_DIR, CONFIG.backupRetain);
     console.log(`[monitor] backup -> ${dest}`);
   } catch (e: any) {
