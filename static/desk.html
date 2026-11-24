@@ -1080,14 +1080,6 @@
   #dlg-vars { width:min(560px,94vw); }
   .var-note { font-size:13px; color:var(--faint); line-height:1.55; }
   .var-note code { font:13px ui-monospace,Menlo,monospace; background:var(--bg); border:1px solid var(--line); border-radius:4px; padding:0 4px; }
-  .plan-rows { display:flex; flex-direction:column; gap:8px; max-height:52vh; overflow:auto; }
-  .plan-row { display:flex; flex-direction:column; gap:4px; padding:8px 9px; border:1px solid var(--line); border-radius:8px; }
-  .plan-row label.head { display:flex; flex-direction:row; align-items:center; gap:8px; color:var(--ink); font-size:14.5px; font-weight:600; text-transform:none; letter-spacing:0; cursor:pointer; }
-  .plan-row label.head input { margin:0; }
-  .plan-row label.head .prof { margin-left:auto; font:13px ui-monospace,Menlo,monospace; color:var(--faint); font-weight:500; }
-  .plan-row textarea { width:100%; min-height:40px; resize:vertical; font-size:14.5px; line-height:1.4; font-family:inherit; padding:5px 7px; border:1px solid var(--line); border-radius:6px; background:var(--surface-2); color:var(--ink); }
-  .plan-row textarea:focus { outline:0; border-color:var(--accent); }
-  .plan-row.off textarea { display:none; }
 
   #dlg-quick { width:min(620px,94vw); }
   .qa-rows { display:flex; flex-direction:column; gap:8px; max-height:54vh; overflow:auto; }
@@ -1948,7 +1940,6 @@
 </div>
 
 <div class="menu" id="menu-bar">
-  <button id="btn-tomorrow">🌙 Plan tomorrow</button>
   <button id="btn-log">🗒 Log</button>
   <button id="btn-arts" title="Every page agents published — sort them, find one, drag them into your own order (P)">🗂 Artifacts</button>
   <button id="btn-inbox" title="Every inbox item already opens its own terminal; this is the log">📥 Inbox log</button>
@@ -2142,25 +2133,6 @@
     </div>
     <div class="actions"><button class="btn" id="vars-close">Close</button></div>
   </div>
-</dialog>
-
-<!-- Plan tomorrow. One planner terminal per client you tick; the text under each is what you want
-     weighed in — it lands at the top of that planner's brief and outranks every other source. -->
-<dialog id="dlg-tomorrow">
-  <form class="dlg" method="dialog" id="form-tomorrow">
-    <h3>Plan tomorrow
-      <label style="margin-left:auto;display:flex;flex-direction:row;align-items:center;gap:6px;font-size:13px;font-weight:500;text-transform:none;letter-spacing:0">
-        for <input name="date" id="plan-date" type="date" required style="padding:3px 6px">
-      </label>
-    </h3>
-    <div class="hint" style="font-size:13.5px;color:var(--muted)">Each ticked client gets its own planner terminal. It reads the tracker,
-      the last terminals here, the PRs and the memos, then parks the day's cards here — you press ▶ on them in the morning.</div>
-    <div class="plan-rows" id="plan-rows"></div>
-    <div class="actions">
-      <button class="btn" type="button" id="plan-cancel">Cancel</button>
-      <button class="btn primary" value="ok" id="plan-ok">Plan</button>
-    </div>
-  </form>
 </dialog>
 
 <!-- Briefs: one page per project — what it is, what you want from it, how work is done there, what
@@ -6886,67 +6858,8 @@ qs("#form-var").addEventListener("submit", async (e) => {
   }
 });
 
-// ── plan tomorrow ────────────────────────────────────────────────────────────────────────────
-// One planner terminal per ticked client; each files the day's cards under Parked.
-function nextWorkday(now = new Date()) {
-  const d = new Date(now);
-  if (d.getHours() >= 4) d.setDate(d.getDate() + 1);
-  while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() + 1);
-  const p = (n) => String(n).padStart(2, "0");
-  return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate());
-}
-function planDefaults() {
-  let saved = null;
-  try { saved = JSON.parse(localStorage.getItem("mc-plan-ws") || "null"); } catch {}
-  if (Array.isArray(saved)) return new Set(saved);
-  return new Set(S.workspaces.filter((w) => w.kind === "client" && w.default_dir).map((w) => w.id));
-}
-// Plan tomorrow's rows: a tick per workspace and, under it, what to weigh in.
-function fillPlanRows(rows, on, placeholder) {
-  rows.innerHTML = "";
-  for (const w of S.workspaces) {
-    const el = document.createElement("div");
-    el.className = "plan-row" + (on.has(w.id) ? "" : " off");
-    el.dataset.ws = w.id;
-    el.innerHTML = '<label class="head"><input type="checkbox"' + (on.has(w.id) ? " checked" : "") + "> " + esc(w.name) +
-      '<span class="prof">' + esc((w.config_dir || "").split("/").pop() || "") + "</span></label>" +
-      '<textarea placeholder="' + esc(placeholder(w)) + '"></textarea>';
-    const cb = qs("input", el);
-    cb.onchange = () => el.classList.toggle("off", !cb.checked);
-    rows.appendChild(el);
-  }
-}
-function pickedPlanRows(rows) {
-  const picked = qsa(".plan-row", rows).filter((el) => qs("input", el).checked);
-  const steering = {};
-  for (const el of picked) { const t = qs("textarea", el).value.trim(); if (t) steering[el.dataset.ws] = t; }
-  return { workspaces: picked.map((el) => el.dataset.ws), steering };
-}
-function openTomorrow() {
-  qs("#plan-date").value = nextWorkday();
-  fillPlanRows(qs("#plan-rows"), planDefaults(), (w) => "What should weigh in for " + w.name + " tomorrow? Optional.");
-  qs("#dlg-tomorrow").showModal();
-}
-qs("#btn-tomorrow").onclick = openTomorrow;
-qs("#plan-cancel").onclick = () => qs("#dlg-tomorrow").close("cancel");
-qs("#form-tomorrow").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const { workspaces, steering } = pickedPlanRows(qs("#plan-rows"));
-  if (!workspaces.length) return toast("tick at least one client");
-  if (!LOCK) localStorage.setItem("mc-plan-ws", JSON.stringify(workspaces));
-  const ok = qs("#plan-ok");
-  ok.disabled = true; ok.textContent = "opening…";
-  try {
-    const r = await api("/nextday", { method: "POST", body: JSON.stringify({ workspaces, steering, date: qs("#plan-date").value }) });
-    qs("#dlg-tomorrow").close("ok");
-    const names = (id) => wsName(id) || id.slice(0, 8);
-    toast("planning " + r.date.slice(5) + " in " + r.planned.map((p) => names(p.workspace_id)).join(", ") +
-      (r.errors.length ? " · failed: " + r.errors.map((x) => names(x.workspace_id) + " (" + x.error + ")").join(", ") : ""));
-    await load();
-  } catch (err) { toast("plan failed: " + errMsg(err)); }
-  finally { ok.disabled = false; ok.textContent = "Plan"; }
-});
-
+// 🌙 Plan tomorrow left the menu (2026-11-24: unused, and its day cards show nowhere since the Focus/Waiting
+// redesign). POST /api/nextday and src/nextday.ts stay — Robert may still plan a day when asked.
 // ☀️ Start the day left the bar (2026-11-24: "no lo uso"). POST /api/startday and src/startday.ts stay —
 // Robert may still open the morning terminals on his own; the Desk just has no button for it.
 qs("#btn-keys").onclick = () => qs("#dlg-keys").showModal();
