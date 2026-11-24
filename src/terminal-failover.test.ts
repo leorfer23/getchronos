@@ -609,6 +609,29 @@ test("a non-claude terminal or one on another computer never marks the brain's c
   assert.equal(notes.length, 0);
 });
 
+test("a claude terminal on a HOST sitting on a login wall or the login picker marks that host + profile; a reply after it clears it", async () => {
+  const { hostLoginDead, resetHostLoginDead } = await import("./login-dead.js");
+  const { workspaceProfile } = await import("./hosts/auth-feedback.js");
+  resetHostLoginDead();
+  const r = terminal({ host_id: "h_m2", started_at: T0 } as any, { frame: frame("  ⎿  Login expired · Please run /login"), started_at: T0 });
+  await onTerminalQuiet(r.id, T0 + 10_000);
+  const profile = workspaceProfile(r.workspace_id);
+  assert.equal(hostLoginDead("h_m2", profile, T0 + 10_000)?.reason, "Login expired");
+  assert.equal(hostLoginDead("h_m5", profile, T0 + 10_000), null, "only the computer it hit");
+  // The first-run picker is a profile nobody is logged into.
+  resetHostLoginDead();
+  const p = terminal({ host_id: "h_m5" } as any, { frame: [...WORK, " Select login method:", "", " ❯ 1. Claude account with subscription", "   2. Anthropic Console account"] });
+  await onTerminalQuiet(p.id, T0 + 10_000);
+  assert.ok(hostLoginDead("h_m5", profile, T0 + 10_000));
+  // A terminal there opened after it, that got a reply: the login works again.
+  const ok = terminal({ host_id: "h_m5", workspace_id: p.workspace_id } as any, { frame: frame(), started_at: Date.now() + 60_000 });
+  usageOut.set(ok.id, 50);
+  await onTerminalQuiet(ok.id, T0 + 20_000);
+  assert.equal(hostLoginDead("h_m5", profile, T0 + 20_000), null);
+  assert.equal(notes.length, 0, "host logins are told through host-drive, not the brain's login alert");
+  resetHostLoginDead();
+});
+
 test("loginDeadFallback: the failover chain on this Mac, within the allowlist; nowhere when it is off or nothing is allowed and signed in", () => {
   const s = terminal();
   assert.deepEqual(loginDeadFallback(s.workspace_id), { to: "grok", model: "grok-4.5" });

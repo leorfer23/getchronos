@@ -307,7 +307,7 @@ export class HostTerminals {
     const backend = this.o.backends[spec.backend];
     if (!backend) throw new Error(`backend ${spec.backend} is not available on this host`);
     const profileDir = this.o.profiles()[spec.profile];
-    if (!profileDir) throw new Error(`profile ${spec.profile} is not on this host — log it in here first (CLAUDE_CONFIG_DIR=~/.${spec.profile} claude)`);
+    if (!profileDir) throw new Error(`profile ${spec.profile} is not on this host — log it in here first (CLAUDE_CONFIG_DIR=$HOME/.${spec.profile} claude, then /login)`);
     if (spec.sandbox.mode !== "off" && !sandboxAvailable()) throw new Error(`sandbox ${spec.sandbox.mode} requested but this host has no sandbox-exec`);
     // The workspace's egress proxy runs HERE, next to the agent (HOSTS.md phase 5). A locked workspace
     // is network-locked to it by the Seatbelt profile, so no proxy = no spawn: never strand an agent.

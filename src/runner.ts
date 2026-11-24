@@ -22,6 +22,7 @@ import { worktreeRootFor } from "./worktree-core.js";
 import { checkoutOn, execIn, gateRunners, workDirOf } from "./hosts/workdir.js";
 import { samePath } from "./hosts/run-placement.js";
 import { hostProfiles } from "./hosts/candidates.js";
+import { noteRunLogin } from "./hosts/auth-feedback.js";
 import { getBackend } from "./backends/index.js";
 import { isCloudBackend } from "./backends/types.js";
 import type {
@@ -132,7 +133,7 @@ export function addUsage(acc: number | null, v: number | null | undefined): numb
 
 // Logged-out backend profile (keychain cred gone / OAuth expired). Detected on run failure so the
 // daemon can open an in-app login terminal instead of silently failing job after job.
-export const AUTH_ERR_RE = /invalid api key|please run \/login|not logged in|oauth token .*(expired|revoked)|authentication[_ ]?error/i;
+export const AUTH_ERR_RE = /invalid api key|please run \/login|not logged in|oauth (?:token|session) .*(expired|revoked)|authentication[_ ]?error|login (?:has )?expired|reached its time limit|could not be refreshed/i;
 
 // Live steerable runs: runId → the child's stdin + the count of user messages still awaiting their
 // result event. Registered SYNCHRONOUSLY in execute()'s prologue — dispatch() returns while
@@ -980,8 +981,15 @@ export async function finalizeRun(
       console.error("[review] createForRun failed", e);
     }
   }
+  // A login failure is remembered for the computer + profile it hit, and a success proves it again
+  // (hosts/auth-feedback.ts): placement stops sending work onto a dead login, here or on a host.
+  const ranOn = runs.get(runId);
+  noteRunLogin({ id: runId, host_id: ranOn?.host_id ?? null, started_at: ranOn?.started_at ?? null }, job, status, err);
   // Auth wall (logged-out profile): open an in-app login terminal + alert, instead of a bare fail.
-  if (status === "failed" && err && AUTH_ERR_RE.test(err)) await promptLogin(job, runId);
+  // Only for the BRAIN's profile: a run that failed on a host is that Mac's login, which a terminal here
+  // cannot fix — host-drive tells the operator the line to type there instead.
+  const onHost = !!ranOn?.host_id && ranOn.host_id !== LOCAL_HOST_ID;
+  if (status === "failed" && err && AUTH_ERR_RE.test(err) && !onHost) await promptLogin(job, runId);
   const tk = job.ticket_id ? tickets.get(job.ticket_id) : undefined;
   bus.publish({
     topic: "run.ended",

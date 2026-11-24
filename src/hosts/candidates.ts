@@ -21,6 +21,7 @@ import { ticketBranch } from "../tickets.js";
 import { findHost, remoteHosts } from "./index.js";
 import { RemoteHost } from "./remote.js";
 import { profileNameFor } from "./spawn-spec.js";
+import { claudeDirFor, hostProfileAuth, loginDeadFor } from "../login-dead.js";
 import { place, type HostCandidate, type Placed, type PlacementMode, type PlaceRequest, type Refused } from "./placement.js";
 
 /** A refusal from placement, with the HTTP status the API answers it with. */
@@ -72,7 +73,9 @@ export function placementCandidates(now = Date.now()): HostCandidate[] {
       sandbox: !!(hello?.capabilities?.sandbox ?? caps?.sandbox),
       clis: (hello?.capabilities?.clis ?? caps?.clis ?? []).filter((c) => !!c.path).map((c) => c.name),
       unauthed: (hello?.capabilities?.clis ?? caps?.clis ?? []).filter((c) => !!c.path && c.auth === "no").map((c) => c.name),
-      profiles: profilesOf(hello?.profiles ?? caps?.profiles),
+      // What the host's own check said, overruled by a login end date already past and by a run or
+      // terminal there that failed on the login (login-dead.ts).
+      profiles: profilesOf(hello?.profiles ?? caps?.profiles).map((p) => hostProfileAuth(id, p, now)),
       checkouts: repoCheckouts.forHost(id).map((c) => c.repo_id),
       auto_clone: !!(hello?.capabilities?.auto_clone ?? caps?.auto_clone),
       procs: !!(hello?.capabilities?.procs ?? (caps as any)?.procs),
@@ -81,6 +84,7 @@ export function placementCandidates(now = Date.now()): HostCandidate[] {
       ram_pct: v?.ram ?? null,
       settling_ms: settlingMs(rh, now),
       power: v?.power ?? null,
+      clock_skew_ms: rh?.online ? rh.clockSkewMs : null,
     });
   }
   return out;
@@ -109,14 +113,15 @@ export function setBrainPowerProbe(fn: (() => PowerReport | null) | null): void 
   brainPowerCache = null;
 }
 
-const profilesOf = (list: Array<{ name: string; exists?: boolean; auth?: "yes" | "no" | "unknown" }> | null | undefined) =>
-  (list ?? []).map((p) => ({ name: p.name, exists: !!p.exists, ...(p.auth ? { auth: p.auth } : {}) }));
+type ReportedProfile = { name: string; exists: boolean; auth?: "yes" | "no" | "unknown"; expires_at?: string | null };
+const profilesOf = (list: Array<{ name: string; exists?: boolean; auth?: "yes" | "no" | "unknown"; expires_at?: string | null }> | null | undefined): ReportedProfile[] =>
+  (list ?? []).map((p) => ({ name: p.name, exists: !!p.exists, ...(p.auth ? { auth: p.auth } : {}), ...(typeof p.expires_at === "string" ? { expires_at: p.expires_at } : {}) }));
 
 /**
  * The profiles a host reported, by name: its live hello when connected, else the last one stored.
  * Nothing heard = no profiles, so nothing is assumed set up there. The brain has none to report.
  */
-export function hostProfiles(hostId: string): Array<{ name: string; exists: boolean; auth?: "yes" | "no" | "unknown" }> {
+export function hostProfiles(hostId: string): ReportedProfile[] {
   if (hostId === LOCAL_HOST_ID) return [];
   const live = findHost(hostId);
   const hello = live instanceof RemoteHost ? live.hello : null;
@@ -235,7 +240,14 @@ export function placeRequest(o: OpenIntent, openedBy: string): PlaceRequest {
     // it prefers steady power. The operator's own terminal is placed on headroom, as before.
     background: !!openedBy && openedBy !== "operator",
     ...(o.avoidHosts?.length ? { avoid: [...o.avoidHosts] } : {}),
+    brain_login_dead: brainLoginDead(o.workspace_id),
   };
+}
+
+/** The brain's claude login for this workspace, if known dead (login-dead.ts): the CLI's words, else null. */
+export function brainLoginDead(wsId: string | null | undefined): string | null {
+  const dir = claudeDirFor(wsId);
+  return dir ? loginDeadFor(wsId, dir)?.line ?? null : null;
 }
 
 /**

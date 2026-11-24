@@ -291,6 +291,13 @@ export class RemoteHost implements Host {
   private samples: WireVitals[] = [];
   onlineSince: number | null = null;
   offlineSince: number | null = Date.now();
+  /**
+   * The brain's clock minus the host's, ms (positive = the host is behind), from the latest timestamp it
+   * sent — its hello's `at`, then every vitals frame's — against the brain's own now on arrival. null =
+   * not measured. Placement keeps a host whose clock is off by minutes away from work (placement.ts
+   * clockOff): TLS refuses every certificate as "not yet valid" there, and the CLI's login with it.
+   */
+  clockSkewMs: number | null = null;
 
   constructor(readonly id: string, private readonly link: HostLinkPort) {}
 
@@ -300,10 +307,11 @@ export class RemoteHost implements Host {
 
   // ───────────── link lifecycle (driven by remote-terminals.ts from BrainLink events) ─────────────
 
-  setOnline(hello: Omit<Hello, "t"> | Hello): void {
+  setOnline(hello: Omit<Hello, "t"> | Hello, receivedAt = Date.now()): void {
     this.hello = { t: "hello", ...(hello as Omit<Hello, "t">) } as Hello;
-    this.onlineSince = Date.now();
+    this.onlineSince = receivedAt;
     this.offlineSince = null;
+    this.clockSkewMs = skewOf(this.hello.at, receivedAt);
   }
 
   /** Protocol 1.5: the host's inventory changed since its hello — what placement reads from now on. */
@@ -326,6 +334,8 @@ export class RemoteHost implements Host {
   setVitals(v: WireVitals, receivedAt = Date.now()): void {
     this.wireVitals = v;
     this.vitalsReceivedAt = receivedAt;
+    const skew = skewOf(v.at, receivedAt);
+    if (skew != null) this.clockSkewMs = skew;
     this.samples.push(v);
     if (this.samples.length > 120) this.samples.shift();
   }
@@ -615,4 +625,9 @@ export class RemoteHost implements Host {
   get slots(): HeavySlotPool {
     return heavyPoolFor(this.id, () => heavySlotsForCpus(this.ncpu()));
   }
+}
+
+/** Brain now minus a host timestamp (ms), or null when the host sent none usable. */
+export function skewOf(hostAt: unknown, receivedAt: number): number | null {
+  return typeof hostAt === "number" && Number.isFinite(hostAt) && hostAt > 0 ? receivedAt - hostAt : null;
 }

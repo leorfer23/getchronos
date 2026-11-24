@@ -34,7 +34,8 @@ import { placementCandidates } from "./hosts/candidates.js";
 import { cliFor } from "./hosts/placement.js";
 import { isAuthError, isCreditWallError, isProviderLimitError } from "./manager-fallback.js";
 import { renderLinesReplay } from "./replay.js";
-import { claudeDirFor, loginDeadKnown, loginWorks, markLoginDead } from "./login-dead.js";
+import { authFailure, claudeDirFor, hostLoginDead, hostLoginWorks, loginDeadKnown, loginWorks, markLoginDead } from "./login-dead.js";
+import { hostLoginFailed, workspaceProfile } from "./hosts/auth-feedback.js";
 import { sessionUsage } from "./session-usage.js";
 import {
   focusEvents, killSession, openSession, sendInput, sessionActivity, sessionPrompt, sessionScreen,
@@ -506,7 +507,20 @@ function fallbackModelFor(ws: Workspace | null | undefined, b: string): string |
  */
 function noteLogin(s: Session, openedAt: number | null, now: number): void {
   if (canonBackend(s.backend) !== "claude-code") return;
-  if (s.host_id && s.host_id !== LOCAL_HOST_ID) return; // a host reports its own logins (robert-host-drive)
+  if (s.host_id && s.host_id !== LOCAL_HOST_ID) {
+    // On a host: its own check can say "logged in" while the terminal sits on a login wall or the
+    // login-method picker. The terminal is the proof — mark that host + profile (hosts/auth-feedback.ts).
+    const frame = ops.frame(s.id);
+    const login = detectLoginWall(frame) ?? (frame?.some((l) => LOGIN_PICKER_RE.test(l)) ? { line: "Select login method" } : null);
+    const profile = workspaceProfile(s.workspace_id);
+    if (login) {
+      const f = authFailure(login.line);
+      hostLoginFailed(s.host_id, s.workspace_id, f?.kind === "login" ? f.reason : "not logged in", now);
+    } else if (hostLoginDead(s.host_id, profile, now) && ops.usageOut(s.id) > 0) {
+      hostLoginWorks(s.host_id, profile, openedAt);
+    }
+    return;
+  }
   const dir = claudeDirFor(s.workspace_id);
   if (!dir) return;
   const login = detectLoginWall(ops.frame(s.id));
@@ -517,6 +531,9 @@ function noteLogin(s: Session, openedAt: number | null, now: number): void {
   if (loginDeadKnown(s.workspace_id, dir) && ops.usageOut(s.id) > 0 && loginWorks(s.workspace_id, dir, openedAt))
     console.log(`[login-dead] ${path.basename(dir)}: ${id8(s.id)} got a reply — new claude terminals open there again`);
 }
+
+/** Claude's first-run login-method picker, flush left: nobody is logged into that profile. */
+const LOGIN_PICKER_RE = /^\s{0,2}(?:[│┃]\s*)?Select login method\b/;
 
 function alertLoginDead(s: Session, dir: string, line: string): void {
   const ws = s.workspace_id ? workspaces.get(s.workspace_id) : undefined;

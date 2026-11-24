@@ -47,7 +47,7 @@ import { worktreeRootFor } from "../worktree-core.js";
 import { REPO_ROOT } from "../repo-root.js";
 import type { Job, Repo, Ticket } from "../types.js";
 import { remoteHosts } from "./index.js";
-import { carriesClaudeKey, carriesCursorKey, placementCandidates, ticketWorktreeHost } from "./candidates.js";
+import { brainLoginDead, carriesClaudeKey, carriesCursorKey, placementCandidates, ticketWorktreeHost } from "./candidates.js";
 import { place, type PlaceRequest, type Placement } from "./placement.js";
 import { brainOnlyPathsIn, tokenizePaths } from "./proc-spec.js";
 import { profileNameFor } from "./spawn-spec.js";
@@ -146,6 +146,8 @@ function request(job: Pick<Job, "name" | "backend" | "workspace_id" | "sandbox">
     fresh: !sticky,
     // A headless run is background work: it prefers a computer on steady power (placement.ts powerTier).
     background: true,
+    // A dead claude login on the brain for this workspace: a host with a working one takes it first.
+    brain_login_dead: brainLoginDead(job.workspace_id),
   };
 }
 

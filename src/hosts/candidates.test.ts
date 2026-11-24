@@ -184,3 +184,103 @@ test("the request: an agent's terminal is background work; the operator's is not
   assert.equal(placeRequest({ workspace_id: ws.id }, "operator").background, false);
   assert.equal(placeRequest({ workspace_id: ws.id }, "").background, false);
 });
+
+test("clock: the brain measures each host's offset from its hello and vitals timestamps; placement and the reason follow", async () => {
+  const { place, ineligible } = await import("./placement.js");
+  const now = Date.now();
+  // The real case: a host 18 days behind — its vitals' `at` 1,554,713 s before the brain's now.
+  m2.setVitals({ at: now - 1_554_713_000, cpu: 3, ram: 41, gpu: 0, loadPerCore: 0.3, pressure: 1, swapPct: 12, ncpu: 12, load1: 3.6, swapUsedMb: 480, swapTotalMb: 4000 }, now);
+  const h2 = placementCandidates(now).find((h) => h.id === "h_m2")!;
+  assert.equal(h2.clock_skew_ms, 1_554_713_000);
+  const r = placeRequest({ workspace_id: ws.id, backend: "claude-code" }, "robert");
+  assert.equal(ineligible(h2, r)?.reason, "clock off by 18d (behind) — set the date & time automatically");
+  const p = place({ req: r, hosts: placementCandidates(now), cfg: CONFIG.machine, reserve: 0, mode: "auto" });
+  assert.equal(p.ok && p.host_id, "local");
+  // Fixed (set automatically): the next frame says so, and it is a candidate again.
+  m2.setVitals({ at: now + 1500, cpu: 3, ram: 41, gpu: 0, loadPerCore: 0.3, pressure: 1, swapPct: 12, ncpu: 12, load1: 3.6, swapUsedMb: 480, swapTotalMb: 4000 }, now + 2000);
+  assert.equal(placementCandidates(now + 2000).find((h) => h.id === "h_m2")!.clock_skew_ms, 500);
+  // A hello carries `at` too (measured before the first vitals frame); one without it measures nothing.
+  const fresh = new RemoteHost("h_tmp", port);
+  fresh.setOnline({ ...m2.hello!, host_id: "h_tmp", at: now - 10 * 60_000 } as any, now);
+  assert.equal(fresh.clockSkewMs, 10 * 60_000);
+  fresh.setOnline({ ...m2.hello!, host_id: "h_tmp" } as any, now);
+  assert.equal(fresh.clockSkewMs, null);
+});
+
+test("login feedback: a claude run that fails on its login on a host marks host + profile; placement skips it until a NEW login is reported", async () => {
+  const { place } = await import("./placement.js");
+  const { noteRunLogin } = await import("./auth-feedback.js");
+  const { resetHostLoginDead, hostLoginDead } = await import("../login-dead.js");
+  const { bus } = await import("../bus.js");
+  resetHostLoginDead();
+  const now = Date.now();
+  m2.setVitals({ at: now, cpu: 3, ram: 41, gpu: 0, loadPerCore: 0.3, pressure: 1, swapPct: 12, ncpu: 12, load1: 3.6, swapUsedMb: 480, swapTotalMb: 4000 }, now);
+  // The host's own check says logged in, until early December.
+  m2.setInventory({ profiles: [{ name: "claude-cand", dir: "/Users/x/.claude-cand", exists: true, auth: "yes", expires_at: "2026-12-08T17:04:20.918Z" }] as any });
+  const r = placeRequest({ workspace_id: ws.id, backend: "claude-code" }, "robert");
+  const where = (t: number) => { const p = place({ req: r, hosts: placementCandidates(t), cfg: CONFIG.machine, reserve: 100, mode: "auto" }); return p.ok ? p.host_id : p.message; };
+  assert.equal(where(now), "h_m2", "the brain's reserve sends it to the host");
+
+  const told: any[] = [];
+  const on = (e: any) => { if (e.topic === "host.login_dead") told.push(e); };
+  bus.on("event", on);
+  try {
+    const run = { id: "run-1", host_id: "h_m2", started_at: new Date(now - 60_000).toISOString() };
+    // Not a login: nothing marked. Another backend: nothing marked.
+    assert.equal(noteRunLogin(run, { workspace_id: ws.id, backend: "claude-code" }, "failed", "tests failed", now), null);
+    assert.equal(noteRunLogin(run, { workspace_id: ws.id, backend: "grok" }, "failed", "Login expired · Please run /login", now), null);
+    // A wrong clock is not a login: the fix is the date (placement reads the measured offset).
+    assert.equal(noteRunLogin(run, { workspace_id: ws.id, backend: "claude-code" }, "failed", "API error: unable to connect to API: SSL certificate is not yet valid. Login expired · Please run /login", now), null);
+    assert.equal(noteRunLogin(run, { workspace_id: ws.id, backend: "claude-code" }, "failed", "Login expired · Please run /login", now), "host");
+    assert.equal(noteRunLogin({ ...run, id: "run-2" }, { workspace_id: ws.id, backend: "claude-code" }, "failed", "OAuth session expired and could not be refreshed", now + 1), "host");
+  } finally {
+    bus.off("event", on);
+  }
+  assert.equal(told.length, 1, "the operator hears once per host + profile");
+  assert.deepEqual({ ...told[0] }, { topic: "host.login_dead", host_id: "h_m2", profile: "claude-cand", reason: "Login expired" });
+  assert.equal(hostLoginDead("h_m2", "claude-cand", now)!.reason, "OAuth session expired and could not be refreshed");
+
+  const h2 = placementCandidates(now + 2).find((h) => h.id === "h_m2")!;
+  assert.deepEqual(h2.profiles.find((p) => p.name === "claude-cand")!.auth, "no");
+  assert.match(String(where(now + 2)), /^local$/, "the brain takes it (no other computer can)");
+
+  // The host reports the same login again (its check cannot see the dead refresh token): still marked.
+  m2.setInventory({ profiles: [{ name: "claude-cand", dir: "/Users/x/.claude-cand", exists: true, auth: "yes", expires_at: "2026-12-08T17:04:20.918Z" }] as any });
+  assert.equal(where(now + 3), "local");
+  // Someone ran /login there: a new login end date. Placement goes back.
+  m2.setInventory({ profiles: [{ name: "claude-cand", dir: "/Users/x/.claude-cand", exists: true, auth: "yes", expires_at: "2027-01-02T00:00:00.000Z" }] as any });
+  assert.equal(where(now + 4), "h_m2");
+  assert.equal(hostLoginDead("h_m2", "claude-cand", now + 4), null);
+
+  // A login end date already past is logged out, judged on the BRAIN's clock whatever the host says.
+  m2.setInventory({ profiles: [{ name: "claude-cand", dir: "/Users/x/.claude-cand", exists: true, auth: "yes", expires_at: "2001-01-01T00:00:00.000Z" }] as any });
+  const exp = placementCandidates(now + 5).find((h) => h.id === "h_m2")!.profiles.find((p) => p.name === "claude-cand")!;
+  assert.deepEqual([exp.auth, exp.why], ["no", "login expired 2001-01-01"]);
+  m2.setInventory({ profiles: [{ name: "claude-cand", dir: "/Users/x/.claude-cand", exists: true }] as any });
+});
+
+test("login feedback: a success on the host + profile, started after the failure, clears it; one started before does not", async () => {
+  const { noteRunLogin } = await import("./auth-feedback.js");
+  const { resetHostLoginDead, hostLoginDead } = await import("../login-dead.js");
+  resetHostLoginDead();
+  const now = Date.now();
+  noteRunLogin({ id: "r1", host_id: "h_m2", started_at: new Date(now - 1000).toISOString() }, { workspace_id: ws.id, backend: "claude-code" }, "failed", "Not logged in · Please run /login", now);
+  noteRunLogin({ id: "r0", host_id: "h_m2", started_at: new Date(now - 5000).toISOString() }, { workspace_id: ws.id, backend: "claude-code" }, "success", null, now + 10);
+  assert.ok(hostLoginDead("h_m2", "claude-cand", now + 10), "rode a token from before the failure");
+  noteRunLogin({ id: "r2", host_id: "h_m2", started_at: new Date(now + 100).toISOString() }, { workspace_id: ws.id, backend: "claude-code" }, "success", null, now + 200);
+  assert.equal(hostLoginDead("h_m2", "claude-cand", now + 200), null);
+});
+
+test("login feedback on the brain: a failed run marks the workspace's profile (login-dead.ts); movable work prefers a host; other workspaces untouched", async () => {
+  const { noteRunLogin } = await import("./auth-feedback.js");
+  const { resetLoginDead } = await import("../login-dead.js");
+  resetLoginDead();
+  const other = workspaces.create({ slug: "cand-b", name: "CandB", config_dir: path.join(tmp, ".claude-candb"), sandbox_mode: "off" } as any);
+  const now = Date.now();
+  assert.equal(noteRunLogin({ id: "rb", host_id: "local", started_at: new Date(now - 1000).toISOString() }, { workspace_id: ws.id, backend: "claude-code" }, "failed", "Login reached its time limit · Please run /login", now), "brain");
+  assert.equal(placeRequest({ workspace_id: ws.id, backend: "claude-code" }, "robert").brain_login_dead, "Login reached its time limit");
+  assert.equal(placeRequest({ workspace_id: other.id, backend: "claude-code" }, "robert").brain_login_dead, null, "another workspace never reads it");
+  // A later success there proves it again.
+  noteRunLogin({ id: "rc", host_id: null, started_at: new Date(now + 100).toISOString() }, { workspace_id: ws.id, backend: "claude-code" }, "success", null, now + 200);
+  assert.equal(placeRequest({ workspace_id: ws.id, backend: "claude-code" }, "robert").brain_login_dead, null);
+});

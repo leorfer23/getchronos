@@ -127,7 +127,7 @@ test("cli auth: grok by a usable sign-in in its auth file; cursor-agent by key o
 // ───────────── protocol 1.5: inventory stays true ─────────────
 
 import crypto from "node:crypto";
-import { claudeKeychainServices, ghAuth, ghAuthFrom, ghDirsToProbe, profileAuth, profiles, profilesWithAuth, SEC_NOT_FOUND } from "./inventory.js";
+import { checklist, claudeAuthFrom, claudeKeychainServices, ghAuth, ghAuthFrom, ghDirsToProbe, profileAuth, profiles, profilesWithAuth, SEC_NOT_FOUND } from "./inventory.js";
 import type { Runner } from "./update.js";
 
 test("profiles are re-discovered on every call: a profile added after start shows up, a removed one goes", () => {
@@ -195,6 +195,93 @@ test("profilesWithAuth checks the keychain once for reachability and reports aut
   assert.ok(list.length >= 1);
   assert.ok(list.every((p) => p.auth === (p.exists ? (fs.existsSync(path.join(p.dir, ".credentials.json")) ? "yes" : "unknown") : "no")));
   assert.equal(f.calls.filter((c) => c[1] === "list-keychains").length, 1);
+});
+
+// What `claude auth status --json` prints (code.claude.com/docs/en/cli-reference), account fields included —
+// made up here; the parser must never carry them anywhere.
+const statusJson = (o: Record<string, unknown>) => JSON.stringify({
+  loggedIn: true, authMethod: "claude.ai", apiProvider: "firstParty", email: "someone@example.com", orgName: "Example Org",
+  orgId: "00000000-0000-0000-0000-000000000000", loginExpiresAt: "2026-12-08T17:04:20.918Z", ...o,
+}, null, 2);
+
+test("claude auth status: logged in / out / login past its end date / unparseable; never keeps the account", () => {
+  const NOW = Date.parse("2026-11-24T12:00:00Z");
+  const yes = claudeAuthFrom(0, statusJson({}), NOW);
+  assert.deepEqual(yes, { auth: "yes", expires_at: "2026-12-08T17:04:20.918Z" });
+  assert.ok(!JSON.stringify(yes).includes("example"), "only loggedIn / authMethod / loginExpiresAt are read");
+  assert.deepEqual(claudeAuthFrom(1, statusJson({ loggedIn: false, authMethod: "none", loginExpiresAt: null }), NOW), { auth: "no", expires_at: null });
+  // The stored login's latest end date is past: the next request fails "Login expired".
+  assert.deepEqual(claudeAuthFrom(0, statusJson({ loginExpiresAt: "2026-11-20T00:00:00Z" }), NOW), { auth: "no", expires_at: "2026-11-20T00:00:00.000Z" });
+  // An API key / env token / older CLI: no end date, still logged in.
+  assert.deepEqual(claudeAuthFrom(0, statusJson({ authMethod: "oauth_token", loginExpiresAt: undefined }), NOW), { auth: "yes", expires_at: null });
+  // A warning line before the JSON is fine; anything without the JSON is no answer (the caller falls back).
+  assert.equal(claudeAuthFrom(0, "Warning: something\n" + statusJson({}), NOW)?.auth, "yes");
+  assert.equal(claudeAuthFrom(1, "error: unknown command 'auth'", NOW), null);
+  assert.equal(claudeAuthFrom(0, "{ not json", NOW), null);
+  assert.equal(claudeAuthFrom(0, JSON.stringify({ authMethod: "claude.ai" }), NOW), null);
+});
+
+test("profilesWithAuth runs `claude auth status --json` per profile with its CLAUDE_CONFIG_DIR and only its own login", async () => {
+  const prev = { profiles: process.env.CHRONOS_PROFILES, key: process.env.ANTHROPIC_API_KEY, tok: process.env.CLAUDE_CODE_OAUTH_TOKEN };
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "inv-cas-"));
+  const ok = path.join(home, ".claude-ok");
+  const dead = path.join(home, ".claude-dead");
+  const out = path.join(home, ".claude-out");
+  for (const d of [ok, dead, out]) fs.mkdirSync(d);
+  try {
+    process.env.CHRONOS_PROFILES = `zt-ok=${ok}:zt-dead=${dead}:zt-out=${out}`;
+    process.env.ANTHROPIC_API_KEY = "sk-should-not-reach-the-probe";
+    process.env.CLAUDE_CODE_OAUTH_TOKEN = "tok-should-not-reach-the-probe";
+    const seen: Array<{ dir: string | undefined; key: string | undefined; tok: string | undefined; args: string[] }> = [];
+    const run = (reachable: boolean): Runner => async (cmd, args, opts) => {
+      if (cmd === "/usr/bin/security") return { code: 0, stdout: reachable ? '"/Users/op/Library/Keychains/login.keychain-db"' : "", stderr: "" };
+      const env = opts?.env ?? {};
+      seen.push({ dir: env.CLAUDE_CONFIG_DIR, key: env.ANTHROPIC_API_KEY, tok: env.CLAUDE_CODE_OAUTH_TOKEN, args });
+      if (env.CLAUDE_CONFIG_DIR === ok) return { code: 0, stdout: statusJson({ loginExpiresAt: "2099-01-01T00:00:00Z" }), stderr: "" };
+      if (env.CLAUDE_CONFIG_DIR === dead) return { code: 0, stdout: statusJson({ loginExpiresAt: "2001-01-01T00:00:00Z" }), stderr: "" };
+      return { code: 1, stdout: statusJson({ loggedIn: false, authMethod: "none", loginExpiresAt: null }), stderr: "" };
+    };
+    const list = (await profilesWithAuth(run(true), "darwin", "/fake/claude")).filter((p) => p.name.startsWith("zt-"));
+    const by = Object.fromEntries(list.map((p) => [p.name, p]));
+    assert.equal(by["zt-ok"].auth, "yes");
+    assert.equal(by["zt-ok"].expires_at, "2099-01-01T00:00:00.000Z");
+    assert.equal(by["zt-dead"].auth, "no", "a login past its end date is logged out");
+    assert.equal(by["zt-out"].auth, "no");
+    const mine = seen.filter((c) => [ok, dead, out].includes(c.dir!));
+    assert.equal(mine.length, 3);
+    for (const c of mine) {
+      assert.deepEqual(c.args, ["auth", "status", "--json"]);
+      assert.equal(c.key, undefined, "the probe judges the profile's own login, not an env key");
+      assert.equal(c.tok, undefined);
+    }
+    // From a process that cannot search the login keychain, "not logged in" may only mean "cannot see it".
+    const blind = (await profilesWithAuth(run(false), "darwin", "/fake/claude")).find((p) => p.name === "zt-out");
+    assert.equal(blind?.auth, "unknown");
+    // No answer from the CLI (older, missing subcommand): the keychain probe decides, as before.
+    const old: Runner = async (cmd, args) => cmd === "/usr/bin/security"
+      ? (args[0] === "list-keychains" ? { code: 0, stdout: '"/Users/op/Library/Keychains/login.keychain-db"', stderr: "" } : { code: SEC_NOT_FOUND, stdout: "", stderr: "" })
+      : { code: 1, stdout: "", stderr: "error: unknown command 'auth'" };
+    assert.equal((await profilesWithAuth(old, "darwin", "/fake/claude")).find((p) => p.name === "zt-ok")?.auth, "no");
+  } finally {
+    for (const [k, v] of [["CHRONOS_PROFILES", prev.profiles], ["ANTHROPIC_API_KEY", prev.key], ["CLAUDE_CODE_OAUTH_TOKEN", prev.tok]] as const) {
+      if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    }
+    profiles();
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("doctor: a logged-out profile's fix ends in /login; a known login end date is shown", () => {
+  const checks = checklist({
+    node: process.version, clis: [], checkouts: [], roots: [], secretsMode: 0o600, joined: { id: null, brains: [], fp: null }, plistInstalled: true,
+    profiles: [
+      { name: "claude-a", dir: "/Users/op/.claude-a", exists: true, auth: "no" },
+      { name: "claude-b", dir: "/Users/op/.claude-b", exists: true, auth: "yes", expires_at: "2026-12-08T17:04:20.918Z" },
+    ],
+  });
+  const a = checks.find((c) => c.label === "profile claude-a")!;
+  assert.equal(a.hint, "log in: CLAUDE_CONFIG_DIR=/Users/op/.claude-a claude, then /login");
+  assert.match(checks.find((c) => c.label === "profile claude-b")!.detail, /login ends 2026-12-08$/);
 });
 
 test("gh auth status parsing: account, not logged in, invalid token, keyring/network trouble is unknown", () => {

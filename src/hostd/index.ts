@@ -220,7 +220,8 @@ async function cmdRun(): Promise<number> {
     hello: async () => {
       const h = await buildHello(id);
       inventory.baseline(h);
-      return { ...h, live: [...terminals.live(), ...procs.live()] };
+      // `at` last, as it is sent: the brain measures this Mac's clock offset from it.
+      return { ...h, live: [...terminals.live(), ...procs.live()], at: Date.now() };
     },
     terminals,
     procs,

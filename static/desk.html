@@ -10273,8 +10273,13 @@ function renderHosts() {
     const veto = w.denied_by === "veto";
     const on = w.allowed;
     const repos = w.repos.map((r) => `<span class="ck ${r.path ? "ok" : "no"}" title="${esc(r.path || "not cloned on this computer")}">${esc(r.name)}</span>`).join("");
-    const pAuth = (ck.profiles.find((p) => w.profile && p.name === w.profile.name) || {}).auth;
-    const prof = w.profile ? `<span class="ck ${w.profile.ok ? "ok" : "no"}" title="${w.profile.ok ? (pAuth === "unknown" ? "set up — login not checkable from the host process" : "logged in") : "log in on that Mac: CLAUDE_CONFIG_DIR=~/." + esc(w.profile.name) + " claude"}">${esc(w.profile.name)}</span>` : "";
+    const pRow = ck.profiles.find((p) => w.profile && p.name === w.profile.name) || {};
+    const pAuth = pRow.auth;
+    // $HOME, never a tilde: not every keyboard types one. `why`: an expired login, or work there that failed on it.
+    const pTip = w.profile && (w.profile.ok
+      ? (pAuth === "unknown" ? "set up — login not checkable from the host process" : "logged in" + (pRow.expires_at ? " · login ends " + pRow.expires_at.slice(0, 10) : ""))
+      : (pRow.why ? pRow.why + " — " : "") + (h.is_brain ? "log in again: /login in a Claude terminal on this workspace" : "log in on that Mac: CLAUDE_CONFIG_DIR=$HOME/." + w.profile.name + " claude, then /login"));
+    const prof = w.profile ? `<span class="ck ${w.profile.ok ? "ok" : "no"}" title="${esc(pTip)}">${esc(w.profile.name)}</span>` : "";
     const toggle = h.is_brain ? "" : `<span class="switch${on ? " on" : ""}${veto ? " lock" : ""}" data-ws="${esc(w.id)}" title="${veto ? "That Mac refuses this client itself (CHRONOS_HOST_DENY) — change it there" : on ? "Allowed here — click to keep this client off this computer" : "Kept off this computer — click to allow"}"><i></i></span>`;
     return `<div class="hws${on ? "" : " denied"}${toggle ? "" : " plain"}">${toggle}<span class="nm">${esc(w.name)}${veto ? ' <span class="hint">· vetoed on that Mac</span>' : ""}</span><span class="sub">${prof}${repos || (w.repos.length ? "" : '<span class="hint">no repos</span>')}</span></div>`;
   }).join("");
