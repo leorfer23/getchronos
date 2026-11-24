@@ -44,7 +44,10 @@ comes from a real shipped bug or a destroyed checkout. Read before writing code.
 - **Tests:** `npm test` = the fast suite (~3.3k tests in ~320 files + the `scripts/mc-*` tests + evals, ~30 s on a busy
   Mac; run it in the background, prefixed `nice -n 19`). `npm run test:all` adds the slow suite (`*.pty.test.ts`,
   `*.integration.test.ts`, swiftc compiles, real audio, a real browser) — CI runs that, in three shards. One file:
-  `npm test -- src/foo.test.ts` (same env, slow tests in it included); fewer workers: `npm test -- --test-concurrency=4`.
+  `npm test -- src/foo.test.ts` (same env, slow tests in it included). A full run takes the machine-wide test slot
+  (`/tmp/chronos-test-slots-<uid>`, `CHRONOS_TEST_SLOTS`, default 1 — others wait and say who holds it; named files skip it) and runs
+  at most min(4, cores/3) workers, 2 when load1 is above the core count (`--test-concurrency` is clamped to that;
+  `CHRONOS_TEST_CONCURRENCY=<n>` overrides). Killing it (SIGINT/SIGTERM/SIGHUP) reaps every worker.
   Everything runs through `scripts/test.mjs` with `scripts/test-setup.mjs` preloaded: the env, the agent CLIs (claude,
   codex, cursor-agent, grok, opencode, gws, ical) stubbed by `scripts/test-bin/no-cli` (a test that needs one writes its own
   fake and sets `CHRONOS_<NAME>_BIN`), and no socket but loopback. Test behaviour, not source text: a test that reads a
