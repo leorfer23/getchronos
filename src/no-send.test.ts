@@ -19,8 +19,8 @@ test("send tools are denied on every server spelling; drafts and reads are not",
     "mcp__slack__slack_send_message", "mcp__claude_ai_Slack__slack_send_message", "mcp__slack__slack_add_reaction",
     "mcp__plugin_slack_slack__slack_send_message", "mcp__plugin_slack_slack__slack_schedule_message",
     "mcp__claude_ai_Gmail__send_message", "mcp__claude_ai_Gmail__reply", "mcp__claude_ai_Gmail__forward",
-    "mcp__claude_ai_Atlassian__addCommentToJiraIssue", "mcp__claude_ai_Atlassian_Rovo_2__addCommentToJiraIssue",
-    "mcp__atlassian__addCommentToJiraIssue", "mcp__claude_ai_Google_Calendar__create_event",
+    "mcp__claude_ai_Atlassian__createConfluenceFooterComment", "mcp__atlassian__createConfluenceComment",
+    "mcp__atlassian__updateConfluenceComment", "mcp__claude_ai_Google_Calendar__create_event",
     "mcp__claude_ai_Google_Drive__share_file", "mcp__claude_ai_Zapier__execute_zapier_write_action",
     "mcp__github__add_issue_comment", "mcp__some_new_server__slack_send_message",
   ]) assert.ok(denied(t), t);
@@ -29,6 +29,9 @@ test("send tools are denied on every server spelling; drafts and reads are not",
     "mcp__claude_ai_Gmail__create_draft", "mcp__claude_ai_Gmail__update_draft", "mcp__claude_ai_Gmail__search_threads",
     "mcp__slack__slack_read_channel", "mcp__claude_ai_Atlassian__getJiraIssue",
     "mcp__claude_ai_Atlassian__getConfluencePageFooterComments", "mcp__slack__slack_get_reactions",
+    // Jira is open (2026-11-24): comments (v1 and v2 names), transitions and edits.
+    "mcp__claude_ai_Atlassian__addCommentToJiraIssue", "mcp__atlassian__addCommentToJiraIssue",
+    "mcp__atlassian__addOrEditJiraIssueComment", "mcp__atlassian__transitionJiraIssue", "mcp__atlassian__editJiraIssue",
   ]) assert.ok(!denied(t), t);
 });
 

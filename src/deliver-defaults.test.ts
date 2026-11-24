@@ -23,7 +23,7 @@ test("every terminal is told where finished work goes", () => {
     // Screenshots and files behind a draft go to the same folder, so he can attach them.
     /so does every screenshot or file that backs a draft/,
     /"Downloads" means that folder/,
-    /no draft tool reaches \(a Jira comment, a form\): `mc clip set` it/,
+    /no draft tool reaches \(a ClickUp comment, a form\): `mc clip set` it/,
     /After a draft your reply shows its text once, quoted, then one line per piece/,
   ]) assert.match(FOCUS_CONTRACT, re);
   // The no-send rule still closes the contract, and the exception is stated before it.

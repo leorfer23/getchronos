@@ -345,7 +345,7 @@ mc outcome clear       # drop it (a new `mc outcome` replaces the last one anywa
   before it saves: it refuses once with what to fix (length, numbers, code names, filler, local paths,
   headers). Fix it and save again; if a point is wrong for this reader, save the same text unchanged.
   While he is talking to you, Chronos also puts the saved draft's text on his clipboard. Text with no
-  draft tool to hold it (a Jira comment, a form): `mc clip set` it. A thread reply shows only inside the
+  draft tool to hold it (a ClickUp comment, a form): `mc clip set` it. A thread reply shows only inside the
   thread and under Drafts & Sent — say so. Then your reply: the draft once, quoted, and one line per
   piece (where the draft waits · on your clipboard · each file's full path). Never re-explain it.
 
@@ -836,6 +836,8 @@ mc prose add --channel jira --draft "<your draft>" "<what he sent instead>"   # 
   The only send allowed: a Slack DM to the operator himself — `slack_send_message` with `channel_id` set to
   `$MC_OPERATOR_SLACK_DM` (his own DM in this workspace's Slack). Empty or unset means no send at all:
   draft. A gate refuses every other channel, person or thread.
+- **Jira is open.** Comment on, transition and edit Jira issues yourself (fields, hours, status) — no
+  draft and no one's yes needed. Still write the comment the way he would (`mc prose --channel jira`).
 - **Short, clear, human — always, every workspace.** Every Slack draft (DM or channel), comment and
   email: line one is the point and reads alone in a phone notification; 1–4 short lines; no preamble,
   recap, headers, bold labels, sign-off or "Not verified" section; no em dashes, filler ("just wanted

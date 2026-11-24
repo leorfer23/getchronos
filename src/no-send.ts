@@ -19,7 +19,9 @@
  * and the API routes are the walls.
  *
  * Tracker changes that are not comments (create / transition / edit an issue) are NOT in this list:
- * the operator set up jobs that keep trackers current. Comments are.
+ * the operator set up jobs that keep trackers current. Comments are — except in Jira: since 2026-11-24
+ * the operator lets agents comment on, transition and edit Jira issues themselves, so no Jira tool is
+ * listed. Confluence, ClickUp and GitHub comments still are.
  *
  * THE SEND GATE (claude only). A spawn whose workspace names the operator's Slack ids keeps every deny
  * above except the Slack posting tools (SLACK_SELF_SEND_TOOLS), and carries a PreToolUse hook in its
@@ -58,8 +60,10 @@ const SEND_TOOLS = [
   "slack_complete_file_upload",
   // Gmail connector: send_message also sends an existing draft by id, so it goes too. Drafts stay.
   "send_message", "reply", "forward", "send_draft",
-  // Jira / Confluence comments.
-  "addCommentToJiraIssue", "createConfluenceFooterComment", "createConfluenceInlineComment",
+  // Confluence comments: Atlassian MCP v1 names, then v2's (mcp.atlassian.com/v2/mcp). Jira comments are allowed
+  // (see above). v2's default endpoint also runs any tool through `executeWrite`, which no name here can catch:
+  // a profile mounts it as `/v2/mcp?tools=all` (flat list, no execute tools) so these names stay the wall.
+  "createConfluenceFooterComment", "createConfluenceInlineComment", "createConfluenceComment", "updateConfluenceComment",
   // ClickUp comments and chat.
   "clickup_create_task_comment", "clickup_create_comment", "clickup_update_comment", "clickup_create_list_comment",
   "clickup_send_chat_message", "clickup_update_chat_message", "clickup_react_to_chat_message",
@@ -221,7 +225,8 @@ export const NO_SEND_RULE =
   "anything else: the text in this terminal or a file) and tell him where it is. The ONE send allowed is a Slack " +
   "DM to the operator himself: slack_send_message with channel_id set to $MC_OPERATOR_SLACK_DM, his own DM in this " +
   "workspace's Slack. Empty or unset means no send at all — draft. A gate refuses every other destination (a " +
-  "channel, anyone else, a thread in any other conversation); do not look for a way around it.";
+  "channel, anyone else, a thread in any other conversation); do not look for a way around it. JIRA IS OPEN: you " +
+  "may comment on, transition and edit Jira issues yourself (fields, hours, status) — no draft, no one's yes needed.";
 
 /** Fold extra deny rules into the `--disallowed-tools` flag already in `args` (or add one). In place. */
 export function mergeDeny(args: string[], extra: string | null | undefined): string[] {
