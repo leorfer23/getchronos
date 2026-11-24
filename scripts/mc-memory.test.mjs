@@ -85,3 +85,26 @@ test("mc memory kpis prints one line per day and the latest eval; eval --run sco
   assert.equal(run.seen[0].admin, "adm-1");
   assert.match(run.out, /3 item\(s\) · hit@1 33% · hit@3 67% · hit@8 100% · MRR 0\.61\nby source: opened 2 \(hit@3 100%\)/);
 });
+
+test("mc memory trials lists the rules on trial and the verdicts; mc dream apply says when the eval gate undid a pass", async () => {
+  const t = await withApi(() => [200, { trials: [
+    { text: "Save every export to ~/Downloads", status: "trial", started_at: "2026-11-24T13:00:00Z", ends_at: "2026-12-01T13:00:00Z", metrics: { recurred: 0, reads: 2 } },
+    { text: "Keep Slack drafts to three lines", status: "reverted", started_at: "2026-11-10T13:00:00Z", ends_at: "2026-11-17T13:00:00Z", reason: "no effect — asked again 3×" },
+  ] }], ["memory", "trials"]);
+  assert.equal(t.code, 0, t.out);
+  assert.equal(t.seen[0].line, "GET /api/workspaces/ws-1/memory/trials?limit=30");
+  assert.match(t.out, /… trial    2026-11-24  Save every export to ~\/Downloads\n    until 2026-12-01 · asked again 0× · read 2×/);
+  assert.match(t.out, /✕ reverted 2026-11-10  Keep Slack drafts to three lines\n    no effect — asked again 3×/);
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "mc-dream-")), "plan.json");
+  fs.writeFileSync(file, JSON.stringify({ run: "run-1", hot: "" }));
+  const undone = await withApi(() => [200, { run: "run-1", receipt: "ws: +1 rule (1 on trial), hot rebuilt (2 threads)", stats: {}, dry: false, archived: [], writes: [],
+    eval: { items: 40, before: 0.6, after: 0.4, gated: true, undone: true }, undone: "memory got harder to find: eval hit@3 60%→40% on 40 items, more than 5 points down" }], ["dream", "apply", "--file", file]);
+  assert.equal(undone.code, 0, undone.out);
+  assert.match(undone.out, /^UNDONE by the eval gate — memory got harder to find/);
+  assert.doesNotMatch(undone.out, /undo: mc dream undo/, "nothing left to undo");
+  const stands = await withApi(() => [200, { run: "run-2", receipt: "ws: hot rebuilt (2 threads)", stats: {}, dry: false, archived: [], writes: [],
+    eval: { items: 40, before: 0.6, after: 0.62, gated: true }, undone: null }], ["dream", "apply", "--file", file]);
+  assert.match(stands.out, /eval hit@3 60% → 62% on 40 items — the pass stands\nundo: mc dream undo run-2/);
+});

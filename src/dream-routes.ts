@@ -10,8 +10,9 @@ import type express from "express";
 import { CONFIG } from "./config.js";
 import { checkScope, tokenOk } from "./authz.js";
 import { dreamRuns, runs, workspaces } from "./store.js";
-import { applyPlan, dreamBranch, dreamContext, DreamError, publicRun, undoRun, workspaceOf } from "./dream-pass.js";
+import { applyPlan, dreamBranch, dreamContext, DreamError, preparePlan, publicRun, undoRun, workspaceOf } from "./dream-pass.js";
 import { dreamAll, startDream } from "./dream.js";
+import { applyWithGate } from "./memory-loop.js";
 import type { Workspace } from "./types.js";
 
 type Req = express.Request;
@@ -55,11 +56,20 @@ export function branchRoute(req: Req, res: Res): void {
   try { res.type("text/plain").send(dreamBranch(ws, String(req.params.slug))); } catch (e) { fail(res, e); }
 }
 
-/** POST /workspaces/:id/dream/apply[?dry=1] — body is the plan. */
+/**
+ * POST /workspaces/:id/dream/apply[?dry=1] — body is the plan. A real apply is held to the eval
+ * (memory-loop.ts applyWithGate): a pass that makes memory harder to find is undone before this answers.
+ * Every refusal (400/404/409) answers at once, from the same checks apply makes, before the gate's
+ * scoring starts.
+ */
 export function applyRoute(req: Req, res: Res): void {
   const ws = walled(req, res);
   if (!ws) return;
-  try { res.json(applyPlan(ws, req.body, { dry: req.query.dry === "1" })); } catch (e) { fail(res, e); }
+  try {
+    if (req.query.dry === "1") { res.json(applyPlan(ws, req.body, { dry: true })); return; }
+    preparePlan(ws, req.body);
+  } catch (e) { fail(res, e); return; }
+  applyWithGate(ws, req.body).then((r) => res.json(r), (e) => fail(res, e));
 }
 
 /** GET /workspaces/:id/dream/runs — recent passes, receipts first, never a snapshot. */

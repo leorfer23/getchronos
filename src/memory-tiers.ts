@@ -16,6 +16,10 @@
  * entry that has spent its one free pass). `/N` counts passes that evaluated an entry without
  * reinforcing it, and only exists in a daemon that opted into CONFIG.stowPassHorizon.
  *
+ * `t:DATE` marks a memory-index rule the memory loop put in on trial that day (src/memory-trial.ts):
+ * the loop alone writes it, and on day 7 either drops the marker (kept) or the line (reverted). It
+ * declares no tier — while it stands, nothing but the loop may change the line.
+ *
  * Semantics are copied from the open-source firstmate project's `stow` skill. Pure module: no I/O,
  * no store, no clock of its own — src/stow.ts owns the pass, this owns the language.
  */
@@ -53,6 +57,9 @@ export interface ParsedMemory {
 }
 
 const DATED_RE = /(\s*)<!--(a|p):(\d{4}-\d{2}-\d{2})(?:\/(\d+))?-->\s*$/;
+const TRIAL_RE = /(\s*)<!--t:(\d{4}-\d{2}-\d{2})-->\s*$/;
+/** The marker a rule on trial carries, from the day it went in. */
+export const trialMarker = (day: string): string => `<!--t:${day}-->`;
 const PINNED_RE = /(\s*)<!--P-->\s*$/;
 const GRACE_RE = /(\s*)<!--g-->\s*$/;
 const BULLET_RE = /^(\s*[-*]\s+)(.*)$/;
@@ -81,11 +88,13 @@ export function entryHash(text: string): string {
 }
 
 export interface Marker {
-  /** null when the marker declares no tier (grace carries no tier and no date). */
+  /** null when the marker declares no tier (grace and trial carry none). */
   tier: Tier | null;
   date: string | null;
   passes: number;
   grace: boolean;
+  /** A memory-index rule on trial since `date` (`<!--t:DATE-->`). */
+  trial?: boolean;
   gap: string;
   /** The prose with the marker removed. */
   text: string;
@@ -93,6 +102,10 @@ export interface Marker {
 
 /** Parse the trailing marker off one line's prose. Returns null when there is none. */
 export function parseMarker(prose: string): Marker | null {
+  const trial = prose.match(TRIAL_RE);
+  if (trial) {
+    return { tier: null, date: trial[2], passes: 0, grace: false, trial: true, gap: trial[1], text: prose.slice(0, trial.index) };
+  }
   const dated = prose.match(DATED_RE);
   if (dated) {
     return {

@@ -88,7 +88,7 @@ export function createNote(input: NewNote): Note {
   const ts = new Date().toISOString();
   const body = input.body ?? `# ${input.title}\n\n`;
   const row: Note = {
-    id: randomUUID(),
+    id: input.restore_id && !store.get(input.restore_id) ? input.restore_id : randomUUID(),
     workspace_id: ws.id,
     title: input.title,
     slug,
@@ -254,7 +254,7 @@ export function captureLearnings(workspace_id: string, facts: string[], sessionL
     memo = createNote({
       workspace_id,
       title: "Session learnings",
-      body: `# Session learnings\n\nInbox of durable facts from agent sessions. The dream pass triages it into the memory tree twice a day.\n`,
+      body: `# Session learnings\n\nInbox of durable facts from agent sessions. The daily memory pass triages it into the memory tree.\n`,
     });
   }
   const existing = learningBullets(memo.body);

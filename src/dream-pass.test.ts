@@ -12,7 +12,7 @@ import {
   applyPlan, BRANCH_STALE_DAYS, CHUNK_LINES, dreamBranch, dreamContext, DreamError, dropEmptySections, inboxChunk,
   inboxLines, INDEX_STALE_DAYS, isBranch, memLines, queryNames, receiptLine, undoRun, type DreamPlan,
 } from "./dream-pass.js";
-import { activitySignals, isActive, pickActive, startDream } from "./dream.js";
+import { pickReady, startDream } from "./dream.js";
 import * as routes from "./dream-routes.js";
 import { ARCHIVE_SLUG, HOT_SLUG, INBOX_SLUG, INDEX_SLUG } from "./memory-tree.js";
 import { entryHash } from "./memory-tiers.js";
@@ -487,22 +487,13 @@ test("a workspace token can continue a dispatched pass, but never open one or un
 
 // ───────────────────────────── scheduling ─────────────────────────────
 
-test("isActive: an inbox backlog always counts; everything else only when new", () => {
-  const none = { inbox_lines: 0, worklog_changed: false, sessions_ended: 0, lessons_new: 0, usage_rows: 0 };
-  assert.equal(isActive(none), false);
-  for (const k of Object.keys(none) as (keyof typeof none)[]) assert.equal(isActive({ ...none, [k]: k === "worklog_changed" ? true : 1 }), true, k);
-  const ws = [{ id: "a" }, { id: "b" }];
-  assert.deepEqual(pickActive(ws, (w) => ({ ...none, inbox_lines: w.id === "b" ? 3 : 0 })).map((w) => w.id), ["b"]);
-});
-
-test("activitySignals: counts only what happened after the last pass", () => {
-  const w = mkWs("dream-signals");
-  assert.equal(isActive(activitySignals(w, null)), false, "a brand-new workspace has nothing to dream about");
-  memoryUsage.add({ workspace_id: w.id, kind: "recall", query: "x", hits: 0, source: "api", ts: "2026-01-01T00:00:00.000Z" });
-  assert.equal(activitySignals(w, null).usage_rows, 1);
-  assert.equal(activitySignals(w, "2026-02-01T00:00:00.000Z").usage_rows, 0);
-  captureLearnings(w.id, ["Something durable about the build"], "s");
-  assert.equal(activitySignals(w, new Date().toISOString()).inbox_lines, 1, "a backlog is activity whatever the date");
+// When a slot dreams for a workspace (signal threshold, once a day, login pause, budget) is
+// src/memory-loop.test.ts's; here only the order the slot takes them in.
+test("pickReady: ready workspaces first, the most signal first", () => {
+  const r = (ready: boolean, strength: number) => ({ ready, strength, reason: "", counts: { corrections: 0, asks: 0, misses: 0, verifier: 0, votes: 0, inbox: 0, proposals: 0 } });
+  const ws = [{ id: "quiet" }, { id: "some" }, { id: "most" }];
+  const table: Record<string, ReturnType<typeof r>> = { quiet: r(false, 9), some: r(true, 3), most: r(true, 7) };
+  assert.deepEqual(pickReady(ws, (w) => table[w.id]).map((x) => x.ws.id), ["most", "some", "quiet"]);
 });
 
 test("startDream: one read-only dream: job on the workspace's profile and default model, no code-writing tools", () => {
@@ -544,8 +535,9 @@ test("dream: runs are read-only, internal, and reaped as ephemeral once done", (
 });
 
 test("receiptLine: one line, only what happened", () => {
-  const s = { rules_before: 4, rules_after: 5, rules_added: 1, demoted: 0, archived: 0, inbox_triaged: 0, inbox_left: 0, hot_items: 3, branches_written: [], branches_retired: [], reinforced: 0, conflicts: 0 };
+  const s = { rules_before: 4, rules_after: 5, rules_added: 1, demoted: 0, archived: 0, inbox_triaged: 0, inbox_left: 0, hot_items: 3, branches_written: [], branches_retired: [], reinforced: 0, conflicts: 0, trials: 0 };
   assert.equal(receiptLine("initech", s), "initech: +1 rule, hot rebuilt (3 threads)");
+  assert.equal(receiptLine("initech", { ...s, rules_added: 2, rules_after: 6, trials: 2 }), "initech: +2 rules (2 on trial), hot rebuilt (3 threads)");
   assert.equal(receiptLine("initech", { ...s, rules_added: 3, rules_after: 5, archived: 12, inbox_triaged: 40, inbox_left: 360, demoted: 2 }),
     "initech: +3 rules, 4→5 in index, 2 demoted, 12 archived, 40 inbox triaged (360 left), hot rebuilt (3 threads)");
 });

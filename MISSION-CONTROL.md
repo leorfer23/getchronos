@@ -745,6 +745,25 @@ before timed events.
   earlier) — also an `activity` row (`memory.kpi`) and a line in the Desk Memory dialog's log. Surfaces:
   `mc memory kpis|eval|measure`, `GET /api/workspaces/:id/memory/kpis`, admin `POST …/memory/eval` and
   `…/memory/measure`. `evals/memory/` is the synthetic stand-in CI runs.
+- **The memory loop, closed** (`memory-loop.ts`, `memory-candidates.ts`, `memory-trial.ts`, `dream.ts`,
+  `dream-pass.ts`): the per-workspace dream pass runs **at most once a day, and only on new signal** — ≥3
+  signals no pass has taken in (corrections, questions to the operator, recall misses, verifier rounds),
+  ≥10 inbox lines, a stale/wrong vote, a retro proposal waiting, or any signal a week after the last pass —
+  most signal first, within **$3 a day** for every workspace together (`CHRONOS_MEMORY_LOOP_USD`; each slot
+  pass gets ≤$1.50 of what is left, held by the CLI's `--max-budget-usd`), and **paused** while the
+  workspace's login is broken (the last pass failed on auth and nothing has worked there since). The bundle
+  carries those signals and the retro's pending proposals (the strongest, ≤2× what today can take); the
+  plan's `rules` (each citing the ids it answers) go into the memory index **on a 7-day trial**
+  (`<!--t:DATE-->`, `memory_trials`), ≤5 a day per workspace (`CHRONOS_MEMORY_RULES_PER_DAY`; 0 turns rules off), never a line the index has or words reverted
+  before; the dreamer may not touch a trial line. Applying takes the shown signals in and settles the shown
+  proposals (adopted → approved, the rest dismissed, by `memory-loop`) — no tap. **The eval gate**: the
+  workspace's eval set (≤100 newest items) is scored before and after; hit@3 down more than 5 points and
+  the pass is undone on the spot (`undoRun` gives back notes, inbox, archive, clocks, trials, signals and
+  proposals; a retired branch comes back under its old id). At each dream slot the trials are judged:
+  the correction they answer said again ≥2× in terminals that carried the rule → reverted (archived, never
+  proposed again in those words); otherwise kept (marker off, clock from today); a line removed or reworded
+  by hand → his override. The day's line says `rules +N (k kept, r reverted)` and `paused: login broken`.
+  `mc memory trials`, `GET /api/workspaces/:id/memory/trials`; `mc dream apply` says when the gate undid a pass.
 - **Persona memory is per workspace** (`agent-memory.ts`): a project's Robert has his own
   `notes/<ws>/memory-robert.md` at `/api/workspaces/:id/agents/robert/…`; the fleet-wide Robert (and the
   personal project's) keeps `notes/personal/memory-robert.md` at `/api/agents/robert/…`. A project's

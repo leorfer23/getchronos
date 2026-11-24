@@ -750,12 +750,12 @@ defineSetting({
 });
 defineSetting({
   key: "memory.dream", group: "Memory", level: "both", type: "bool", env: "CHRONOS_DREAM_HOURS",
-  label: "Nightly memory pass", help: "Prune, compact and rank this workspace's memory at the dream hours.",
+  label: "Daily memory pass", help: "At most once a day, when there is something new to learn from: file the inbox, turn corrections into rules tried for 7 days, prune and rank this workspace's memory. Undone on its own if memory gets harder to find.",
   default: () => CONFIG.dreamHours.length > 0,
 });
 defineSetting({
   key: "retro.weekly", group: "Memory", level: "both", type: "bool",
-  label: "Weekly self-retro", help: "Once a week: friction counts and KPIs from this workspace's terminals, and rules for you to approve. Read-only; nothing reaches memory before your tap.",
+  label: "Weekly self-retro", help: "Once a week: friction counts and KPIs from this workspace's terminals, and proposed rules the daily memory pass tries for 7 days. Read-only itself.",
   default: () => true,
 });
 
