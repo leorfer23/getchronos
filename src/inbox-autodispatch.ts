@@ -7,6 +7,9 @@
  *   No work (an FYI, a thank-you, a repeat of a live terminal) → the row closes with the reason and
  *   no terminal opens; it stays in the Inbox log, and Reopen there opens it without asking again.
  *   Off per client with the `inbox.triage` setting.
+ *   A Slack DM, mention or followed conversation with no work in it is still his to read: it stays
+ *   open in the Inbox ("to read") with no terminal, until he marks it read or presses Dispatch
+ *   (`inbox.keep_slack`). Without that, reading Slack in Chronos would mean opening Slack.
  *
  * - Grace: a row must sit `new` for `graceSec` first, so a tracker self-resolve, a dedupe or his own
  *   ✕ wins the race.
@@ -38,6 +41,10 @@ const MAX_FAILS = 3;
 const MAX_TRIAGE_FAILS = 2;
 /** The reason a no-work row closes with — the Inbox log shows it after a ✓. */
 export const NO_WORK = "no work: ";
+/** The Slack kinds that are messages to him — his own notes and tracker rows are not. */
+const READ_KINDS = new Set(["dm", "mention", "followed"]);
+export const keptToRead = (i: Pick<InboxItem, "source" | "kind" | "workspace_id">): boolean =>
+  i.source === "slack" && READ_KINDS.has(i.kind) && setting<boolean>("inbox.keep_slack", i.workspace_id) !== false;
 
 export type AutoDeps = {
   opener?: typeof openSession;
@@ -45,6 +52,8 @@ export type AutoDeps = {
   enabled?: (wsId: string) => boolean;
   triage?: (item: InboxItem) => Promise<Verdict | null>;
   triageOn?: (wsId: string) => boolean;
+  /** A no-work row that stays open for him to read instead of closing. */
+  keep?: (item: InboxItem) => boolean;
   netUp?: () => Promise<boolean>;
   /** How a follow-up is typed into its thread's live terminal — a test has no pty. */
   follow?: FollowUpDeps;
@@ -56,6 +65,7 @@ export function createAutoDispatcher(deps: AutoDeps = {}) {
   const triage = deps.triage ?? ((i: InboxItem) => triageInboxItem(i));
   const triageOn = deps.triageOn ?? ((ws: string) => setting<boolean>("inbox.triage", ws) !== false);
   const netUp = deps.netUp ?? networkUp;
+  const keep = deps.keep ?? keptToRead;
   const firstSeen = new Map<string, number>();
   const fails = new Map<string, number>();
   const triageFails = new Map<string, number>();
@@ -67,6 +77,8 @@ export function createAutoDispatcher(deps: AutoDeps = {}) {
    */
   async function judge(c: InboxItem): Promise<Verdict | "wait"> {
     const saved = savedVerdict(c.id);
+    // Kept for him to read: it stays `new` on purpose, so `new` is not a reopen. Dispatch is his press.
+    if (saved?.read && !saved.work) return saved;
     if (saved) return saved.work ? saved : { work: true, why: "reopened by the operator", task: saved.task };
     if (!triageOn(c.workspace_id)) return { work: true, why: "first pass off", task: null };
     let v: Verdict | null = null;
@@ -136,6 +148,13 @@ export function createAutoDispatcher(deps: AutoDeps = {}) {
         // Judged before the seat check, so a full client still closes its noise as it arrives.
         const v = await judge(c);
         if (v === "wait") continue;
+        if (!v.work && v.read) continue;
+        if (!v.work && keep(c)) {
+          saveVerdict(c.id, { ...v, read: true });
+          firstSeen.delete(c.id);
+          bus.publish({ topic: "inbox.updated", workspace_id: c.workspace_id, item_id: c.id });
+          continue;
+        }
         if (!v.work) {
           firstSeen.delete(c.id);
           if (inbox.resolve(c.id, (NO_WORK + v.why).slice(0, 300))?.state === "resolved")

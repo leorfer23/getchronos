@@ -332,6 +332,12 @@ defineSetting({
   help: "A quick first pass reads each item before its terminal opens. Thanks, FYIs, shared links and repeats of a live terminal close in the Inbox log instead (Reopen there opens one). Off: every item opens.",
   default: () => process.env.CHRONOS_INBOX_TRIAGE !== "0",
 });
+defineSetting({
+  key: "inbox.keep_slack", group: "Autonomy", level: "both", type: "bool", env: "CHRONOS_INBOX_KEEP_SLACK",
+  label: "Inbox: keep Slack messages to read",
+  help: "A Slack DM, mention or followed conversation with no work for an agent stays in the Inbox until you mark it read, instead of closing by itself. Off: it closes into the Inbox log like any other FYI.",
+  default: () => process.env.CHRONOS_INBOX_KEEP_SLACK !== "0",
+});
 // Terminals the daemon opens on its own run out of sight until they need you (src/background.ts).
 defineSetting({
   key: "desk.background", group: "Autonomy", level: "both", type: "bool", env: "CHRONOS_DESK_BACKGROUND",

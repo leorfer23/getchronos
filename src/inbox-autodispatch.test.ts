@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { db, inbox, kv, workspaces } from "./store.js";
 import { CONFIG } from "./config.js";
-import { createAutoDispatcher, NO_WORK } from "./inbox-autodispatch.js";
+import { createAutoDispatcher, keptToRead, NO_WORK } from "./inbox-autodispatch.js";
+import { withThreadContext } from "./inbox-dispatch.js";
 
 const mkWs = () =>
   workspaces.create({ slug: "ia-" + randomUUID().slice(0, 8), name: "Acme", config_dir: `/tmp/mc-test/${randomUUID()}` } as any);
@@ -21,7 +22,7 @@ const opener: any = async (o: any) => {
   return { id };
 };
 const work = async () => ({ work: true, why: "asks for a fix", task: null });
-const mk = (over: any = {}) => createAutoDispatcher({ opener, now: () => clock, enabled: () => true, triage: work, triageOn: () => true, ...over });
+const mk = (over: any = {}) => createAutoDispatcher({ opener, now: () => clock, enabled: () => true, triage: work, triageOn: () => true, keep: () => false, ...over });
 
 beforeEach(() => {
   db.exec("DELETE FROM inbox_items; DELETE FROM sessions; DELETE FROM workspaces; DELETE FROM kv WHERE key LIKE 'inbox.%';");
@@ -214,4 +215,52 @@ test("first pass off for a client → every row opens and the model is never ask
   const row = add(ws.id);
   assert.deepEqual(await pastGrace(d), [row.id]);
   assert.equal(calls, 0);
+});
+
+// ── Slack messages with no work stay open for him to read ──
+test("a no-work Slack message stays open to read: no terminal, not closed, judged once, never auto-opened", async () => {
+  const ws = mkWs();
+  let calls = 0;
+  const d = mk({ keep: keptToRead, triage: async () => { calls++; return { work: false, why: "a colleague's question only he can answer", task: null }; } });
+  await d.pump();
+  const row = add(ws.id);
+  assert.deepEqual(await pastGrace(d), []);
+  assert.equal(inbox.get(row.id)!.state, "new");
+  clock += 30 * 60_000;
+  for (let i = 0; i < 3; i++) assert.deepEqual(await d.pump(), []);
+  assert.equal(calls, 1);
+  assert.equal(opened.length, 0);
+  assert.equal(inbox.get(row.id)!.state, "new");
+  const listed = withThreadContext([inbox.get(row.id)!]);
+  assert.equal(listed[0].to_read, "a colleague's question only he can answer");
+});
+
+test("what is kept to read: Slack DMs, mentions and followed conversations — not his own notes, not a tracker", () => {
+  const ws = mkWs();
+  const k = (source: string, kind: string) => keptToRead({ source, kind, workspace_id: ws.id } as any);
+  assert.equal(k("slack", "dm"), true);
+  assert.equal(k("slack", "mention"), true);
+  assert.equal(k("slack", "followed"), true);
+  assert.equal(k("slack", "self_note"), false);
+  assert.equal(k("jira", "assigned"), false);
+});
+
+test("a kept row he marked read and reopened still waits for his Dispatch", async () => {
+  const ws = mkWs();
+  const d = mk({ keep: keptToRead, triage: async () => ({ work: false, why: "FYI", task: null }) });
+  await d.pump();
+  const row = add(ws.id);
+  await pastGrace(d);
+  inbox.resolve(row.id, "read");
+  inbox.reopen(row.id);
+  assert.deepEqual(await pastGrace(d), []);
+  assert.equal(inbox.get(row.id)!.state, "new");
+});
+
+test("a Slack message with work in it still opens its terminal", async () => {
+  const ws = mkWs();
+  const d = mk({ keep: keptToRead });
+  await d.pump();
+  const row = add(ws.id);
+  assert.deepEqual(await pastGrace(d), [row.id]);
 });

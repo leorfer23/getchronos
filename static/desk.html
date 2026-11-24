@@ -1836,6 +1836,7 @@
   <button class="mchip svc-chip" id="svc-chip" hidden></button>
   <button class="mchip pb-chip" id="pb-chip" hidden></button>
   <button class="mchip" id="mac" hidden></button>
+  <button class="mchip" id="ib-chip" hidden title="Messages to read and drafts to send — opens the Inbox"></button>
   <div class="usage" id="usage" title="Subscription usage — click for every profile and window"></div>
   <div class="tools">
     <button class="icon" id="btn-robert" title="Robert (⌘K)" data-an="title">🤖</button><span class="fab-unread" id="fab-unread" hidden></span>
@@ -8461,6 +8462,10 @@ function syncInboxBadge() {
   const n = Object.values(IB.counts).reduce((a, b) => a + b, 0);
   const d = Outbox.actionable(OB.drafts).length;
   qs("#btn-inbox").textContent = "📥 Inbox log" + (n ? ` · ${n}` : "") + (d ? ` · ✉ ${d}` : "");
+  // The same two numbers on the bar itself: the menu is closed when a message lands.
+  const chip = qs("#ib-chip");
+  chip.hidden = !n && !d;
+  chip.textContent = [n ? `📥 ${n}` : "", d ? `✉ ${d}` : ""].filter(Boolean).join(" · ");
 }
 // ── the draft outbox (static/desk-outbox.js, src/draft-outbox.ts) ──
 // What agents drafted, at the top of the Inbox page: read it, edit it in place, Send or Discard. Send is
@@ -8587,7 +8592,8 @@ function ibThread(i) {
 // What was said, as the triage filed it (`body`): read here, not in Slack.
 function ibBody(i) {
   const b = (i.body || "").trim();
-  return b ? `<details class="b"><summary>“${esc(b.replace(/\s+/g, " ").slice(0, 160))}”</summary><div>${esc(b)}</div></details>` : "";
+  // A message kept for him to read is the row: its words show without a press.
+  return b ? `<details class="b"${i.to_read ? " open" : ""}><summary>“${esc(b.replace(/\s+/g, " ").slice(0, 160))}”</summary><div>${esc(b)}</div></details>` : "";
 }
 function ibRow(i) {
   const title = i.url ? `<a href="${esc(i.url)}" target="_blank" rel="noopener noreferrer" title="Open in ${esc(i.source)}">${esc(i.title)} ↗</a>` : esc(i.title);
@@ -8600,6 +8606,10 @@ function ibRow(i) {
     ? `<input class="ib-hours" type="number" min="0" step="0.25" inputmode="decimal" placeholder="hours" value="${esc(IB.hours)}" title="Hours spent — optional · ⏎ closes"><button class="btn primary" data-a="close" title="Close the ${where} task${i.source === "jira" ? " " + esc(i.ref) : ""}">✓ Close in ${where}</button>${back}`
     : mode === "more"
     ? `<button class="btn" data-a="wontdo" title="Mute this task — nothing about it lands here again. Nothing is written to ${i.source === "slack" ? "Slack" : where}.">Won't do</button>${back}`
+    : i.to_read
+    ? `<button class="btn primary" data-a="done" title="Nothing here for an agent (${esc(i.to_read)}) — close it once you have read it">✓ Read</button>` +
+      `<button class="btn" data-a="go" title="Open a terminal in this client that investigates and drafts a reply — it answers no one">Dispatch</button>` +
+      `<button class="btn" data-a="later" title="Snooze">Later</button>`
     : `<button class="btn primary" data-a="go" title="${i.followup_to ? "Type it into its thread's open terminal — no new terminal" : "Open a terminal in this client that investigates and proposes — it answers no one"}">Dispatch</button>` +
       `<button class="btn" data-a="done" title="${ibTracker(i) ? `Close the ${where} task — asks for your hours` : "Resolve it"}">✓ Done</button>` +
       `<button class="btn" data-a="later" title="Snooze">Later</button><button class="icon" data-a="more" title="More">⋯</button><button class="icon" data-a="dismiss" title="Dismiss">✕</button>`;
@@ -8673,6 +8683,7 @@ qs("#ib-list").onkeydown = (e) => {
 };
 qs("#ib-close").onclick = () => qs("#dlg-inbox").close();
 qs("#btn-inbox").onclick = () => openInbox();
+qs("#ib-chip").onclick = () => openInbox();
 // ── briefs ───────────────────────────────────────────────────────────────────────────────────
 const B = { tab: null, rows: [], memory: "", dirty: false };
 async function openBriefs(tab) {
