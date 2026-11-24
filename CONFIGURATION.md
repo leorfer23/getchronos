@@ -669,8 +669,14 @@ is granted only while no other workspace waits. A host reads the same knobs from
 |---|---|---|
 | `CHRONOS_RUN_EVENTS_RETAIN` | `300000` | transcript events kept per run |
 | `CHRONOS_ACTIVITY_RETAIN` | `20000` | bus events kept |
-| `CHRONOS_BACKUP_RETAIN` | `7` | nightly database backups |
-| `CHRONOS_HOURLY_BACKUP_RETAIN` | `48` | hourly database backups |
+| `CHRONOS_BACKUP_RETAIN` | `14` | nightly database backups |
+| `CHRONOS_HOURLY_BACKUP_RETAIN` | `24` | hourly database backups |
+| `CHRONOS_BACKUP_KEEP` | `5` | `predeploy-*.db` copies |
+| `CHRONOS_BACKUP_CAP_GB` | `15` | ceiling for all of `backups/`: oldest backup first across tiers, the newest of each tier always kept |
+| `CHRONOS_DISK_HYGIENE` | on (`0`/`off` = off) | daily sweep: orphaned/finished worktrees → `<worktree root>/.trash/<date>/`, purged later; backups held to the ceiling |
+| `CHRONOS_DISK_HYGIENE_EVERY_HOURS` | `24` | how often that sweep runs |
+| `CHRONOS_WORKTREE_QUIET_DAYS` | `3` | a worktree folder changed more recently than this is never moved |
+| `CHRONOS_WORKTREE_PURGE_DAYS` | `7` | days a moved worktree waits in `.trash` before it is deleted |
 | `CHRONOS_LOG_ROTATE_MAX_MB` / `_RETAIN` | `20` / `3` | rotate past N MB, keep N gzipped |
 
 ---
@@ -703,8 +709,9 @@ literal default: the value is either optional, computed, or a feature switch tha
 | `CHRONOS_AUTO_CI_FIX` | — | `src/config.ts` |
 | `CHRONOS_AUTO_MEMORY` | `"1"` | `src/config.ts` |
 | `CHRONOS_AUTO_MERGE` | — | `src/config.ts` |
-| `CHRONOS_BACKUP_KEEP` | `5` | `scripts/predeploy-backup.mjs` |
-| `CHRONOS_BACKUP_RETAIN` | `7` | `src/config.ts` |
+| `CHRONOS_BACKUP_CAP_GB` | `15` | `src/config.ts` |
+| `CHRONOS_BACKUP_KEEP` | `5` | `scripts/predeploy-backup.mjs`, `src/config.ts` |
+| `CHRONOS_BACKUP_RETAIN` | `14` | `src/config.ts` |
 | `CHRONOS_BRIEF_RECENTLY_MAX` | `12` | `src/config.ts` |
 | `CHRONOS_BROKER_FILE` | — | `src/broker.ts` |
 | `CHRONOS_BROWSER` | `on` (`off` = no `mc browser` leases on this machine) | `src/resources/browser-engine.ts` |
@@ -750,6 +757,8 @@ literal default: the value is either optional, computed, or a feature switch tha
 | `CHRONOS_DELIVERY_POLL_MIN` | `15` | `src/config.ts` |
 | `CHRONOS_DESKTOP_NOTIFY` | — | `src/config.ts` |
 | `CHRONOS_DIGEST_HOUR` | `8` | `src/config.ts` |
+| `CHRONOS_DISK_HYGIENE` | on | `src/config.ts` |
+| `CHRONOS_DISK_HYGIENE_EVERY_HOURS` | `24` | `src/config.ts` |
 | `CHRONOS_DREAM_HOURS` | `"13,22"` | `src/config.ts` |
 | `CHRONOS_DRIFT_CHECK_MIN` | `30` | `src/config.ts` |
 | `CHRONOS_EGRESS_BASE_ALLOW` | — | `src/config.ts` |
@@ -788,7 +797,7 @@ literal default: the value is either optional, computed, or a feature switch tha
 | `CHRONOS_HOST_ROOTS` | `"~/Documents/GitHub"` | `src/hostd/inventory.ts` |
 | `CHRONOS_HOST_TOKEN` | — | `src/hostd/index.ts` |
 | `CHRONOS_HOST_TRANSCRIPTS` | `<hostlink>/transcripts` | `src/hosts/transcript-mirror.ts` |
-| `CHRONOS_HOURLY_BACKUP_RETAIN` | `48` | `src/config.ts` |
+| `CHRONOS_HOURLY_BACKUP_RETAIN` | `24` | `src/config.ts` |
 | `CHRONOS_ICAL_BIN` | `"/opt/homebrew/bin/ical"` | `src/config.ts` |
 | `CHRONOS_IDEA_EXPIRED_COOLDOWN_DAYS` | `30` | `src/config.ts` |
 | `CHRONOS_INTAKE_MODEL` | `"sonnet"` | `src/config.ts` |
@@ -959,6 +968,8 @@ literal default: the value is either optional, computed, or a feature switch tha
 | `CHRONOS_WORKLOG` | `"1"` | `src/config.ts` |
 | `CHRONOS_WORKLOG_MIN_SESSION_SEC` | `120` | `src/config.ts` |
 | `CHRONOS_WORKLOG_MODEL` | — | `src/config.ts` |
+| `CHRONOS_WORKTREE_PURGE_DAYS` | `7` | `src/config.ts` |
+| `CHRONOS_WORKTREE_QUIET_DAYS` | `3` | `src/config.ts` |
 | `CHRONOS_WRITEBACK_CARD` | — | `src/config.ts` |
 
 `CHRONOS_TEST`, `CHRONOS_TEST_LEAK`, `CHRONOS_TEST_SECRET`, `CHRONOS_FAKE_ARGV` and

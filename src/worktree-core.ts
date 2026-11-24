@@ -32,6 +32,59 @@ export async function isGitRepo(repoPath: string): Promise<boolean> {
   }
 }
 
+const refusedPrunes = new Set<string>(); // said once per registration, not on every sweep
+
+/**
+ * `git worktree prune`, guarded. git drops a registration whenever it cannot stat the worktree's `.git`
+ * file — and a process whose sandbox denies reading sibling worktrees cannot, so a prune run from one
+ * wipes the registrations of trees that still exist (reproduced: `sandbox-exec` + read-deny on one
+ * worktree → "gitdir file points to non-existent location", folder left behind, git blind to it).
+ * That is how ~/.chronos-worktrees filled with orphans. So: dry-run first, and prune only when every
+ * candidate's folder is really gone from where THIS process stands; otherwise keep every registration
+ * and say who asked. Returns how many registrations it dropped.
+ */
+export async function pruneWorktrees(repoPath: string, caller: string): Promise<number> {
+  let report: string;
+  try {
+    // `-n -v` prints "Removing worktrees/<id>: <reason>" on stderr.
+    const { stdout, stderr } = await execFileAsync("git", ["-C", repoPath, "worktree", "prune", "-n", "-v"], { encoding: "utf8", timeout: 10_000 });
+    report = `${stdout}\n${stderr}`;
+  } catch {
+    return 0;
+  }
+  const ids = [...report.matchAll(/^Removing worktrees\/(.+?):/gm)].map((m) => m[1]);
+  if (!ids.length) return 0;
+  let common: string;
+  try {
+    common = path.resolve(repoPath, await git(repoPath, ["rev-parse", "--git-common-dir"]));
+  } catch {
+    return 0;
+  }
+  for (const id of ids) {
+    let gitFile = "";
+    try { gitFile = fs.readFileSync(path.join(common, "worktrees", id, "gitdir"), "utf8").trim(); } catch {}
+    if (!gitFile) continue; // no pointer at all: nothing to protect
+    const folder = path.dirname(path.resolve(common, "worktrees", id, gitFile));
+    let gone = false;
+    try { fs.statSync(folder); } catch (e: any) { gone = e?.code === "ENOENT" || e?.code === "ENOTDIR"; }
+    if (!gone) {
+      const key = `${common}\0${id}`;
+      if (!refusedPrunes.has(key)) {
+        refusedPrunes.add(key);
+        console.warn(`[worktree] refused git worktree prune in ${repoPath} (asked by ${caller}): worktrees/${id} still has its folder ${folder} — every registration kept`);
+      }
+      return 0;
+    }
+  }
+  try {
+    await git(repoPath, ["worktree", "prune"]);
+  } catch {
+    return 0;
+  }
+  console.log(`[worktree] git worktree prune in ${repoPath} (asked by ${caller}): dropped ${ids.length} registration(s) of deleted folders (${ids.slice(0, 5).join(", ")}${ids.length > 5 ? ", …" : ""})`);
+  return ids.length;
+}
+
 /** Sibling of the repo (never inside its working tree): `<parent>/.chronos-worktrees/<repo>`. */
 export function worktreeRootFor(repoPath: string): string {
   return path.join(path.dirname(repoPath), ".chronos-worktrees", path.basename(repoPath));
@@ -133,7 +186,7 @@ export async function tryBranchWorktree(repoPath: string, defaultBranch: string,
   try {
     if (fs.existsSync(wtPath)) {
       // Stale dir git doesn't know about → let git reconcile, then reuse.
-      try { await git(repoPath, ["worktree", "prune"]); } catch {}
+      await pruneWorktrees(repoPath, "tryBranchWorktree");
       if (fs.existsSync(wtPath)) return { path: wtPath };
     }
     fs.mkdirSync(root, { recursive: true });
@@ -209,7 +262,7 @@ export async function ensureOriginBranchWorktree(repoPath: string, branch: strin
   const root = worktreeRootFor(repoPath);
   let wtPath = path.join(root, branch.replace(/\//g, "-"));
   if (fs.existsSync(wtPath)) {
-    try { await git(repoPath, ["worktree", "prune"]); } catch {}
+    await pruneWorktrees(repoPath, "ensureOriginBranchWorktree");
     // A directory git does not know about: never write into it, take a sibling name instead.
     if (fs.existsSync(wtPath)) wtPath = `${wtPath}-moved-${Date.now().toString(36)}`;
   }

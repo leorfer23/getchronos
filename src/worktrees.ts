@@ -9,7 +9,7 @@ import { normalizeGitRemote } from "./hostlink/git-remote.js";
 import type { HostWorktree } from "./hostd/worktrees.js";
 
 import {
-  baseRef, cleanupWorktree, ensureBranchWorktree, existingWorktree, git, isGitRepo, listWorktrees, removeWorktreeAt, worktreeRootFor,
+  baseRef, cleanupWorktree, ensureBranchWorktree, existingWorktree, git, isGitRepo, listWorktrees, pruneWorktrees, removeWorktreeAt, worktreeRootFor,
   worktreeStateAt, type RemoveWorktreeResult, type WorktreeState,
 } from "./worktree-core.js";
 
@@ -148,7 +148,7 @@ export async function ensureSessionWorktree(
   const wtPath = path.join(worktreeRoot(repo), branch.replace(/\//g, "-"));
   try {
     if (fs.existsSync(wtPath)) {
-      try { await git(repo.path, ["worktree", "prune"]); } catch {}
+      await pruneWorktrees(repo.path, "ensureSessionWorktree");
       if (fs.existsSync(wtPath)) return { path: wtPath, branch };
     }
     fs.mkdirSync(worktreeRoot(repo), { recursive: true });
@@ -540,7 +540,7 @@ export async function reapDoneWorktrees(): Promise<number> {
   let removed = 0;
   for (const repo of repos.list()) {
     if (!repo?.path || !fs.existsSync(repo.path) || !(await isGitRepo(repo.path))) continue;
-    try { await git(repo.path, ["worktree", "prune"]); } catch {}
+    await pruneWorktrees(repo.path, "reapDoneWorktrees");
     for (const wt of await listWorktrees(repo.path)) {
       if (!wt.branch.startsWith("mc/") || keep.has(wt.branch)) continue;
       if (!wt.path.includes(".chronos-worktrees")) continue;

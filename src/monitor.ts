@@ -35,6 +35,8 @@ import { reportAgentState } from "./agent-lifecycle.js";
 import { checkSupervision } from "./supervision-guard.js";
 import { REPO_ROOT, inRepo } from "./repo-root.js";
 import { backupOffThread } from "./store/backup.js";
+import { hourlyKey } from "./disk-hygiene.js";
+import { maybeDiskHygiene, sweepBackups } from "./disk-hygiene-sweep.js";
 
 const hoursAgo = (h: number) => new Date(Date.now() - h * 3600_000).toISOString();
 const todayStr = () => new Date().toISOString().slice(0, 10);
@@ -276,11 +278,17 @@ const BACKUP_DIR =
     : inRepo("backups");
 const HOURLY_DIR = path.join(BACKUP_DIR, "hourly");
 const BACKUP_RE = /^chronos-\d{4}-\d{2}-\d{2}\.db$/;
-const HOURLY_RE = /^chronos-\d{8}-\d{2}\.db$/;
 
-// Delete oldest matching *.db files in `dir` beyond `keep` (name sort == chronological). Exported for testing.
+// Delete the oldest matching *.db files in `dir` beyond `keep`. Oldest by mtime (name breaks ties) —
+// never by name alone: the hourly names once mixed the UTC date with the local hour, so a name sort
+// could delete a newer file than it kept. Exported for testing.
 export function pruneBackups(dir: string, keep: number, re: RegExp = BACKUP_RE) {
-  const files = fs.readdirSync(dir).filter((f) => re.test(f)).sort();
+  const files = fs
+    .readdirSync(dir)
+    .filter((f) => re.test(f))
+    .map((f) => ({ f, t: fs.statSync(path.join(dir, f)).mtimeMs }))
+    .sort((a, b) => a.t - b.t || (a.f < b.f ? -1 : a.f > b.f ? 1 : 0))
+    .map((x) => x.f);
   for (const f of files.slice(0, Math.max(0, files.length - keep))) fs.unlinkSync(path.join(dir, f));
 }
 
@@ -329,15 +337,16 @@ function backupDb(dest: string): Promise<unknown> {
 let lastHourlyKey = "";
 async function maybeHourlyBackup() {
   const now = new Date();
-  const key = `${now.toISOString().slice(0, 10).replace(/-/g, "")}-${String(now.getHours()).padStart(2, "0")}`;
+  const key = hourlyKey(now.getTime()); // local date + local hour (it used to take the UTC date)
   if (lastHourlyKey === key) return;
   lastHourlyKey = key;
   try {
     fs.mkdirSync(HOURLY_DIR, { recursive: true });
     const dest = path.join(HOURLY_DIR, `chronos-${key}.db`);
     await backupDb(dest);
-    pruneBackups(HOURLY_DIR, CONFIG.hourlyBackupRetain, HOURLY_RE);
     console.log(`[monitor] hourly backup -> ${dest}`);
+    // Retention + the size ceiling across every tier (disk-hygiene.ts); quiet unless it deletes.
+    sweepBackups(BACKUP_DIR);
   } catch (e: any) {
     await notify(`❌ <b>Hourly DB backup failed</b> ${e?.message ?? e}`).catch(() => {});
   }
@@ -603,6 +612,8 @@ export function startMonitor() {
       maybeRotateLogs();
       await maybeBackup();
       await maybeHourlyBackup();
+      // Daily: orphaned/finished worktrees → quarantine → purge, backups under their ceiling. Fire-and-forget.
+      maybeDiskHygiene();
       await maybeHeartbeat();
       await maybeDeliveryPoll();
       // Stalled work → an approve/decline card. Asks only; never resumes anything on its own.

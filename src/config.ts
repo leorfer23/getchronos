@@ -441,9 +441,23 @@ export const CONFIG = {
     launchdLabel: process.env.CHRONOS_LAUNCHD_LABEL ?? "sh.chronos.daemon",
   },
   // Nightly DB backup: keep this many chronos-YYYY-MM-DD.db files under ~/chronos/backups (runs at digestHour).
-  backupRetain: Number(process.env.CHRONOS_BACKUP_RETAIN ?? 7),
+  backupRetain: Number(process.env.CHRONOS_BACKUP_RETAIN ?? 14),
   // Hourly DB backup: keep this many chronos-YYYYMMDD-HH.db files under ~/chronos/backups/hourly (always on).
-  hourlyBackupRetain: Number(process.env.CHRONOS_HOURLY_BACKUP_RETAIN ?? 48),
+  hourlyBackupRetain: Number(process.env.CHRONOS_HOURLY_BACKUP_RETAIN ?? 24),
+  // Disk hygiene (src/disk-hygiene*.ts), a daily sweep: orphaned/finished worktrees go to quarantine
+  // (`<worktree root>/.trash/<date>/`) and are deleted purgeDays later; backups/ is held to the
+  // retentions above plus a total size ceiling (oldest first across tiers, newest of each kept).
+  diskHygiene: {
+    enabled: !/^(0|off|false|no)$/i.test(process.env.CHRONOS_DISK_HYGIENE ?? ""),
+    everyHours: Number(process.env.CHRONOS_DISK_HYGIENE_EVERY_HOURS ?? 24),
+    bootGraceSec: 600, // not in the minutes right after a deploy/restart
+    worktreeQuietDays: Number(process.env.CHRONOS_WORKTREE_QUIET_DAYS ?? 3),
+    worktreePurgeDays: Number(process.env.CHRONOS_WORKTREE_PURGE_DAYS ?? 7),
+    sessionGraceHours: 24,
+    backupCapGb: Number(process.env.CHRONOS_BACKUP_CAP_GB ?? 15),
+    // predeploy-*.db copies (scripts/predeploy-backup.mjs keeps the same count, same env).
+    predeployRetain: Number(process.env.CHRONOS_BACKUP_KEEP ?? 5),
+  },
   // Log rotation: launchd's StandardOut/ErrorPath files (chronos.*.log, calsync.*.log, whisper.*.log)
   // never rotate on their own. Truncated in place once over maxBytes (keeps the daemon's open append
   // fd valid — same trick as logrotate's copytruncate), gzipped copies kept up to `retain`.
