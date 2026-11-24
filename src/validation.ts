@@ -563,6 +563,8 @@ export const PatchWorkspaceSchema = z.object(workspaceFields).partial();
 export const SlackConfigSchema = z.object({
   enabled: z.boolean().optional(),
   triage: z.boolean().optional(),
+  // Conversations he follows (channel / group names or ids); cleaned again by slack.ts cleanFollow.
+  follow: z.array(z.string().trim().min(1).max(80)).max(20).optional(),
 });
 
 export const EgressSchema = z.object({
@@ -1172,7 +1174,7 @@ export const HostPatchSchema = z
 // @mention or self-note. Tracker rows never come through here; the connector sync files those itself.
 export const NewInboxItemSchema = z.object({
   source: z.enum(["slack", "jira", "clickup"]).default("slack"),
-  kind: z.enum(["dm", "mention", "self_note", "assigned", "comment", "status"]),
+  kind: z.enum(["dm", "mention", "self_note", "followed", "assigned", "comment", "status"]),
   key: z.string().trim().min(1).max(300),
   title: z.string().trim().min(1).max(500),
   why: z.string().trim().max(1000).optional(),

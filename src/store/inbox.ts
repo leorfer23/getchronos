@@ -13,7 +13,8 @@ import { now } from "./util.js";
 /** `trigger`: a workspace trigger filed it (src/ws-triggers.ts) — kind `alert`. Daemon-only: the
  *  POST route's own enum keeps `mc inbox add` to slack/jira/clickup. */
 export const INBOX_SOURCES = ["slack", "jira", "clickup", "trigger"] as const;
-export const INBOX_KINDS = ["dm", "mention", "self_note", "assigned", "comment", "status", "alert"] as const;
+/** `followed`: a message in a Slack conversation he follows (slack_config.follow) that neither DMs nor mentions him. */
+export const INBOX_KINDS = ["dm", "mention", "self_note", "followed", "assigned", "comment", "status", "alert"] as const;
 /** `done`: he closed it (the tracker task too, for a tracker row). `muted`: Won't do — its ref files nothing again.
  *  `merged`: a later ask folded into an open row of its thread; it lives and closes with that row. */
 export const INBOX_STATES = ["new", "snoozed", "dismissed", "dispatched", "resolved", "done", "muted", "merged"] as const;
