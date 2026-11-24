@@ -33,6 +33,8 @@ function validRepoIds(workspace_id: string, ids?: string[] | null): string[] | n
 
 const kebab = (s: string) =>
   s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "note";
+/** The slug createNote gives a note with this title (before any suffix a taken slug gets). */
+export const slugForTitle = (title: string) => kebab(title);
 
 function noteDir(wsSlug: string): string {
   return path.join(CONFIG.notesDir, wsSlug);

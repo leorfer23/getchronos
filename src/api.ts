@@ -2152,9 +2152,18 @@ export function startServer() {
     }
     return false;
   };
+  // A persona's memory (agent-memory.ts) is written through its own routes, whose rules hold each Robert
+  // to his own project's — never through these generic ones, where any agent of that workspace (a
+  // project's memory lives among its notes) could plant text in its Robert's prompt. The operator may.
+  const rejectsPersonaMemory = (req: express.Request, res: express.Response, slug: unknown): boolean => {
+    if (typeof slug !== "string" || !agentMemory.isPersonaMemorySlug(slug) || isOperator(req)) return false;
+    res.status(403).json({ error: `${slug} is a persona's memory — written only through /api/agents/<agent>/memory or /api/workspaces/<id>/agents/<agent>/memory` });
+    return true;
+  };
   api.post("/notes", validate(NewNoteSchema), (req, res) => {
     try {
       if (rejectsGlobal(req, res)) return;
+      if (rejectsPersonaMemory(req, res, req.body?.slug ?? noteSvc.slugForTitle(String(req.body?.title ?? "")))) return;
       // A ★ memo in another client's workspace would land in that client's agents' prompts.
       const scope = callerScope(req);
       if (scope === null) return res.status(401).json({ error: "invalid workspace token" });
@@ -2173,6 +2182,7 @@ export function startServer() {
       if (!cur) return res.status(404).json({ error: "not found" });
       if (!checkScope(req, res, cur.workspace_id)) return;
       if (rejectsGlobal(req, res, req.params.id)) return;
+      if (rejectsPersonaMemory(req, res, cur.slug)) return;
       const b = req.body || {};
       const n = b.append != null
         ? noteSvc.appendNote(req.params.id, b.append, b.heading)
@@ -2187,6 +2197,7 @@ export function startServer() {
     if (!cur) return res.status(404).json({ error: "not found" });
     if (!checkScope(req, res, cur.workspace_id)) return;
     if (rejectsGlobal(req, res, req.params.id)) return;
+    if (rejectsPersonaMemory(req, res, cur.slug)) return;
     noteSvc.deleteNote(req.params.id);
     res.json({ ok: true });
   });

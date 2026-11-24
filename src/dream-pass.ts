@@ -37,6 +37,7 @@ import {
 import type { DreamRun, MemoryClock, MemoryUsageRow } from "./store.js";
 import { createNote, updateNote, deleteNote, appendNote } from "./notes.js";
 import { guard } from "./guard.js";
+import { isPersonaMemorySlug } from "./agent-memory.js";
 import { similarity, tokens } from "./text-similarity.js";
 import { daysBetween, entryHash, parseMarker, sectionPins, STALE_DAYS, today } from "./memory-tiers.js";
 import {
@@ -145,7 +146,7 @@ const RESERVED = new Set([INDEX_SLUG, HOT_SLUG, ARCHIVE_SLUG]);
  */
 export function isBranch(n: Pick<Note, "slug" | "title" | "scope">): boolean {
   return BRANCH_SLUG_RE.test(n.slug) && !RESERVED.has(n.slug) && !n.slug.startsWith("memory-archive")
-    && n.scope !== "global" && !/^Memory\s+—/.test(n.title);
+    && !isPersonaMemorySlug(n.slug) && n.scope !== "global" && !/^Memory\s+—/.test(n.title);
 }
 
 export interface Tree {
@@ -482,8 +483,8 @@ export function preparePlan(ws: Workspace, plan: DreamPlan, now = new Date()): P
   const written: string[] = [];
   const repoIds = new Map<string, string>();
   for (const [slug, body] of Object.entries(branchPlan)) {
-    if (!BRANCH_SLUG_RE.test(slug) || slug.length > 60 || RESERVED.has(slug) || slug.startsWith("memory-archive")) {
-      invalid.push(`branches: "${slug}" is not a branch slug (memory-<topic>, lowercase, ≤60 chars; not index/hot/archive)`);
+    if (!BRANCH_SLUG_RE.test(slug) || slug.length > 60 || RESERVED.has(slug) || slug.startsWith("memory-archive") || isPersonaMemorySlug(slug)) {
+      invalid.push(`branches: "${slug}" is not a branch slug (memory-<topic>, lowercase, ≤60 chars; not index/hot/archive or a persona's memory)`);
       continue;
     }
     if (tree.others.has(slug)) { invalid.push(`branches: ${slug} is an existing memo outside the memory tree — pick another slug`); continue; }

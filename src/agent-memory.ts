@@ -58,6 +58,17 @@ export function isMemoryAgent(name: string): name is MemoryAgent {
 // `memory-<agent>` or every lookup misses and we'd create a fresh note per turn.
 const titleOf = (agent: string) => `Memory — ${agent}`;
 const slugOf = (agent: string) => `memory-${agent}`;
+/** Persona-owned: the em-dash title only this module (or the operator) gives one. */
+const PERSONA_TITLE = /^Memory\s+—/;
+
+/**
+ * A persona's memory or its stow archive (`memory-<agent>`, `memory-archive-<agent>`). The workspace
+ * memory tree names its branches `memory-<topic>` too, so these slugs are reserved: no topic, dream
+ * plan or generic note write by an agent may take one — it would put text in that Robert's prompt.
+ */
+export function isPersonaMemorySlug(slug: string): boolean {
+  return MEMORY_AGENTS.some((a) => slug === slugOf(a) || slug === `memory-archive-${a}`);
+}
 
 /**
  * Where an agent's memory is read and written over the API: `/api/agents/<agent>` for the fleet-wide
@@ -92,6 +103,10 @@ export function agentMemoryNote(agent: string, create = true, wsId: string | nul
   const ws = memoryHome(wsId);
   if (!ws) return null;
   const existing = store.bySlug(ws.id, slugOf(agent));
+  // A note at that slug that this module did not write (a memory-tree branch from before the slug was
+  // reserved) is that workspace's agents' text, never a persona's memory: no memory there, and no
+  // second note minted beside it on every turn.
+  if (existing && !PERSONA_TITLE.test(existing.title)) return null;
   if (existing || !create) return existing ?? null;
   return createNote({ workspace_id: ws.id, title: titleOf(agent), body: SEED(agent, wsId) });
 }
@@ -168,18 +183,22 @@ export function agentMemoryStamp(agent: string, wsId: string | null = null): str
   return `${n.updated_at}#${words}`;
 }
 
+/** The memory note to write, created on first use — or why there is none. */
+function writableNote(agent: string, wsId: string | null): Note {
+  const n = agentMemoryNote(agent, true, wsId);
+  if (n) return n;
+  if (!memoryHome(wsId)) throw new Error(wsId ? "workspace not found" : `no '${MEM_WS_SLUG}' workspace — cannot store agent memory`);
+  throw new Error(`${slugOf(agent)} in this workspace is another note, not ${agent}'s memory — the operator renames it first`);
+}
+
 /** Append one durable fact. Guarding happens at read time, in agentMemoryBlock. */
 export function rememberFact(agent: string, fact: string, heading?: string, wsId: string | null = null): Note {
-  const n = agentMemoryNote(agent, true, wsId);
-  if (!n) throw new Error(wsId ? "workspace not found" : `no '${MEM_WS_SLUG}' workspace — cannot store agent memory`);
-  return appendNote(n.id, fact.trim(), heading);
+  return appendNote(writableNote(agent, wsId).id, fact.trim(), heading);
 }
 
 /** Replace the whole file — how an agent prunes, dedupes and reorganises its own memory. */
 export function rewriteMemory(agent: string, body: string, wsId: string | null = null): Note {
-  const n = agentMemoryNote(agent, true, wsId);
-  if (!n) throw new Error(wsId ? "workspace not found" : `no '${MEM_WS_SLUG}' workspace — cannot store agent memory`);
-  return updateNote(n.id, { body });
+  return updateNote(writableNote(agent, wsId).id, { body });
 }
 
 export type MemoryWrite = { op: "append" | "rewrite" | "stow"; fact?: string };
