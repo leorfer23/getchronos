@@ -1192,6 +1192,17 @@
   .steps li a.sid:hover { border-color:var(--accent); background:var(--accent-soft); }
   .steps:not(.open) li.old { display:none; }
   .steps .more { border:0; background:none; color:var(--accent); font:inherit; font-size:12.5px; font-weight:600; padding:2px 0 0 16px; cursor:pointer; text-align:left; }
+  /* What Robert did on his own (static/robert-log.js): one quiet line per move that changed something —
+     time, icon, what, which terminal. His words for that turn are the line's hover title. */
+  .bub.act-line { align-self:stretch; max-width:none; display:grid; grid-template-columns:46px 20px minmax(0,1fr) auto; align-items:baseline; gap:6px;
+    padding:1px 2px; background:transparent; border:0; border-radius:0; font-size:13.5px; line-height:1.45; color:var(--muted); white-space:normal; }
+  .act-line time { font-size:12px; color:var(--faint); font-variant-numeric:tabular-nums; }
+  .act-line .ic { text-align:center; font-size:13px; }
+  .act-line .tx { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--ink); }
+  .act-line a.sid { font-size:12px; font-weight:600; color:var(--accent); text-decoration:none; border:1px solid var(--line); border-radius:999px; padding:0 7px;
+    white-space:nowrap; max-width:180px; overflow:hidden; text-overflow:ellipsis; }
+  .act-line a.sid:hover { border-color:var(--accent); background:var(--accent-soft); }
+  .act-line span.sid { font-size:12px; color:var(--faint); }
   .steps.open .more { display:none; }
   /* One visible thread, N conversations: the chip says which project's Robert answered. Colour is
      derived from the slug, so a project keeps the same one everywhere without a palette to maintain. */
@@ -1868,8 +1879,8 @@
     </div>
     <div class="chat-att" id="chat-att" hidden></div>
     <form class="chat-ask" id="chat-ask">
-      <textarea id="chat-input" rows="1" placeholder="Ask Robert… · # to name a project" data-an="placeholder"></textarea>
-      <button class="btn primary" id="chat-send">Ask</button>
+      <textarea id="chat-input" rows="1" placeholder="Tell Robert: open, close, check… · # project" data-an="placeholder"></textarea>
+      <button class="btn primary" id="chat-send">Send</button>
     </form>
     <div class="chat-hint">⏎ send · ⇧⏎ newline · ⌘⏎ stop him &amp; send now · he reads the project from what you write — <code>#</code> to name one · ⌘V or drop a file to attach</div>
     </div>
@@ -2316,6 +2327,7 @@
 <script src="/desk-companion.js"></script>
 <script src="/desk-quick-actions.js"></script>
 <script src="/desk-scope.js"></script>
+<script src="/robert-log.js"></script>
 <script src="/desk-triggers.js"></script>
 <script src="/desk-artifacts.js"></script>
 <script src="/voice-alerts.js"></script>
@@ -2411,6 +2423,9 @@ const S = {
   ended: [],                          // the newest ended terminals, for the rail's Recent section
   stickEnded: false,                  // you chose an ended terminal (Recent, the log, a link): keep it on the stage
 };
+// Robert's supervision log (see "What he did on his own"): lines on screen, last check, Robert-off workspaces.
+// Up here because renderRail paints its status line.
+const RL = { seen: new Set(), last: null, off: [], t: 0 };
 // Merge/deploy approved from Focus's dock, per terminal, until it ships (shipState). Up here because
 // the rail's needs-you pill reads it on the first paint.
 const SHIPPING = (() => {
@@ -2700,7 +2715,7 @@ function paintRow(el, s) {
   if (need) {
     q.className = "asks " + need.k;
     q.innerHTML = `<i></i>${esc(need.word)}`;
-    q.title = need.k === "approve" ? "Its hand-off is waiting for your approval" : need.k === "blocked" ? "It hit a wall and needs you" : "It is waiting for your answer";
+    q.title = need.robert ? rn("Robert is asking you about this terminal — answer by typing in it") : need.k === "approve" ? "Its hand-off is waiting for your approval" : need.k === "blocked" ? "It hit a wall and needs you" : "It is waiting for your answer";
   }
   const eye = qs(".eye", el);
   const w = s.live && s.watch?.active ? s.watch : null;
@@ -2747,6 +2762,7 @@ function renderRail() {
   }
   qs("#rail-empty").hidden = rows.length > 0 || !!qs("#rows .pending");
   renderBg();
+  rlStatus(); // "watching N terminals" follows the rail
 }
 // The Background fold: its count always, its rows only when you unfold it. Hidden with none.
 function renderBg() {
@@ -3192,6 +3208,9 @@ function needOf(s) {
   const ph = phaseOf(s);
   if (ph === "blocked") return { k: "blocked", word: "blocked" };
   const asks = s.status?.asks || 0;
+  // A question of Robert's rides the terminal it is about (src/robert-asks.ts): the row says it is his.
+  const his = s.status?.robert_asks || 0;
+  if (his) return { k: "decide", word: rn(his > 1 ? `Robert asks ${his}` : "Robert asks"), robert: true };
   if (ph === "decide" || asks) return { k: "decide", word: asks > 1 ? asks + " questions" : "answer" };
   if (s.handoff && !SHIPPING.has(s.id)) return { k: "approve", word: "approve" };
   return null;
@@ -9039,7 +9058,7 @@ function ovWork(on, what) {
   strip.hidden = !on;
   clearTimeout(idleT);
   const dot = qs("#rob-dot"), st = qs("#rob-status");
-  if (!on) { qs("#chat-work-what").dataset.last = ""; dot.className = "dot ended"; st.textContent = "idle"; return; }
+  if (!on) { qs("#chat-work-what").dataset.last = ""; dot.className = "dot ended"; rlStatus(); return; }
   const q = OV.queue.length;
   const label = what || qs("#chat-work-what").dataset.last || "working…";
   qs("#chat-work-what").textContent = label + (q ? "  ·  " + q + " queued" : "");
@@ -9215,7 +9234,8 @@ function liveSteps(e) {
 // His reply landed: the live block (or a fresh one, for a page that missed the stream) settles above it.
 function settleSteps(turn, steps, ws) {
   let box = turn ? qs(`.bub.steps[data-turn="${CSS.escape(turn)}"]`, OV.log) : null;
-  if (!box && steps?.length) { box = stepsBox(ws, turn, ""); addSteps(box, steps); OV.log.appendChild(box); }
+  const mv = RobertLog.moves(steps);
+  if (!box && mv.length) { box = stepsBox(ws, turn, ""); addSteps(box, mv); OV.log.appendChild(box); }
   if (!box) return;
   box.classList.remove("live", "open");
   paintSteps(box);
@@ -9225,6 +9245,52 @@ OV.log.addEventListener("click", (e) => {
   const box = b.closest(".steps"); if (box.classList.contains("live")) return;
   box.classList.toggle("open");
 });
+// ── What he did on his own: the supervision log ─────────────────────────────────────────────────
+// Turns nobody typed (wakes, ask triage, watch checks) never stream into this panel. What they changed
+// arrives as one line each from GET /robert/log (src/robert-desk.ts); everything else he did there is the
+// header's status line — "watching 7 terminals · last check 09:41". What he needs from you is a question
+// riding the terminal's own rail row, not a message here.
+const rlGet = (limit) => api(`/robert/log?limit=${limit}${LOCK ? "&ws=" + encodeURIComponent(LOCK.id) : ""}`).catch(() => null);
+function rlTake(r) {
+  if (!r) return;
+  RL.last = r.last_check ?? RL.last;
+  RL.off = Array.isArray(r.robert_off) ? r.robert_off : RL.off;
+  rlStatus();
+}
+function rlStatus() {
+  const st = qs("#rob-status");
+  if (!st || qs("#rob-dot").classList.contains("working")) return;
+  st.textContent = RobertLog.status(RobertLog.watching(S.sessions, RL.off), RL.last);
+  st.title = st.textContent + "\n" + rn("Robert watches the live terminals and steps in when one stops, blocks or asks. What he changed is a line below; the rest stays in the terminals.");
+}
+function rlLine(l) {
+  if (!l || RL.seen.has(l.id)) return null;
+  RL.seen.add(l.id);
+  const d = document.createElement("div");
+  d.className = "bub act-line";
+  const s = l.sid ? S.sessions.find((x) => x.id.startsWith(l.sid)) : null;
+  const tip = new Date(l.at).toLocaleString() + (l.why ? "\n" + rn("Robert") + ": " + l.why : "");
+  d.innerHTML = `<time>${esc(RobertLog.when(l.at))}</time><span class="ic">${esc(l.icon || "▸")}</span><span class="tx">${esc(l.text)}</span>`
+    + (s ? `<a class="sid" href="#sel=${esc(s.id)}" title="${esc(title(s))}">${esc(clip(title(s), 26))}</a>` : l.sid ? `<span class="sid" title="terminal ${esc(l.sid)} (closed)">${esc(l.sid)}</span>` : "<span></span>");
+  d.title = tip;
+  setChip(d, l.workspace_id ?? null, false);
+  OV.log.appendChild(d);
+  return d;
+}
+// A move he just made, or a turn just ended: re-read the newest lines and draw the ones not on screen.
+function rlSoon(ms = 2500) {
+  clearTimeout(RL.t);
+  RL.t = setTimeout(async () => {
+    const r = await rlGet(20);
+    rlTake(r);
+    const atEnd = OV.log.scrollHeight - OV.log.scrollTop - OV.log.clientHeight < 60;
+    let drew = false;
+    for (const l of [...(r?.lines || [])].reverse()) if (rlLine(l)) drew = true;
+    if (drew && atEnd) OV.log.scrollTop = OV.log.scrollHeight;
+  }, ms);
+}
+// "last check" moves on quiet runs too, which send nothing: a cheap re-read while the panel is open.
+setInterval(() => { if (chatIsOpen() && !document.hidden) rlSoon(0); else rlStatus(); }, 60_000);
 // The log is every project's rows and the unscoped ones, one timeline, each chipped with its
 // project. Routing is #tags + the daemon — no view filter.
 async function ovHistory(reload = false) {
@@ -9234,22 +9300,27 @@ async function ovHistory(reload = false) {
       OV.sticky = LOCK ? LOCK.id : sticky?.sticky?.ws ?? null;
     }
     const gen = ++OV.histGen;
-    const h = await api("/agent/history?ws=all&limit=40");
+    // His replies to you, and what he did on his own as one line per move — one timeline (static/robert-log.js).
+    const [h, lg] = await Promise.all([api("/agent/history?ws=all&limit=40"), rlGet(40)]);
     if (gen !== OV.histGen) return;
     if (reload) OV.log.innerHTML = "";
-    for (const m of h.messages || []) {
-      if (m.source === "divider") continue;
+    RL.seen.clear();
+    rlTake(lg);
+    for (const it of RobertLog.timeline(h.messages, lg?.lines)) {
+      if (it.kind === "line") { rlLine(it.l); continue; }
+      const m = it.m;
       const ws = m.workspace_id ?? null;
-      if (m.you) {
-        let atts = null; try { atts = m.attachments ? JSON.parse(m.attachments) : null; } catch {}
-        const yb = RP.mark(ovLine("you", m.you, ws), m.id, "you");
-        RP.quote(yb, ChatReply.fromRow(m));
-        attBubble(yb, atts);
-      }
+      let atts = null; try { atts = m.attachments ? JSON.parse(m.attachments) : null; } catch {}
+      const yb = RP.mark(ovLine("you", m.you, ws), m.id, "you");
+      RP.quote(yb, ChatReply.fromRow(m));
+      attBubble(yb, atts);
       let steps = null; try { steps = m.steps ? JSON.parse(m.steps) : null; } catch {}
-      if (stepsClean(steps).length) { const box = stepsBox(ws, "h" + m.id, m.source === "robert" ? "woken" : ""); addSteps(box, steps); OV.log.appendChild(box); }
-      if (m.reply) { const rb = RP.mark(ovLine("rob", m.reply, ws, !m.you), m.id, "reply"); setMdl(rb, m.engine, steps); }
+      // The moves of your own turn sit above his answer; what he only looked at never draws.
+      const mv = RobertLog.moves(stepsClean(steps));
+      if (mv.length) { const box = stepsBox(ws, "h" + m.id, ""); addSteps(box, mv); OV.log.appendChild(box); }
+      if (m.reply) { const rb = RP.mark(ovLine("rob", m.reply, ws, false), m.id, "reply"); setMdl(rb, m.engine, steps); }
     }
+    OV.log.scrollTop = OV.log.scrollHeight;
   } catch {}
 }
 // The Ask widget: cards in the log (static/ask-card.js). No "? N" list — questions live in their terminals.
@@ -9887,8 +9958,10 @@ function connectBus() {
       return ovWork(true, "thinking…");
     }
     if (e.topic === "agent.step" && e.step) {
+      // A turn you did not start draws nothing live: its moves come in as log lines once recorded.
+      if (RobertLog.unprompted(e, OV.drawn, OV.awaitTurn)) return rlSoon();
+      if (e.step.kind !== "act") return ovWork(true, "looking…");
       liveSteps(e);
-      if (!chatIsOpen() && e.step.kind === "act") { OV.unread++; const b = qs("#fab-unread"); b.textContent = OV.unread; b.hidden = false; }
       return ovWork(true, (e.step.icon ? e.step.icon + " " : "") + e.step.text);
     }
     if (e.topic === "agent.delta" && VC.on && e.client === CLIENT) vcDelta(e);
@@ -9903,6 +9976,12 @@ function connectBus() {
     }
     if (e.topic === "agent.push") {
       if (e.source === "divider") return;
+      // Something he said on his own (desk posts on): on a call it is still read out, but the panel keeps
+      // to your conversation — what he did is a log line, and these words ride it as its hover title.
+      if (RobertLog.unprompted(e, OV.drawn, OV.awaitTurn) && e.client !== CLIENT) {
+        if (VC.on && e.reply) vcFinal(e, false);
+        return rlSoon();
+      }
       ovWork(OV.busy || OV.queue.length > 0, "queued…");
       // Promote the streaming bubble into the final reply — do not remove+redraw (that flash is what
       // made "thinking → answer → answer again" feel broken).
