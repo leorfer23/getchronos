@@ -170,6 +170,7 @@ import { fileReport, leadEventLines } from "./lead-report.js";
 import { leadMayAnswer, mayRouteToLead } from "./lead-asks.js";
 import { WAKE_ATTEMPT_CAP, wakeBeaconAgeMs } from "./wake-queue.js";
 import { outboxRequest } from "./robert-outbox.js";
+import { deskLogRequest } from "./robert-desk.js";
 import { supervisionGraceMs, supervisionVerdict } from "./supervision-guard.js";
 import { runAgentHeartbeat, runFleetHeartbeat, runHeartbeat, type FleetAgent } from "./heartbeat.js";
 import { parseGates, suggestGates } from "./gates.js";
@@ -3454,6 +3455,13 @@ export function startServer() {
     const since = req.query.since ? sinceMs(req.query.since) : undefined;
     if (req.query.since && since === undefined) return res.status(400).json({ error: "since takes 24h, 90m, 7d or an ISO time" });
     const r = outboxRequest(callerScope(req), { ws: req.query.ws, sinceMs: since, status: req.query.status, limit: req.query.limit });
+    res.status(r.status).json(r.body);
+  });
+
+  // The Desk's Robert panel (src/robert-desk.ts): the moves he made on his own turns, one line each, and
+  // what its status line needs. Scoped like the outbox: a workspace token reads its own workspace only.
+  api.get("/robert/log", (req, res) => {
+    const r = deskLogRequest(callerScope(req), { ws: req.query.ws, limit: req.query.limit });
     res.status(r.status).json(r.body);
   });
 

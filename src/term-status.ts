@@ -84,6 +84,8 @@ export type TermStatus = {
   hooked: boolean;
   /** Open questions on this terminal that are the operator's to answer — the red count on its rail row. */
   asks?: number;
+  /** How many of `asks` are Robert's own questions riding this terminal (src/robert-asks.ts holdOn). */
+  robert_asks?: number;
   /**
    * Claude asking to use a tool: what it would run, and its menu as the screen shows it now — each
    * row with its offset from the cursor, which is how Focus answers it. `options` is null until the
@@ -460,7 +462,15 @@ export function statusOf(id: string, now = Date.now()): TermStatus | null {
   if (!prev || prev.phase !== r.phase) { phaseAt.set(id, { phase: r.phase, at: since }); recordPhase(id, r.phase, since); }
   const permission = permissionOf(id, sig);
   const background = backgroundOf(s, r.phase, mine, act.last_in);
-  return { ...r, since, ...(mine ? { asks: mine } : {}), ...(permission ? { permission } : {}), ...(background ? { background: true as const } : {}) };
+  // robert_asks: how many of those are Robert's own questions riding this terminal — the Desk's rail tag
+  // says they are his (static/desk.html needOf), so a question of his reads as one, not as the agent's.
+  return {
+    ...r, since,
+    ...(mine ? { asks: mine } : {}),
+    ...(held.length ? { robert_asks: held.length } : {}),
+    ...(permission ? { permission } : {}),
+    ...(background ? { background: true as const } : {}),
+  };
 }
 function parseOptions(o: unknown): string[] {
   if (Array.isArray(o)) return o.map(String);

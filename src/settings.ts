@@ -402,7 +402,7 @@ defineSetting({
 defineSetting({
   key: "robert.desk_posts", group: "Robert", level: "both", type: "bool", env: "CHRONOS_ROBERT_DESK_POSTS",
   label: "Robert posts on his own",
-  help: "Off: the chat only shows his replies to you. What he does on his own (wakes, triage, watch reports, ask cards) stays in the terminals he touches.",
+  help: "On: what he says on his own (wakes, triage, watch reports) is also posted to his chat thread — the phone, a voice call. The Desk's panel shows only the moves he made, one line each, on or off; his questions ride the terminal they are about.",
   default: () => false,
 });
 defineSetting({
