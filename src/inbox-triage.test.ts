@@ -34,6 +34,19 @@ test("the prompt names both sides of the line, marks the item as data, and lists
     assert.ok(p.includes(bit), bit);
 });
 
+test("a followed-channel row flips the default: an ask to the team is not his, unclear is NO WORK", () => {
+  const row = (kind: string) =>
+    ({ id: "x", workspace_id: "w", source: "slack", kind, external_key: "k", ref: null, title: "Ana asks the channel to review her PR", why: "Followed #dev, no ask of you", body: null, url: null, actor: "Ana", urgent: 0, state: "new", snooze_until: null, dispatched_session: null, created_at: "2026-11-24T17:46:00.000Z", updated_at: "" }) as any;
+  const ctx = { wsName: "Acme", live: [], recent: [] };
+  const followed = triagePrompt(row("followed"), ctx);
+  for (const bit of ["conversation he FOLLOWS", "Default: NO WORK", "names him", "another person", "it is NO WORK."])
+    assert.ok(followed.includes(bit), bit);
+  assert.ok(!followed.includes("it is WORK —"), "the open-on-doubt rule is for messages written to him");
+  const dm = triagePrompt(row("dm"), ctx);
+  assert.ok(dm.includes("When it is genuinely unclear, it is WORK"));
+  assert.ok(!dm.includes("conversation he FOLLOWS"));
+});
+
 test("triageInboxItem shows the model only this client's live terminals and its last week, never the row itself", async () => {
   const ws = mkWs(), other = mkWs();
   session(ws.id, "Inbox: fix the loader");
