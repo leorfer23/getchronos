@@ -23,7 +23,8 @@
  *                walkthrough      the flow shown step by step (`mc show`)
  *   analysis/qa  queries · crosscheck · assumptions / exercised · repro_steps — the reader's judgement; the
  *                                analysis three only when the answer states figures from data (`na` otherwise:
- *                                decided from its text when it is all on file, else the reader's "n/a: why")
+ *                                decided from its text when it is all on file, else the reader's "n/a: why"),
+ *                                and a miss on those three alone is kept on the card, not sent back (settleRound)
  *   drafts       draft_bound      the words on file re-hashed with ledger-model.ts draftHash (the same formula
  *                                `mc hook` uses) and bound, or matched against what the hook bound
  *   analysis     red_team         a trial, per workspace (src/red-team.ts): once per request, on an answer that
@@ -61,7 +62,7 @@ import { FINAL_DELIVERABLE, draftHash, slotsFor, type CheckName, type Evidence }
 import { itemReadiness } from "./ledger.js";
 import { critiqueHandoff } from "./visual-critic.js";
 import {
-  MAX_ROUNDS, answerFigures, judgeAspects, judgeGoalTest, judgePr, judgeShots, judgeWalkthrough, parseReview, pickReviewer, reviewerPrompt, tellLine,
+  MAX_ROUNDS, answerFigures, judgeAspects, judgeGoalTest, judgePr, judgeShots, judgeWalkthrough, parseReview, pickReviewer, reviewerPrompt, settleRound, tellLine,
   type CheckResult, type PrView, type ReviewInput, type ReviewVerdict,
 } from "./verify-model.js";
 import { parseRedTeam, priorRedTeam, redTeamCheck, redTeamPrompt, resolutionCheck, type RedTeamStat } from "./red-team.js";
@@ -412,6 +413,7 @@ async function runPass(r: RequestRow, ws: Workspace, targets: Target[]): Promise
   /** What this pass's round is for, by check (the trial counts them: red-team-trial.ts). */
   const names = new Set<string>();
   let redTeam: RedTeamStat | null = null;
+  let redTeamLines = 0;
   const results = new Map<string, CheckResult[]>();
   const push = (d: Deliverable, c: CheckResult) => {
     results.set(d.id, [...(results.get(d.id) ?? []), c]);
@@ -540,6 +542,7 @@ async function runPass(r: RequestRow, ws: Workspace, targets: Target[]): Promise
       push(step.on, step.check);
       for (const line of step.tell) if (!tellable.includes(line)) tellable.push(line);
       if (step.tell.length) names.add("red_team");
+      redTeamLines = step.tell.length;
       redTeam = step.stat;
     }
   }
@@ -547,6 +550,16 @@ async function runPass(r: RequestRow, ws: Workspace, targets: Target[]): Promise
   await Promise.all(codeReviewing);
   const critique = await visual;
   if (critique) for (const { d } of looked) push(d, critique);
+
+  // Nothing but figure slots would go back: no round — they stay on the card as gaps said with the yes.
+  const all = [...results.values()].flat();
+  const settled = settleRound(all, redTeamLines);
+  if (settled !== all) {
+    let i = 0;
+    for (const [id, list] of results) { results.set(id, settled.slice(i, i + list.length)); i += list.length; }
+    tellable.length = 0;
+    names.clear();
+  }
 
   for (const { d } of unique) write(r, d, results.get(d.id) ?? [], at);
   return { tellable, names: [...names], redTeam };
