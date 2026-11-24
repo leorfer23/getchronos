@@ -319,6 +319,13 @@ An agent on m2 that says "open http://localhost:5173" is pointing the operator a
    hello with an idle machine's vitals and sleeps again before a spawn returns. If a host this step
    chose drops mid-spawn anyway (`link down`), the open is placed once more without it — usually on
    the brain — instead of ending as "spawn failed on host". Sticky and pinned opens never move.
+   **Background work** — an agent's terminal (Robert's, a Lead's worker, inbox, job check) and every
+   headless run — then prefers steady power among the computers with room: on AC or no battery
+   first, then an older host that reports no power and the brain on battery, then a host on battery
+   last (a laptop on battery sleeps the moment its lid closes; caffeinate cannot stop that). Hosts
+   report power in their vitals (protocol 1.7, `pmset -g ps`). Admission still decides who has room,
+   and the operator's own terminals are placed on headroom alone. `CHRONOS_PLACEMENT_PREFER_POWER=off`
+   switches the preference off.
 5. **Nobody has room:** an operator open goes to the best eligible host anyway (the operator is
    never refused, as today). An agent open is refused with every host's reason ("m2: load 3.1/core;
    m5: offline; local: pressure warning + swap 93%").

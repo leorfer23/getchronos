@@ -22,6 +22,11 @@
  *     whose link came up moments ago (`settling_ms`: a laptop in a closed-lid dark wake says hello,
  *     reports an idle machine, and is asleep again before a spawn finishes), and one that already
  *     dropped this very open (`req.avoid`, the retry in terminal.ts openSession).
+ *     **Background work** (`req.background`: an agent's terminal, a headless run) then prefers steady
+ *     power among the computers with room (`powerTier`): on AC or no battery first, then unknown (an
+ *     older host) and the brain on battery, then a host on battery last — a laptop on battery sleeps
+ *     the moment its lid closes, and its terminals die with it. The operator's own opens are placed
+ *     on headroom alone, as before.
  *  5. **Nobody has room**: an operator open goes to the best eligible computer anyway (the operator
  *     is never refused, as before hosts); an agent open is refused with every computer's reason.
  */
@@ -83,6 +88,8 @@ export type PlaceRequest = {
   exempt_admission?: boolean;
   /** Hosts whose link dropped while this very open was being spawned there: not auto-placed again. */
   avoid?: string[];
+  /** Background work (an agent's terminal, a headless run): prefers a computer on steady power. */
+  background?: boolean;
 };
 
 export type HostCandidate = {
@@ -119,6 +126,8 @@ export type HostCandidate = {
    * then it takes no auto-placed work: it may be a closed-lid laptop that woke for a few seconds.
    */
   settling_ms?: number;
+  /** Its power (protocol 1.7): on AC, battery % (null = no battery). Absent/null = not reported. */
+  power?: { ac: boolean; battery: number | null } | null;
 };
 
 export type GovernorCfg = { enabled: boolean; maxLoadPerCore: number; maxSwapUsedPct: number };
@@ -130,6 +139,8 @@ export type PlaceInput = {
   /** CHRONOS_BRAIN_RESERVE: headroom points taken off the brain's score. */
   reserve: number;
   mode: PlacementMode;
+  /** CHRONOS_PLACEMENT_PREFER_POWER: background work prefers steady power (see powerTier). */
+  preferPower?: boolean;
 };
 
 export type Placed = {
@@ -308,12 +319,18 @@ export function place(input: PlaceInput): Placement {
   const scores = eligible.map((e) => (e.h.is_brain && reserve ? `${e.h.name} ${fmt(e.raw)}−${fmt(reserve)}` : `${e.h.name} ${fmt(e.raw)}`)).join(" · ");
   const chose = pool.length > 1;
   if (roomy.length) {
-    const best = roomy[0];
+    // Background work: steady power first, headroom within it (a stable sort keeps rank's order).
+    const best = req.background && input.preferPower
+      ? [...roomy].sort((a, b) => powerTier(a.h) - powerTier(b.h))[0]
+      : roomy[0];
+    const passed = best === roomy[0] ? [] : roomy.filter((e) => powerTier(e.h) > powerTier(best.h));
     const reason = !chose
       ? "the only computer"
       : eligible.length === 1
         ? `the only computer that can run it (${line(reasons, byId)})`
-        : `most headroom (${scores})`;
+        : passed.length
+          ? `steady power for background work — ${passed.map((e) => `${e.h.name} ${powerWord(e.h)}`).join(", ")} (${scores})`
+          : `most headroom (${scores})`;
     return { ok: true, host_id: best.h.id, reason, chose };
   }
   // 5. Nobody has room. The operator is never refused — he gets the least-bad computer. Nor is a
@@ -331,6 +348,21 @@ export function place(input: PlaceInput): Placement {
 }
 
 const fmt = (n: number) => String(Math.round(n));
+
+/**
+ * How much a computer's power can be trusted to outlast a long job, best first: 0 = on AC, or no
+ * battery at all (a desktop); 1 = not reported (an older host) or the brain on battery — the brain is
+ * the computer the operator is at, and everything stops with it anyway; 2 = a host on battery, one
+ * closed lid away from sleeping.
+ */
+export function powerTier(h: Pick<HostCandidate, "is_brain" | "power">): 0 | 1 | 2 {
+  const p = h.power;
+  if (!p) return 1;
+  if (p.ac || p.battery == null) return 0;
+  return h.is_brain ? 1 : 2;
+}
+
+const powerWord = (h: HostCandidate) => (!h.power ? "power unknown" : h.power.ac || h.power.battery == null ? "on power" : "on battery");
 
 /** "m2: load 3.1/core; m5: offline; local: …" — hosts first, the brain last, as the design reads. */
 function line(reasons: Record<string, string>, byId: Map<string, HostCandidate>): string {

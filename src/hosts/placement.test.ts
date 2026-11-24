@@ -6,7 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { MachineLoad } from "../machine.js";
-import { cliFor, headroom, ineligible, place, type HostCandidate, type PlaceInput, type PlaceRequest } from "./placement.js";
+import { cliFor, headroom, ineligible, place, powerTier, type HostCandidate, type PlaceInput, type PlaceRequest } from "./placement.js";
 
 const CFG = { enabled: true, maxLoadPerCore: 2.5, maxSwapUsedPct: 90 };
 
@@ -354,4 +354,61 @@ test("avoid: the host that dropped this open is skipped on the retry", () => {
   assert.match((p as any).reason, /m5: dropped while this terminal was opening there/);
   // An agent's retry is still admitted on the brain's own numbers.
   assert.equal(hostOf(run(req({ opened_by: "agent", avoid: ["m5"] }), [brain({ load: THRASHING }), host("m5")])).startsWith("refused"), true);
+});
+
+// ───────────────────── background work prefers steady power ─────────────────────
+
+const AC = { ac: true, battery: 90 };
+const BATTERY = { ac: false, battery: 70 };
+const DESKTOP = { ac: true, battery: null };
+
+test("powerTier: AC or no battery first; unknown and the brain on battery next; a host on battery last", () => {
+  assert.equal(powerTier(host("m", { power: AC })), 0);
+  assert.equal(powerTier(host("m", { power: DESKTOP })), 0);
+  assert.equal(powerTier(host("m", { power: null })), 1, "an older host reports nothing");
+  assert.equal(powerTier(brain({ power: BATTERY })), 1);
+  assert.equal(powerTier(host("m", { power: BATTERY })), 2);
+});
+
+test("background: a laptop host on battery loses to the brain, even with more headroom — the operator's open does not care", () => {
+  // The 2026-11 case: m5 idle on battery (lid about to close), the brain busier.
+  const hosts = [brain({ load: load(1.0), power: AC }), host("m5", { power: BATTERY })];
+  const bg = run(req({ opened_by: "agent", background: true }), hosts, { preferPower: true });
+  assert.equal(hostOf(bg), "local");
+  assert.match((bg as any).reason, /^steady power for background work — m5 on battery \(m5 \d+ · local \d+−25\)$/);
+  assert.equal(hostOf(run(req(), hosts, { preferPower: true })), "m5", "an operator open: headroom, as before");
+  assert.equal(hostOf(run(req({ opened_by: "agent", background: true }), hosts, { preferPower: false })), "m5", "switched off: headroom, as before");
+});
+
+test("background: a host on AC (or a desktop) beats a brain on battery and a host on battery", () => {
+  const hosts = [brain({ power: BATTERY }), host("m5", { power: BATTERY }), host("m2", { load: load(1.2), power: AC })];
+  assert.equal(hostOf(run(req({ opened_by: "agent", background: true }), hosts, { preferPower: true })), "m2");
+  const desk = [brain({ power: BATTERY }), host("mini", { load: load(1.2), power: DESKTOP })];
+  assert.equal(hostOf(run(req({ opened_by: "agent", background: true }), desk, { preferPower: true })), "mini");
+});
+
+test("background: within the same power, headroom decides as before (the brain's reserve included)", () => {
+  const hosts = [brain({ power: AC }), host("m5", { power: AC, load: load(0.2) }), host("m2", { power: AC, load: load(1.5) })];
+  const p = run(req({ opened_by: "agent", background: true }), hosts, { preferPower: true });
+  assert.equal(hostOf(p), "m5");
+  assert.match((p as any).reason, /^most headroom /);
+});
+
+test("background: nobody on steady power → the best of the rest; the brain on battery beats a host on battery", () => {
+  const hosts = [brain({ load: load(1.0), power: BATTERY }), host("m5", { power: BATTERY })];
+  assert.equal(hostOf(run(req({ opened_by: "agent", background: true }), hosts, { preferPower: true })), "local");
+  // An older host (power unknown) and a brain on battery: the same tier — headroom, as before.
+  const old = [brain({ load: load(1.0), power: BATTERY }), host("m2", { power: null })];
+  assert.equal(hostOf(run(req({ opened_by: "agent", background: true }), old, { preferPower: true })), "m2");
+});
+
+test("background: steady power never overrides admission — a full host on AC is not picked", () => {
+  const hosts = [brain({ power: BATTERY }), host("m2", { power: AC, load: THRASHING })];
+  assert.equal(hostOf(run(req({ opened_by: "agent", background: true }), hosts, { preferPower: true })), "local");
+});
+
+test("background: sticky and pinned opens are not moved by power", () => {
+  const hosts = [brain({ power: AC }), host("m5", { power: BATTERY })];
+  assert.equal(hostOf(run(req({ opened_by: "agent", background: true, pinned: "m5" }), hosts, { preferPower: true })), "m5");
+  assert.equal(hostOf(run(req({ opened_by: "agent", background: true, fresh: false, sticky: { host_id: "m5", why: "its CLI transcript is on that computer" } }), hosts, { preferPower: true })), "m5");
 });

@@ -15,6 +15,7 @@ import { currentLoad, loadFromVitals, vitalsSnapshot } from "../machine.js";
 import { parseCapabilities, parsePolicy } from "../hostlink/registry.js";
 import { worktreeRootFor } from "../worktree-core.js";
 import { childEnv } from "../child-env.js";
+import { readPowerReport, type PowerReport } from "../caffeinate.js";
 import type { Workspace } from "../types.js";
 import { ticketBranch } from "../tickets.js";
 import { findHost, remoteHosts } from "./index.js";
@@ -46,6 +47,7 @@ export function placementCandidates(now = Date.now()): HostCandidate[] {
     deny: [], veto: [], platform: process.platform, sandbox: true, clis: [], profiles: [], checkouts: [], auto_clone: false,
     load: currentLoad(),
     ram_pct: history.length ? history[history.length - 1].ram : null,
+    power: CONFIG.placement.preferPower ? brainPower(now) : null,
   }];
   const ids = new Set<string>();
   for (const r of hosts.list()) if (r.id !== LOCAL_HOST_ID && r.token_hash) ids.add(r.id);
@@ -78,6 +80,7 @@ export function placementCandidates(now = Date.now()): HostCandidate[] {
       load: v ? loadFromVitals(v) : null,
       ram_pct: v?.ram ?? null,
       settling_ms: settlingMs(rh, now),
+      power: v?.power ?? null,
     });
   }
   return out;
@@ -91,6 +94,19 @@ export function placementCandidates(now = Date.now()): HostCandidate[] {
 export function settlingMs(rh: Pick<RemoteHost, "online" | "onlineSince"> | null, now = Date.now(), settleMs = CONFIG.placement.hostSettleMs): number {
   if (!rh?.online || rh.onlineSince == null || settleMs <= 0) return 0;
   return Math.max(0, settleMs - (now - rh.onlineSince));
+}
+
+/** The brain's own power, read at most once a minute (pmset is a process spawn). A test seam. */
+let brainPowerProbe: () => PowerReport | null = readPowerReport;
+let brainPowerCache: { at: number; p: PowerReport | null } | null = null;
+const BRAIN_POWER_TTL_MS = 60_000;
+export function brainPower(now = Date.now()): PowerReport | null {
+  if (!brainPowerCache || now - brainPowerCache.at > BRAIN_POWER_TTL_MS) brainPowerCache = { at: now, p: brainPowerProbe() };
+  return brainPowerCache.p;
+}
+export function setBrainPowerProbe(fn: (() => PowerReport | null) | null): void {
+  brainPowerProbe = fn ?? readPowerReport;
+  brainPowerCache = null;
 }
 
 const profilesOf = (list: Array<{ name: string; exists?: boolean; auth?: "yes" | "no" | "unknown" }> | null | undefined) =>
@@ -215,6 +231,9 @@ export function placeRequest(o: OpenIntent, openedBy: string): PlaceRequest {
     opened_by: openedBy && openedBy !== "operator" ? "agent" : "operator",
     fresh: sticky ? sticky.fresh : true,
     exempt_admission: !!o.replaces || !!o.movedFrom,
+    // An agent's terminal is background work (a Lead's worker, Robert's, an inbox or job-check one):
+    // it prefers steady power. The operator's own terminal is placed on headroom, as before.
+    background: !!openedBy && openedBy !== "operator",
     ...(o.avoidHosts?.length ? { avoid: [...o.avoidHosts] } : {}),
   };
 }
@@ -226,7 +245,7 @@ export function placeRequest(o: OpenIntent, openedBy: string): PlaceRequest {
  */
 export function placeTerminal(o: OpenIntent, openedBy: string, mode: PlacementMode = CONFIG.placement.mode): Placed & { movable: boolean } {
   const req = placeRequest(o, openedBy);
-  const r = place({ req, hosts: placementCandidates(), cfg: CONFIG.machine, reserve: CONFIG.placement.brainReserve, mode });
+  const r = place({ req, hosts: placementCandidates(), cfg: CONFIG.machine, reserve: CONFIG.placement.brainReserve, mode, preferPower: CONFIG.placement.preferPower });
   // movable: nobody tied this open to that computer (no pin, nothing sticky) — placement chose it, so
   // when the computer drops mid-spawn the open may go elsewhere instead of failing.
   if (r.ok) return { ...r, movable: !req.pinned && !req.sticky };
