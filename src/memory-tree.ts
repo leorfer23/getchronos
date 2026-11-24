@@ -29,6 +29,7 @@ import { guard } from "./guard.js";
 import { similarity } from "./text-similarity.js";
 import { entryHash } from "./memory-tiers.js";
 import { checkFactAsync } from "./memory-conflicts.js";
+import { isPersonaMemorySlug } from "./agent-memory.js";
 import type { Note } from "./types.js";
 
 export const INDEX_SLUG = "memory-index";
@@ -48,7 +49,11 @@ const DEDUPE = 0.8;
 const kebab = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
 const titleCase = (s: string) => s.trim().replace(/\s+/g, " ").replace(/^./, (c) => c.toUpperCase());
 
-export const topicSlug = (topic: string) => `memory-${kebab(topic) || "general"}`;
+export const topicSlug = (topic: string) => {
+  const slug = `memory-${kebab(topic) || "general"}`;
+  // A persona's memory has this shape too (agent-memory.ts): a topic named for one never lands in it.
+  return isPersonaMemorySlug(slug) ? `memory-topic-${kebab(topic)}` : slug;
+};
 
 const INDEX_HEAD =
   "# Memory index\n\nOne line per rule, grouped by topic. `→ memory-x` = details in that memo (`mc memo get memory-x`).\n";
@@ -134,7 +139,8 @@ export function rememberFact(workspace_id: string, input: { fact: string; topic?
     if (nextLen > BRANCH_WRITE_CAP)
       return { ok: false, error: `${slug} would pass ${BRANCH_WRITE_CAP} chars — condense it first (mc memo edit ${slug} --body "…")` };
     if (!branch) {
-      branch = createNote({ workspace_id, title: `Memory: ${topic}`, body: `# Memory: ${topic}\n\nDetail behind the "${topic}" lines of the memory index.\n` });
+      // The slug named outright: it IS the tree's structure, and a reserved one maps elsewhere (topicSlug).
+      branch = createNote({ workspace_id, title: `Memory: ${topic}`, slug, body: `# Memory: ${topic}\n\nDetail behind the "${topic}" lines of the memory index.\n` });
       if (branch.slug !== slug) throw new Error(`memory branch slug collision: ${branch.slug}`);
     }
     branch = appendNote(branch.id, block);

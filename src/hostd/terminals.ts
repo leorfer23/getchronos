@@ -32,6 +32,7 @@ import { ensureGrokTrustedCwd } from "../grok-trust.js";
 import { installClaudeHooks, installCursorHooks, installGrokHooks } from "../term-hooks.js";
 import { installClaudeSendGate, mergeDeny } from "../no-send.js";
 import { sandboxAvailable, sandboxWrap, workspaceSandboxAllow } from "../sandbox.js";
+import { appendPromptToFile } from "../prompt-file.js";
 import { niceWrap } from "../machine.js";
 import { ensureDropDir, saveDrop } from "../drops.js";
 import { ModeTracker } from "../term-modes.js";
@@ -341,7 +342,9 @@ export class HostTerminals {
     const iArgs = backend.interactiveArgs ? backend.interactiveArgs(spec.model, spec.system, addDirs, spec.cli_session, spec.resume) : [];
     // The brain's extra denies for this workspace (a Slack that is not its own, slack-wall.ts): into the one flag.
     if (backend.name === "claude-code" && Array.isArray(spec.deny)) mergeDeny(iArgs, spec.deny.filter((r) => typeof r === "string").join(","));
-    const wrapped = sandboxWrap(spec.sandbox.mode, cwd, addDirs, profileDir, denyDirs, backend.bin(), iArgs, egress.locked, shared, allowSecrets);
+    // The brief as a file only this terminal may read, never in its command line (prompt-file.ts).
+    const prompt = appendPromptToFile(iArgs, { scope: spec.workspace?.id ?? null });
+    const wrapped = sandboxWrap(spec.sandbox.mode, cwd, addDirs, profileDir, denyDirs, backend.bin(), prompt.args, egress.locked, shared, allowSecrets);
     const { cmd, cmdArgs } = niceWrap(wrapped.cmd, wrapped.cmdArgs, spec.nice);
 
     const base = hostBaseEnv(this.home);
@@ -356,7 +359,14 @@ export class HostTerminals {
       ...hostSelfEnv(this.o.self?.()),
     };
 
-    const term = pty.spawn(cmd, cmdArgs, { name: "xterm-color", cols: spec.cols, rows: spec.rows, cwd, env });
+    let term: ReturnType<typeof pty.spawn>;
+    try {
+      term = pty.spawn(cmd, cmdArgs, { name: "xterm-color", cols: spec.cols, rows: spec.rows, cwd, env });
+    } catch (e) {
+      prompt.cleanup();
+      throw e;
+    }
+    term.onExit(prompt.cleanup);
     const ch = this.allocCh();
     const c: Chan = { ch, sessionId: spec.session_id, pty: term, ring: new Ring(undefined, ch, this.o.spill?.(ch) ?? null), streaming: !!this.link?.online(), exit: null, exitSent: false, lastOut: Date.now(), modes: new ModeTracker(), tail: null, workspace: spec.workspace, backend: backend.name, cwd, startedAt: Date.now(), frozen: null };
     this.chans.set(ch, c);

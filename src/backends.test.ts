@@ -43,8 +43,8 @@ test("claude buildArgs: fresh dispatch uses --session-id; a resume dispatch swap
   assert.ok(!resumed.includes("--session-id"));
 });
 
-test("claude env: headless jobs get the claude.ai Artifact tools (off by default under -p)", () => {
-  assert.deepEqual(claudeBackend.env({} as any, "/cfg"), { CLAUDE_CONFIG_DIR: "/cfg", CLAUDE_CODE_ARTIFACT: "1" });
+test("claude env: headless jobs get the claude.ai Artifact tools (off by default under -p), never auto memory", () => {
+  assert.deepEqual(claudeBackend.env({} as any, "/cfg"), { CLAUDE_CONFIG_DIR: "/cfg", CLAUDE_CODE_ARTIFACT: "1", CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" });
 });
 
 test("claude oneShot: no guardrail flags when unset", () => {

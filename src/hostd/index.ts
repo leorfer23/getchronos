@@ -52,6 +52,7 @@ import { FENCE_TICK_MS, fenceReason } from "./fence.js";
 import { Reaper, reaperConfigFromEnv, systemReaperDeps } from "../resources/reaper.js";
 import { ChromeEngine, browserConfigFromEnv, handleBrowserRpc } from "../resources/browser-engine.js";
 import { LEASE_STALE_MS } from "../resources/browser-pool.js";
+import { sweepPromptFiles } from "../prompt-file.js";
 
 // Same backstop as the brain's (src/index.ts): a stray rejection must not take down the process
 // that every PTY on this Mac is a child of.
@@ -132,6 +133,11 @@ async function cmdRun(): Promise<number> {
   try { knownName = fs.readFileSync(NAME_FILE, "utf8").trim() || null; } catch {}
   let buildCommit: string | null = null;
   void hostBuild().then((b) => { buildCommit = b.commit; }).catch(() => {});
+  // Agents' system-prompt files a crash left behind (prompt-file.ts) — before anything spawns here.
+  {
+    const swept = sweepPromptFiles();
+    if (swept) console.log(`[host] removed ${swept} leftover system-prompt file(s)`);
+  }
   // PTYs and runs live in this process, not in the link: a dropped link must not take either with it.
   const egress = new HostEgress();
   // While the brain is away (HOSTS.md → Reconnect and restarts): output past the ring goes to disk,

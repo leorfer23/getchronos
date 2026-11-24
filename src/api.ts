@@ -186,7 +186,7 @@ import { sharedRepoViews } from "./shared-repos.js";
 import { answerDialog, claimDialogWalk, releaseDialogWalk } from "./dialog-answer.js";
 import { autopickView, cancelAutopick, dialogClosed, overrideAutopick, rollupAutopicks, scheduleDialogAutopick } from "./autopick.js";
 import { loginGroupKey, loginJoinsCard } from "./login-asks.js";
-import { checkToken, operatorOrFleet, operatorOrRobertOf, robertIdentity, robertScopeOf, setRobertGate, requireAdmin, tokenlessGate, tokenlessMode, tokenlessReport, tokenOk, callerScope, checkScope, checkRepoScope, forwardedGate, leadMayType, leadScope, operatorMayCloseTerminal, spawnRefusal, type LeadScope } from "./authz.js";
+import { ADMIN_REQUIRED, checkToken, isOperator, operatorOrFleet, operatorOrRobertOf, robertIdentity, robertScopeOf, setRobertGate, requireAdmin, tokenlessGate, tokenlessMode, tokenlessReport, tokenOk, callerScope, checkScope, checkRepoScope, forwardedGate, leadMayType, leadScope, operatorMayCloseTerminal, spawnRefusal, type LeadScope } from "./authz.js";
 import { wsByIdOrSlug, wsRefs } from "./ws-ref.js";
 import { auditProfiles } from "./profile-audit.js";
 import { findHost, hostOnline } from "./hosts/index.js";
@@ -2152,9 +2152,18 @@ export function startServer() {
     }
     return false;
   };
+  // A persona's memory (agent-memory.ts) is written through its own routes, whose rules hold each Robert
+  // to his own project's — never through these generic ones, where any agent of that workspace (a
+  // project's memory lives among its notes) could plant text in its Robert's prompt. The operator may.
+  const rejectsPersonaMemory = (req: express.Request, res: express.Response, slug: unknown): boolean => {
+    if (typeof slug !== "string" || !agentMemory.isPersonaMemorySlug(slug) || isOperator(req)) return false;
+    res.status(403).json({ error: `${slug} is a persona's memory — written only through /api/agents/<agent>/memory or /api/workspaces/<id>/agents/<agent>/memory` });
+    return true;
+  };
   api.post("/notes", validate(NewNoteSchema), (req, res) => {
     try {
       if (rejectsGlobal(req, res)) return;
+      if (rejectsPersonaMemory(req, res, req.body?.slug ?? noteSvc.slugForTitle(String(req.body?.title ?? "")))) return;
       // A ★ memo in another client's workspace would land in that client's agents' prompts.
       const scope = callerScope(req);
       if (scope === null) return res.status(401).json({ error: "invalid workspace token" });
@@ -2173,6 +2182,7 @@ export function startServer() {
       if (!cur) return res.status(404).json({ error: "not found" });
       if (!checkScope(req, res, cur.workspace_id)) return;
       if (rejectsGlobal(req, res, req.params.id)) return;
+      if (rejectsPersonaMemory(req, res, cur.slug)) return;
       const b = req.body || {};
       const n = b.append != null
         ? noteSvc.appendNote(req.params.id, b.append, b.heading)
@@ -2187,6 +2197,7 @@ export function startServer() {
     if (!cur) return res.status(404).json({ error: "not found" });
     if (!checkScope(req, res, cur.workspace_id)) return;
     if (rejectsGlobal(req, res, req.params.id)) return;
+    if (rejectsPersonaMemory(req, res, cur.slug)) return;
     noteSvc.deleteNote(req.params.id);
     res.json({ ok: true });
   });
@@ -2380,48 +2391,89 @@ export function startServer() {
   // untouched on disk and still readable as ordinary notes; see MEMORY_AGENTS), injected into
   // that agent's system prompt every turn. The agent writes its own memory mid-conversation, which
   // is the whole point — recording a fact costs it one curl, not a request to the operator.
-  api.get("/agents/:name/memory", requireAdmin, (req, res) => {
-    const name = req.params.name.toLowerCase();
-    if (!isMemoryAgent(name)) return res.status(404).json({ error: `no memory for agent '${name}'` });
-    const n = agentMemory.agentMemoryNote(name, false);
-    res.json(n ? publicNote(n) : { agent: name, body: "", empty: true });
-  });
-  api.post("/agents/:name/memory", requireAdmin, validate(AgentMemoryAppendSchema), (req, res) => {
-    const name = req.params.name.toLowerCase();
-    if (!isMemoryAgent(name)) return res.status(404).json({ error: `no memory for agent '${name}'` });
-    try {
-      res.status(201).json(publicNote(agentMemory.rememberFact(name, req.body.fact, req.body.heading)));
-    } catch (e: any) {
-      res.status(400).json({ error: String(e?.message ?? e) });
-    }
-  });
-  api.put("/agents/:name/memory", requireAdmin, validate(AgentMemoryRewriteSchema), (req, res) => {
-    const name = req.params.name.toLowerCase();
-    if (!isMemoryAgent(name)) return res.status(404).json({ error: `no memory for agent '${name}'` });
-    try {
-      res.json(publicNote(agentMemory.rewriteMemory(name, req.body.body)));
-    } catch (e: any) {
-      res.status(400).json({ error: String(e?.message ?? e) });
-    }
-  });
+  //
+  // Workspaces never mix: `/agents/:name/…` is the fleet-wide persona's memory (the personal
+  // workspace's), `/workspaces/:id/agents/:name/…` that project's own. A project's Robert reaches only
+  // his own project's (robert-scope.ts), the fleet-wide Robert writes no project's, and the shared one
+  // is seen without the lines that name other projects (agent-memory.ts). The operator's token: raw.
+  for (const prefix of ["", "/workspaces/:id"]) {
+    // The scope this route names (null = the fleet-wide persona's), or a 404 already sent.
+    const scopeOf = (req: express.Request, res: express.Response): string | null | undefined => {
+      const name = req.params.name.toLowerCase();
+      if (!isMemoryAgent(name)) { res.status(404).json({ error: `no memory for agent '${name}'` }); return undefined; }
+      const ws = req.params.id ?? null;
+      if (ws !== null && !workspaces.get(ws)) { res.status(404).json({ error: "workspace not found" }); return undefined; }
+      return ws;
+    };
+    // A Robert's write the rules refuse (agent-memory.ts memoryWriteRefusal) — answered here; true = go on.
+    // The writer is the scope his credential speaks for: his project's id, or null for the fleet-wide one.
+    const allowed = (req: express.Request, res: express.Response, scope: string | null, w: agentMemory.MemoryWrite): boolean => {
+      if (isOperator(req)) return true;
+      const who = robertIdentity(req.get("x-mc-admin"));
+      if (!who) { res.status(403).json({ error: ADMIN_REQUIRED }); return false; }
+      const why = agentMemory.memoryWriteRefusal(req.params.name.toLowerCase(), who.ws, scope, w);
+      if (why) { res.status(why.status).json({ error: why.error }); return false; }
+      return true;
+    };
+    api.get(`${prefix}/agents/:name/memory`, requireAdmin, (req, res) => {
+      const scope = scopeOf(req, res);
+      if (scope === undefined) return;
+      const name = req.params.name.toLowerCase();
+      const n = agentMemory.agentMemoryNote(name, false, scope);
+      if (!n) return res.json({ agent: name, workspace_id: scope, body: "", empty: true });
+      if (isOperator(req)) {
+        // ?held=1: exactly the lines no prompt sees because they name another project — the list the
+        // operator moves into those projects' own memories (or briefs) before rewriting this one.
+        if (req.query.held !== undefined) {
+          const { held, lines } = agentMemory.visibleMemory(n);
+          return res.json({ agent: name, workspace_id: scope, held, lines });
+        }
+        return res.json(publicNote(n));
+      }
+      // A Robert reads back what his prompt shows him: the shared memory without other projects' lines.
+      const { body, held } = agentMemory.visibleMemory(n);
+      res.json({ ...publicNote({ ...n, body }), ...(held ? { held } : {}) });
+    });
+    api.post(`${prefix}/agents/:name/memory`, requireAdmin, validate(AgentMemoryAppendSchema), (req, res) => {
+      const scope = scopeOf(req, res);
+      if (scope === undefined) return;
+      if (!allowed(req, res, scope, { op: "append", fact: `${req.body.heading ?? ""}\n${req.body.fact}` })) return;
+      try {
+        res.status(201).json(publicNote(agentMemory.rememberFact(req.params.name.toLowerCase(), req.body.fact, req.body.heading, scope)));
+      } catch (e: any) {
+        res.status(400).json({ error: String(e?.message ?? e) });
+      }
+    });
+    api.put(`${prefix}/agents/:name/memory`, requireAdmin, validate(AgentMemoryRewriteSchema), (req, res) => {
+      const scope = scopeOf(req, res);
+      if (scope === undefined) return;
+      if (!allowed(req, res, scope, { op: "rewrite" })) return;
+      try {
+        res.json(publicNote(agentMemory.rewriteMemory(req.params.name.toLowerCase(), req.body.body, scope)));
+      } catch (e: any) {
+        res.status(400).json({ error: String(e?.message ?? e) });
+      }
+    });
 
-  // The stow pass: tiered decay, a token budget, and a cold archive instead of a delete
-  // (src/stow.ts). Same door as the memory routes above — the agent curates its own memory — and
-  // the receipt it returns is what it reports back to the operator.
-  api.post("/agents/:name/stow", requireAdmin, validate(StowSchema), (req, res) => {
-    const name = req.params.name.toLowerCase();
-    if (!isMemoryAgent(name)) return res.status(404).json({ error: `no memory for agent '${name}'` });
-    try {
-      res.json(runStowPass(name, { reinforced: req.body.reinforced ?? [] }));
-    } catch (e: any) {
-      res.status(400).json({ error: String(e?.message ?? e) });
-    }
-  });
-  api.get("/agents/:name/memory/report", requireAdmin, (req, res) => {
-    const name = req.params.name.toLowerCase();
-    if (!isMemoryAgent(name)) return res.status(404).json({ error: `no memory for agent '${name}'` });
-    res.json(memoryReport(name));
-  });
+    // The stow pass: tiered decay, a token budget, and a cold archive instead of a delete
+    // (src/stow.ts). Same door as the memory routes above — the agent curates its own memory — and
+    // the receipt it returns is what it reports back to the operator.
+    api.post(`${prefix}/agents/:name/stow`, requireAdmin, validate(StowSchema), (req, res) => {
+      const scope = scopeOf(req, res);
+      if (scope === undefined) return;
+      if (!allowed(req, res, scope, { op: "stow" })) return;
+      try {
+        res.json(runStowPass(req.params.name.toLowerCase(), { reinforced: req.body.reinforced ?? [], workspaceId: scope }));
+      } catch (e: any) {
+        res.status(400).json({ error: String(e?.message ?? e) });
+      }
+    });
+    api.get(`${prefix}/agents/:name/memory/report`, requireAdmin, (req, res) => {
+      const scope = scopeOf(req, res);
+      if (scope === undefined) return;
+      res.json(memoryReport(req.params.name.toLowerCase(), scope));
+    });
+  }
 
   // ───────────────────────────── lessons ─────────────────────────────
   // Rules distilled from feedback and injected back into builders/reviewers/the manager.

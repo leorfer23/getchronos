@@ -157,6 +157,17 @@ test("output made while the link is down is resent exactly once on re-attach, th
   assert.ok(!p.live().some((l) => l.ch === r.ch));
 });
 
+test("no repo and no checkout of the workspace here: the run lands in the workspace's own folder, never this host's home", async () => {
+  const { p, link } = procs();
+  const r = await p.spawn(spec(`echo "cwd:$PWD"`, { repo: null, repos: [] }));
+  assert.equal(r.cwd, path.join(home, ".mc", "landing", "ws-acme"));
+  assert.ok(fs.statSync(r.cwd).isDirectory());
+  await until(() => !!link.exitOf(r.ch), "the exit");
+  const mine = await p.spawn(spec(`echo hi`, { repo: null, repos: [], workspace: null }));
+  assert.equal(mine.cwd, home, "a workspace-less run is the operator's own");
+  await until(() => !!link.exitOf(mine.ch), "the exit");
+});
+
 test("lock #2: the veto refuses before anything is resolved or forked; a cwd must be the host's own", async () => {
   let resolved = 0;
   const p = new HostProcs({

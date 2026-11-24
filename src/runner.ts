@@ -40,7 +40,8 @@ import { baseJobName } from "./job-name.js";
 import { jobRepo } from "./job-repo.js";
 import { childEnv } from "./child-env.js";
 import { egressEnforced, egressEnv, egressLocked, egressPolicy } from "./egress.js";
-import { clampSandbox } from "./spawn-guard.js";
+import { clampSandbox, isHomeDir, workspaceLandingDir } from "./spawn-guard.js";
+import { appendPromptToFile } from "./prompt-file.js";
 import { gatesPassed, parseGates, runGates } from "./gates.js";
 import { renderReplay } from "./replay.js";
 import { isStablePrefixMiss } from "./cache-health.js";
@@ -234,6 +235,12 @@ export async function execute(job: Job, runId: string): Promise<RunStatus> {
   // spawn prologue below (buildArgs/oneShot/interactiveArgs on a CloudBackend are required to throw —
   // see backends/types.ts CloudBackend — so this must run before anything reaches them).
   if (isCloudBackend(backend)) return executeCloud(job, runId, backend);
+  // A workspace's repo-less job runs in that workspace's landing dir, never $HOME (spawn-guard.ts
+  // workspaceLandingDir) — a row saved with $HOME before landing dirs existed included. A job pinned to
+  // another computer keeps the directory that host reported.
+  if (job.workspace_id && (!job.host_id || job.host_id === LOCAL_HOST_ID) && isHomeDir(job.cwd)) {
+    job = { ...job, cwd: workspaceLandingDir(job.workspace_id) };
+  }
   // A backend whose headless args can't reopen the prior transcript (--resume is claude-only; codex
   // resumes in oneShot but not buildArgs) used to degrade silently to a fresh session that had never
   // heard of the question it was resumed to act on. Instead: replay the prior run's event log into
@@ -432,24 +439,40 @@ export async function execute(job: Job, runId: string): Promise<RunStatus> {
     const allowSecrets = workspaceSandboxAllow(
       job.workspace_id ? (workspaces.get(job.workspace_id)?.sandbox_allow ?? null) : null,
     );
+    // The standing system text goes to the CLI as a file only this run may read — never in its
+    // command line, which every process on the Mac can list (prompt-file.ts). Gone when the run is.
+    let prompt: ReturnType<typeof appendPromptToFile>;
+    try {
+      prompt = appendPromptToFile(args, { scope: job.workspace_id ?? null });
+    } catch (e: any) {
+      // Never fall back to the command line: that is the leak this file closes.
+      return failBeforeSpawn(job, runId, `could not write the run's system prompt file: ${e?.message ?? e}`);
+    }
     // pinnedDir: on a sibling login, a workspace pinned to the operator's profile keeps his Claude home.
-    const sandboxed = sandboxWrap(sandboxMode, job.cwd, addDirs, profileDir, denyDirs, backend.bin(), args, egressLocked(job.workspace_id), readonlyDirs, allowSecrets, { pinnedDir });
+    const sandboxed = sandboxWrap(sandboxMode, job.cwd, addDirs, profileDir, denyDirs, backend.bin(), prompt.args, egressLocked(job.workspace_id), readonlyDirs, allowSecrets, { pinnedDir });
     // Headless runs get the same `nice` a Desk terminal does (src/machine.ts): a dispatched build is
     // no less able to fork a full vitest pool, and the operator's UI outranks both.
     const { cmd, cmdArgs } = niceWrap(sandboxed.cmd, sandboxed.cmdArgs);
     // Through the run's host (HOSTS.md): the brain, which is child_process.spawn with the same stdio
     // as before (stdin piped only in steer mode, stdout/stderr always piped).
-    child = await host.spawnProcess({
-      id: runId,
-      cmd,
-      args: cmdArgs,
-      cwd: job.cwd,
-      // MC_RUN: lets `mc steps`/`mc step` (unlike ticket/workspace/repo, sessions have no run — so this
-      // is set here, not inside mcEnv) address this run's progress checklist without the CLI knowing its
-      // own run id any other way.
-      env: { ...childEnv(ws), ...backend.env(job, profileDir), ...mcEnv(job.workspace_id, null, job.ticket_id), ...(downloads ? { MC_DOWNLOADS: downloads } : {}), MC_RUN: runId, ...egressEnv(job.workspace_id), ...(selfDm ? { MC_OPERATOR_SLACK_DM: selfDm } : {}) },
-      stdin: steerMode,
-    });
+    try {
+      child = await host.spawnProcess({
+        id: runId,
+        cmd,
+        args: cmdArgs,
+        cwd: job.cwd,
+        // MC_RUN: lets `mc steps`/`mc step` (unlike ticket/workspace/repo, sessions have no run — so this
+        // is set here, not inside mcEnv) address this run's progress checklist without the CLI knowing its
+        // own run id any other way.
+        env: { ...childEnv(ws), ...backend.env(job, profileDir), ...mcEnv(job.workspace_id, null, job.ticket_id), ...(downloads ? { MC_DOWNLOADS: downloads } : {}), MC_RUN: runId, ...egressEnv(job.workspace_id), ...(selfDm ? { MC_OPERATOR_SLACK_DM: selfDm } : {}) },
+        stdin: steerMode,
+      });
+    } catch (e) {
+      prompt.cleanup();
+      throw e;
+    }
+    child.onClose(prompt.cleanup);
+    child.onError(prompt.cleanup);
   } else {
     // Another computer: the same decisions, sent as intent (hosts/proc-spec.ts). The host resolves the
     // checkout / worktree / profile / sandbox / egress on its own disk and builds the argv itself.

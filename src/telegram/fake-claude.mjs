@@ -12,6 +12,15 @@ const failOnce = process.env.CHRONOS_FAKE_FAIL_ONCE;
 if (process.env.CHRONOS_FAKE_ARGV) {
   fs.writeFileSync(process.env.CHRONOS_FAKE_ARGV, JSON.stringify(process.argv.slice(2)));
 }
+// CHRONOS_FAKE_PROMPT=<path> dumps the --append-system-prompt-file this process was handed, as it was
+// at spawn: its path, its text and its mode (the file is removed once the process exits).
+if (process.env.CHRONOS_FAKE_PROMPT) {
+  const i = process.argv.indexOf("--append-system-prompt-file");
+  const file = i > -1 ? process.argv[i + 1] : null;
+  let seen = { file, text: null, mode: null };
+  try { seen = { file, text: fs.readFileSync(file, "utf8"), mode: fs.statSync(file).mode & 0o777 }; } catch {}
+  fs.writeFileSync(process.env.CHRONOS_FAKE_PROMPT, JSON.stringify(seen));
+}
 // CHRONOS_FAKE_ENV=<path> dumps the env keys a test cares about (what the manager put in the env).
 if (process.env.CHRONOS_FAKE_ENV) {
   const keys = ["CLAUDE_CONFIG_DIR", "CLAUDE_CODE_DISABLE_AUTO_MEMORY", "MC_OPERATOR_SLACK_DM", "CLAUDE_CODE_DISABLE_ARTIFACT", "CLAUDE_CODE_DISABLE_WORKFLOWS", "ENABLE_CLAUDEAI_MCP_SERVERS"];

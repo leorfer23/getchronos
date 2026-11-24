@@ -27,6 +27,7 @@ import { childEnv } from "./child-env.js";
 import { CONFIG } from "./config.js";
 import { claudeDenyArgs, hooksOffByPolicy } from "./no-send.js";
 import { withClaudeHome } from "./parity-env.js";
+import { NO_AUTO_MEMORY } from "./backends/claude.js";
 import { slackWalled } from "./slack-wall.js";
 import { outboxHash } from "./draft-outbox-model.js";
 import type { Workspace } from "./types.js";
@@ -208,6 +209,8 @@ export function sendSlackViaProfile(ws: Workspace, m: SlackMessage, gate: SendGa
       MC_WORKSPACE_TOKEN: ws.token ?? "",
       MC_OUTBOX_GATE: `${gate.approval_id}.${gate.secret}`,
       PATH: `${os.homedir()}/.mc/bin:${process.env.PATH ?? ""}`,
+      // No Claude Code auto memory, as on every spawn (backends/claude.ts), after the workspace's vars.
+      ...NO_AUTO_MEMORY,
     };
     let child: ReturnType<typeof spawn>;
     try {

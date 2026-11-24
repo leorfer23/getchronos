@@ -724,11 +724,19 @@ before timed events.
   still over budget, evict aging entries oldest-reinforced-first, but only when archiving the whole
   eligible pool would actually reach the budget (otherwise it evicts nothing and reports the pinned
   floor) → re-report. Stale never means deleted: everything retired is appended with provenance to
-  `notes/personal/memory-archive-<agent>.md`, the cold tier — never injected, never counted, recovery
-  is a grep. Surfaces: `POST /api/agents/:name/stow {reinforced?}` (Robert calls it when a long session
-  ends or the operator says "stow"), `GET /api/agents/:name/memory/report`, and the weekly hygiene
+  `memory-archive-<agent>.md` beside the memory file, the cold tier — never injected, never counted,
+  recovery is a grep. Surfaces: `POST <memory route>/stow {reinforced?}` (Robert calls it when a long
+  session ends or the operator says "stow"), `GET <memory route>/memory/report`, and the weekly hygiene
   sweep, which passes only the evidence the daemon can see for itself (a lesson filed or fired, a
-  learning captured, in the last 7 days). Semantics copied from the open-source firstmate `stow` skill.
+  learning captured, in the last 7 days — a project's own only, for a project's memory). Semantics
+  copied from the open-source firstmate `stow` skill.
+- **Persona memory is per workspace** (`agent-memory.ts`): a project's Robert has his own
+  `notes/<ws>/memory-robert.md` at `/api/workspaces/:id/agents/robert/…`; the fleet-wide Robert (and the
+  personal project's) keeps `notes/personal/memory-robert.md` at `/api/agents/robert/…`. A project's
+  Robert reaches only his own; the fleet-wide one reads any and writes none of the projects'. The shared
+  one reaches a prompt (or a Robert reading it back) minus every line and section naming another
+  workspace, takes no appended fact naming one, and is neither rewritten nor stowed — by a Robert or the
+  weekly sweep — while it still holds such lines: moving those out is the operator's call.
 - **Skills** (`skills.ts`): per-workspace `SKILL.md` vault under `~/chronos/skills-vault/`,
   progressive disclosure — only the L0 index (name + description) auto-loads; full body on
   `mc skill view`. Agents create/patch skills; they land `pending` for human approval unless

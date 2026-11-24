@@ -36,6 +36,9 @@ export const ROBERT_ADMIN_ROUTES = new Set([
   "GET /robert/followups", "POST /robert/followups", "POST /robert/followups/:id/cancel",
   "GET /recovery", "GET /fleet", "GET /costs", "GET /costs/daily", "GET /report",
   "PATCH /lessons/:id", "DELETE /lessons/:id",
+  // His OWN project's persona memory (agent-memory.ts) — never the fleet-wide one at /agents/:name/….
+  "GET /workspaces/:id/agents/:name/memory", "POST /workspaces/:id/agents/:name/memory", "PUT /workspaces/:id/agents/:name/memory",
+  "POST /workspaces/:id/agents/:name/stow", "GET /workspaces/:id/agents/:name/memory/report",
 ]);
 
 /** The workspace each kind of `:id` belongs to. undefined = not found / not ownable → refused. */
@@ -205,6 +208,8 @@ export function derivedWriteRefusal(req: express.Request): string | null {
  *  - the operator's OWN surfaces, which a model speaking as him would misuse: his chat with Robert
  *    (/agent*), the clipboard, capture, voice presence/trace, opening things on his screen, quick
  *    actions, thread routing, registering a device for push.
+ *  - a project's own persona memory: workspaces never mix, and he reads every one of them — what he
+ *    writes there would carry another project's facts in. That project's Robert keeps it (or its brief).
  * A new admin route is his by default — if it belongs to one of the groups above, add it here.
  */
 export const FLEET_OPERATOR_ONLY = new Set([
@@ -225,6 +230,7 @@ export const FLEET_OPERATOR_ONLY = new Set([
   "POST /open", "PUT /desk/quick-actions", "POST /thread/sticky", "PUT /onboarding",
   "POST /capture/open", "POST /capture/resolve", "DELETE /capture/routes/:key",
   "POST /speak", "POST /transcribe",
+  "POST /workspaces/:id/agents/:name/memory", "PUT /workspaces/:id/agents/:name/memory", "POST /workspaces/:id/agents/:name/stow",
 ]);
 /** Admin reads that are the operator's alone, even for the fleet-wide Robert (his clipboard contents, the kept clips of his voice). */
 export const FLEET_PRIVATE_READS = new Set(["GET /clipboard", "GET /voice/clips"]);

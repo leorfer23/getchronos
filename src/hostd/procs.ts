@@ -35,7 +35,9 @@ import { signalGroup } from "./fence.js";
 import { installMcCli, installMcSkill, syncAgentsMd } from "../agent-prep.js";
 import { ensureTrustedCwd } from "../claude-trust.js";
 import { sandboxAvailable, sandboxWrap, workspaceSandboxAllow } from "../sandbox.js";
+import { appendPromptToFile } from "../prompt-file.js";
 import { niceWrap } from "../machine.js";
+import { ensureOwnLandingDir } from "../landing-dir.js";
 import { withRuntimePath } from "../gates.js";
 import type { AgentBackend } from "../backends/types.js";
 import type { Job } from "../types.js";
@@ -211,7 +213,11 @@ export class HostProcs {
       if (!isDir(spec.cwd)) throw new Error(`working directory gone: ${spec.cwd} (worktree pruned?) — re-dispatch the ticket to rebuild it`);
       if (!insideCheckouts(spec.cwd, r.checkouts)) throw new Error(`${spec.cwd} is not a checkout or a worktree on this host`);
       cwd = spec.cwd;
-    } else cwd = r.repoPath ?? r.wsRepoPaths[0] ?? this.home;
+    } else {
+      // No repo and no checkout of the workspace here: its own landing folder under this host's home
+      // (landing-dir.ts), never the home itself. A workspace-less run is the operator's own.
+      cwd = r.repoPath ?? r.wsRepoPaths[0] ?? (spec.workspace ? ensureOwnLandingDir(spec.workspace.id, path.join(this.home, ".mc", "landing")) : this.home);
+    }
 
     // Brain-only files the run reads (the ticket markdown): into this checkout's gitignored `.mc/`.
     for (const f of spec.files ?? []) {
@@ -250,7 +256,9 @@ export class HostProcs {
     }
 
     const allowSecrets = workspaceSandboxAllow(JSON.stringify(spec.sandbox.allow ?? []));
-    const wrapped = sandboxWrap(spec.sandbox.mode, cwd, addDirs, profileDir, r.denyDirs, backend.bin(), args, egress.locked, wt.readonly, allowSecrets);
+    // The standing system text as a file only this run may read, never in its command line (prompt-file.ts).
+    const prompt = appendPromptToFile(args, { scope: spec.workspace?.id ?? null });
+    const wrapped = sandboxWrap(spec.sandbox.mode, cwd, addDirs, profileDir, r.denyDirs, backend.bin(), prompt.args, egress.locked, wt.readonly, allowSecrets);
     const { cmd, cmdArgs } = niceWrap(wrapped.cmd, wrapped.cmdArgs, spec.nice);
     const base = hostBaseEnv(this.home);
     const env: Record<string, string> = {
@@ -265,11 +273,12 @@ export class HostProcs {
     };
 
     const child = spawn(cmd, cmdArgs, { cwd, env, stdio: [spec.steer ? "pipe" : "ignore", "pipe", "pipe"] });
+    child.once("close", prompt.cleanup);
     // Node reports a spawn failure (ENOENT, EACCES) on the next tick as 'error': wait for one or the
     // other, so the brain gets the reason as the spawn's answer instead of a run that never speaks.
     await new Promise<void>((resolve, reject) => {
       child.once("spawn", () => resolve());
-      child.once("error", reject);
+      child.once("error", (e) => { prompt.cleanup(); reject(e); });
     });
     child.on("error", (e) => console.warn(`[host] run ${spec.run_id.slice(0, 8)}: ${e?.message ?? e}`));
     // An EPIPE on a steer write (the child died mid-message) must not take the host process down.

@@ -4,6 +4,7 @@ import path from "node:path";
 import { CONFIG } from "./config.js";
 import { resolveTicketsDir } from "./repo-root.js";
 import { defaultClaudeDir, isDefaultClaudeDir, ownClaudeConfig, ownCodexHome } from "./parity-env.js";
+import { promptFilesIn, promptRoots } from "./prompt-file.js";
 
 export type SandboxMode = "off" | "guard" | "strict";
 
@@ -284,7 +285,33 @@ export type ProfileOpts = {
    * home there. Absent = the profile it runs on decides, which never widens anything.
    */
   pinnedDir?: string | null;
+  /**
+   * The appended-prompt files this spawn may read (prompt-file.ts): the root holding every spawn's is
+   * denied, these exact files re-allowed. sandboxWrap fills it from the argv it wraps.
+   */
+  promptFiles?: string[];
 };
+
+/**
+ * Every spawn's appended system prompt lives under one root (prompt-file.ts): denied to every sandboxed
+ * agent, read and write, after every re-grant — a cwd of $HOME or a workspace's sandbox_allow included —
+ * and then exactly this spawn's own file(s) allowed back for reading. Nobody reads another agent's brief.
+ */
+function promptRules(own: string[] = []): string[] {
+  const roots = promptRoots();
+  // Resolving the file's path (realpath(3)) stats each folder on the way — those folders' metadata
+  // only, never a listing of them, so it names no other agent's file (as claudeHomeWall does).
+  const parents = [...new Set(own.flatMap((f) => {
+    const out: string[] = [];
+    for (let d = path.dirname(f); roots.some((r) => d === r || inside(d, r)); d = path.dirname(d)) out.push(d);
+    return out;
+  }))];
+  return [
+    rule("deny", "file-read* file-write*", roots),
+    parents.length ? `(allow file-read-metadata ${parents.map((d) => `(literal ${q(d)})`).join(" ")})` : "",
+    own.length ? `(allow file-read* ${own.map((f) => `(literal ${q(f)})`).join(" ")})` : "",
+  ];
+}
 
 // Build an SBPL profile string for a job, or null for passthrough (off / unsupported platform).
 export function buildProfile(
@@ -370,6 +397,7 @@ export function buildProfile(
       // without ~/.config/gcloud — without opening that store to every other workspace on the Mac.
       rule("allow", "file-read*", allowSecrets),
       rule("allow", "file-write*", allowSecrets),
+      ...promptRules(ro.promptFiles),
       ...seal,
       ...(lockEgress ? EGRESS_LOCK : []),
     ].filter(Boolean).join("\n");
@@ -416,6 +444,7 @@ export function buildProfile(
     // use a credential store at all, however explicitly it was trusted with one.
     rule("allow", "file-read*", allowSecrets),
     rule("allow", "file-write*", allowSecrets),
+    ...promptRules(ro.promptFiles),
     ...seal,
     ...(lockEgress ? EGRESS_LOCK : []),
   ].filter(Boolean).join("\n");
@@ -435,7 +464,8 @@ export function sandboxWrap(
   allowSecrets: string[] = [],
   ro: ProfileOpts = {}
 ): { cmd: string; cmdArgs: string[]; profile: string | null } {
-  const profile = buildProfile(mode, cwd, addDirs, configDir, denyDirs, lockEgress, readonlyDirs, allowSecrets, ro);
+  // The prompt file(s) its own argv names (prompt-file.ts) are the only ones under that root it may read.
+  const profile = buildProfile(mode, cwd, addDirs, configDir, denyDirs, lockEgress, readonlyDirs, allowSecrets, { ...ro, promptFiles: [...(ro.promptFiles ?? []), ...promptFilesIn(args)] });
   if (!profile) {
     if (mode !== "off" && !sandboxAvailable())
       console.warn(`[sandbox] '${mode}' requested but sandbox-exec unavailable — running unsandboxed`);

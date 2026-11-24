@@ -3,7 +3,7 @@ import { db } from "./db.js";
 import { now } from "./util.js";
 import { searchIndex } from "./search.js";
 import { CONFIG } from "../config.js";
-import { sanitizeCwd, sanitizeAddDirs, clampSandbox } from "../spawn-guard.js";
+import { sanitizeCwd, sanitizeAddDirs, clampSandbox, isHomeDir, workspaceLandingDir } from "../spawn-guard.js";
 import type { Job, NewJob } from "../types.js";
 
 export const jobs = {
@@ -30,7 +30,16 @@ export const jobs = {
     // cannot be checked against the brain's disk, and the host holds it to its own checkouts instead
     // (hostd/procs.ts). Its add-dirs are resolved there too, so none are stored.
     const remote = !!j.host_id && j.host_id !== "local";
-    const cwd = remote ? String(j.cwd ?? "") : sanitizeCwd(j.cwd, j.workspace_id) ?? process.env.HOME ?? ".";
+    // A workspace's repo-less job lands in that workspace's landing dir, never $HOME (spawn-guard.ts
+    // workspaceLandingDir). A workspace-less job is the operator's own and keeps his home.
+    const asked = remote ? null : sanitizeCwd(j.cwd, j.workspace_id);
+    const cwd = remote
+      ? String(j.cwd ?? "")
+      : asked && !(j.workspace_id && isHomeDir(asked))
+        ? asked
+        : j.workspace_id
+          ? workspaceLandingDir(j.workspace_id)
+          : asked ?? process.env.HOME ?? ".";
     const addDirs = remote ? [] : sanitizeAddDirs(j.add_dirs, j.workspace_id);
     const sandbox = clampSandbox(j.sandbox, j.workspace_id);
     db.prepare(
