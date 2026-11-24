@@ -12,7 +12,8 @@ import { fileURLToPath } from "node:url";
 import { db, sessions, workspaces } from "./store.js";
 import { applyHook } from "./term-status.js";
 import { looksOffline, networkUp, reach, setNetProbe, waitForNetwork } from "./net-up.js";
-import { MAX_PER_TERMINAL, NETWORK_NUDGE, networkDeaths, nudgeNetworkDeaths, resetNetNudge } from "./net-nudge.js";
+import { AWAKE_FOR_MS, MAX_PER_TERMINAL, NETWORK_NUDGE, netNudgeOwns, networkDeaths, networkNudge, nudgeNetworkDeaths, resetNetNudge, stepOf } from "./net-nudge.js";
+import { signalsOf } from "./term-status.js";
 
 const MC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "scripts", "mc");
 // What Claude Code showed when the Mac woke into no network (2026-11-12), as `mc hook` relays it.
@@ -91,7 +92,8 @@ function liveTerm(extra: Record<string, unknown> = {}) {
 }
 const stub = () => {
   const sent: Array<{ id: string; text: string; by: string }> = [];
-  return { sent, send: ((id: string, req: any, by: string) => { sent.push({ id, text: req.text, by }); return null; }) as any, phase: () => "your_turn" };
+  // Awake since long before T: the Mac woke for real, not in a dark-wake blink (see the awake test).
+  return { sent, send: ((id: string, req: any, by: string) => { sent.push({ id, text: req.text, by }); return null; }) as any, phase: () => "your_turn", awakeSince: () => 0 };
 };
 
 test("a terminal whose turn died on the network is nudged once the network is back — once, with the same line", async () => {
@@ -101,8 +103,9 @@ test("a terminal whose turn died on the network is nudged once the network is ba
   const d = stub();
   assert.deepEqual(await nudgeNetworkDeaths(T, { ...d, netUp: async () => false }), [], "still offline: nothing typed");
   assert.deepEqual(await nudgeNetworkDeaths(T, { ...d, netUp: async () => true }), [id]);
-  assert.deepEqual(d.sent, [{ id, text: NETWORK_NUDGE, by: "net-nudge" }]);
-  assert.match(NETWORK_NUDGE, /never do it twice/);
+  assert.deepEqual(d.sent, [{ id, text: networkNudge({ goal: "fix the nightly job" }), by: "net-nudge" }]);
+  assert.match(d.sent[0].text, /^Your last turn died because the network was down \(or the Mac slept\): it is back now\. Your goal: fix the nightly job\./);
+  assert.match(d.sent[0].text, /never do it twice/);
   assert.deepEqual(await nudgeNetworkDeaths(T + 60_000, { ...d, netUp: async () => true }), [], "one nudge per dead turn");
 });
 
@@ -138,6 +141,41 @@ test("a flapping network cannot loop a terminal: at most MAX_PER_TERMINAL nudges
     await nudgeNetworkDeaths(at, { ...d, netUp: async () => true });
   }
   assert.equal(d.sent.length, MAX_PER_TERMINAL);
+});
+
+test("a dark wake is not a wake: no nudge until the Mac has been awake AWAKE_FOR_MS", async () => {
+  const id = liveTerm();
+  applyHook(id, { event: "stop", error: DIED }, T - 60_000);
+  const d = stub();
+  // The Mac woke 40s ago (a blink to check mail): a turn started now dies at the next sleep.
+  assert.deepEqual(await nudgeNetworkDeaths(T, { ...d, netUp: async () => true, awakeSince: () => T - 40_000 }), []);
+  assert.deepEqual(d.sent, []);
+  assert.deepEqual(networkDeaths(T).map((x) => x.session_id), [id], "still owed a nudge — nothing spent");
+  assert.deepEqual(await nudgeNetworkDeaths(T, { ...d, netUp: async () => true, awakeSince: () => T - AWAKE_FOR_MS }), [id]);
+});
+
+test("the nudge names the goal and the step it was on; without them it is the plain line", () => {
+  assert.equal(networkNudge({}), NETWORK_NUDGE);
+  assert.equal(networkNudge({ goal: "  ", step: null }), NETWORK_NUDGE);
+  const line = networkNudge({ goal: "ship the export", step: stepOf({ progress: { n: 3, of: 8, label: "write the CSV", at: 1 } }) });
+  assert.match(line, /Your goal: ship the export\. You were on step 3\/8 · write the CSV\. Pick up exactly where you left off/);
+  assert.equal(line.includes("\n"), false, "one line — sendInput would flatten it anyway");
+  assert.equal(stepOf({ progress: null }), null);
+});
+
+test("netNudgeOwns: the daemon resumes a network death first; Robert gets it once the nudge is spent or it is elsewhere", async () => {
+  const id = liveTerm();
+  applyHook(id, { event: "stop", error: DIED }, T - 60_000);
+  const s = sessions.get(id)!;
+  assert.equal(netNudgeOwns(s, signalsOf(id).turn), true, "not nudged yet: the daemon's");
+  assert.equal(netNudgeOwns({ ...s, host_id: "h_other" }, signalsOf(id).turn), false, "another computer's: no nudge comes, so it is Robert's");
+  assert.equal(netNudgeOwns(s, { state: "stopped", at: T, error: "rate_limit: slow down" }), false, "not the network");
+  const d = stub();
+  await nudgeNetworkDeaths(T, { ...d, netUp: async () => true });
+  assert.equal(netNudgeOwns(s, signalsOf(id).turn), false, "nudged for this very turn and still dead: the daemon is done with it");
+  applyHook(id, { event: "prompt" }, T + 1_000);
+  applyHook(id, { event: "stop", error: DIED }, T + 60_000);
+  assert.equal(netNudgeOwns(s, signalsOf(id).turn), true, "a new death: the daemon's again, under the cap");
 });
 
 test("mc hook relays StopFailure with the text the CLI showed, so the card and the nudge can read it", async () => {

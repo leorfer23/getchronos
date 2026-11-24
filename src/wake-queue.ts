@@ -22,13 +22,15 @@ import { CONFIG } from "./config.js";
 import { bus, type BusEvent } from "./bus.js";
 import { kv, robertRuns, robertWakes, tickets, type NewRobertRun, type RobertWake } from "./store.js";
 import type { TurnUsage } from "./usage-meter.js";
-import { sayUnprompted, withReported } from "./robert-outbox.js";
+import { sayUnprompted, withoutInaction, withReported } from "./robert-outbox.js";
 import type { RobertStep } from "./robert-steps.js";
 import { postToBoard, BOARD_WAKE_MAX_DEPTH } from "./board.js";
 import { notify } from "./telegram/api.js";
 import { askManagerWeb } from "./telegram/agent.js";
 import { OP_PREFIX } from "./operational-prefix.js";
 import { robertModelFor, wakePromptFor, wakesRobert, type RobertWakeEvent } from "./robert-wake.js";
+import { networkUp } from "./net-up.js";
+import { isUnreachableError } from "./manager-fallback.js";
 
 /** One Robert turn per subject per window — unchanged from the Map it replaces, table-backed now. */
 export const WAKE_DEBOUNCE_MS = 15 * 60_000;
@@ -45,16 +47,46 @@ export const TERMINAL_DRIVE_KEY = "term-drive:";
 export const SWEEP_KEY = "robert-sweep:";
 /** Key prefix of a follow-up Robert set on himself (src/robert-followups.ts): `followup:<continuation id>`. */
 export const FOLLOWUP_KEY = "followup:";
-/** What a sweep answers when nothing needs him. Acked, never posted — the Desk only hears real work. */
+/** What he answers when he took no action and nothing needs the operator. Acked, never posted. */
 export const QUIET_REPLY = "QUIET";
 /** Wakes that carry their own rules, QUIET included: a presence sweep, and a follow-up he set himself. */
 const ownRules = (key: string): boolean => key.startsWith(SWEEP_KEY) || key.startsWith(FOLLOWUP_KEY);
 /**
- * A turn made only of sweeps and follow-ups that came back QUIET: nothing to show anyone. Any other
- * wake in the batch (a stopped terminal, a question) is news, so the turn posts. Pure.
+ * A turn that came back QUIET: nothing to show anyone. Any wake may end that way — a stop he looked at
+ * and had nothing to do about, with nothing for the operator, is not news. The operator, 2026-11-24:
+ * every stop used to force a post, and the posts were narrations of what Robert had not done ("I left
+ * it open and typed nothing"), until the thread was unreadable. Pure.
  */
 export const quietSweep = (rows: Pick<RobertWake, "key">[], text: string): boolean =>
-  rows.length > 0 && rows.every((r) => ownRules(r.key)) && text.replace(/[`*.\s]/g, "").toUpperCase() === QUIET_REPLY;
+  rows.length > 0 && text.replace(/[`*.\s]/g, "").toUpperCase() === QUIET_REPLY;
+
+/**
+ * Is the network up? His turns need the model's API: a turn taken while it is down fails ("provider
+ * unreachable" — 73 of 107 failed wake turns, 2026-11-19→24), counts an attempt against the wake, and
+ * parks it after five. While it is down the wakes wait, unclaimed and uncounted.
+ *
+ * The drain reads what the network was last SEEN to be (`netUp`), never an await of its own: a pause
+ * before the claim would let a second drain, or a test's own step, slip in between. The tick looks
+ * again every 30s before it drains (refreshWakeNet), and a turn that fails as unreachable marks it down
+ * at once, so the other workspaces in the same pass wait instead of failing one after another.
+ */
+type NetCheck = () => Promise<boolean>;
+let netCheck: NetCheck = () => networkUp();
+let netUp = true;
+export function setWakeNetCheck(fn: NetCheck | null): void { netCheck = fn ?? (() => networkUp()); }
+/** Look at the network again — the tick does, before it drains. Returns what it saw. */
+export async function refreshWakeNet(): Promise<boolean> {
+  netUp = await netCheck().catch(() => true);
+  return netUp;
+}
+
+/**
+ * A queued wake that is no longer true (robert-drive.ts driveRowStale: the terminal ended or moved on
+ * while the wake waited). Registered by robert-drive at start — this module cannot import it back.
+ */
+type StaleCheck = (row: RobertWake) => boolean;
+let staleCheck: StaleCheck = () => false;
+export function setWakeStaleCheck(fn: StaleCheck | null): void { staleCheck = fn ?? (() => false); }
 /**
  * The last sweep of a workspace that found nothing to do: the fleet's shape it saw (robert-sweep.ts
  * workingSig) and when. A sweep over a fleet that has not moved since then would find nothing again,
@@ -223,14 +255,22 @@ export function wakeSection(row: RobertWake): string {
   try {
     say = row.payload ? ((JSON.parse(row.payload) as { say?: string }).say ?? null) : null;
   } catch {}
-  // A sweep or a follow-up carries its own rules, QUIET included; "post one or two lines" would contradict them.
+  // A sweep or a follow-up carries its own rules, QUIET included; a generic tail would contradict them.
   if (say && ownRules(row.key)) return `${OP_PREFIX}${say}${repeat}`;
   return (
     `${OP_PREFIX}${say ?? `something happened that needs a call: ${row.topic} (${row.key})`} the operator did NOT ask you ` +
-    `anything; you are being woken because this needs a call. Post ONE or TWO lines: what it is, and the call you ` +
-    `would make.${repeat}`
+    `anything; you are being woken because this may need a call. ${UNPROMPTED_TAIL}${repeat}`
   );
 }
+
+/**
+ * How a wake's reply is shaped (agents/_blocks/terminal-drive.md, WHAT YOU SAY UNPROMPTED): a log of
+ * what he did, one line each, plus what only the operator can do — never what he did not do.
+ */
+export const UNPROMPTED_TAIL =
+  `Reply with one line per action you took (\`unblocked <id8>: …\` · \`answered <id8>: …\` · \`closed <id8>: …\`) and one ` +
+  `\`needs you: <id8> — <the call>; I'd <recommendation>\` line per thing only the operator can do — nothing about what you ` +
+  `did not do. Took no action and nothing is his → reply exactly ${QUIET_REPLY}.`;
 
 /**
  * The whole queue as one prompt. A single wake is presented exactly as it was before the queue
@@ -240,9 +280,9 @@ export function batchPrompt(rows: RobertWake[]): string {
   const parts = rows.map(wakeSection);
   if (parts.length === 1) return parts[0];
   return (
-    `${OP_PREFIX}${parts.length} things queued up while you were busy (or while the daemon was down) and all of them ` +
-    `still need a call. Handle them ALL in this ONE reply, in the order below, one or two lines each, every line ` +
-    `naming its ticket. The rules inside each wake still apply.\n\n` +
+    `${OP_PREFIX}${parts.length} things queued up while you were busy (or while the daemon was down). Handle them ALL in ` +
+    `this ONE reply, in the order below: one line per action you took, one \`needs you:\` line per thing only the operator ` +
+    `can do — and exactly ${QUIET_REPLY} when none of them needed either. The rules inside each wake still apply.\n\n` +
     parts.map((p, i) => `── wake ${i + 1} of ${parts.length} ──\n${p}`).join("\n\n")
   );
 }
@@ -267,8 +307,10 @@ function ledger(rows: RobertWake[], wsId: string | null, startedMs: number, r: O
 
 const draining = new Set<string>();
 const parkedAnnounced = new Set<string>();
+/** Scopes whose "network down, wakes wait" line is already in the log for this outage. */
+const offlineSaid = new Set<string>();
 
-export type DrainOutcome = "busy" | "idle" | "drained" | "failed";
+export type DrainOutcome = "busy" | "idle" | "drained" | "failed" | "offline";
 
 /**
  * Drain one workspace's queue in ONE turn. The mutex is per scope, so two ticks (or a tick racing
@@ -280,8 +322,25 @@ export async function drainScope(scope: string, nowMs = Date.now()): Promise<Dra
   try {
     const queued = robertWakes.unackedForScope(scope);
     await surfaceParked(queued);
-    const rows = dueRows(queued, nowMs);
+    const due = dueRows(queued, nowMs);
+    if (!due.length) return "idle";
+    // A stop that moved on while its wake waited (ended, took an answer, typed into) is not news any
+    // more: off the queue without a turn (`ack`, not `ackIds` — nothing was handled).
+    const stale = new Set(due.filter((r) => { try { return staleCheck(r); } catch { return false; } }).map((r) => r.id));
+    if (stale.size) {
+      for (const id of stale) robertWakes.ack(id);
+      console.log(`[wake-queue] ${scope}: ${stale.size} stop wake(s) moved on before their turn — dropped, no turn`);
+    }
+    const rows = due.filter((r) => !stale.has(r.id));
     if (!rows.length) return "idle";
+    // No network, no turn: it would fail on the model's API, count an attempt and, after five, park the
+    // wake. They wait here unclaimed; the first drain after the network is back presents them.
+    if (!netUp) {
+      if (!offlineSaid.has(scope)) console.log(`[wake-queue] ${scope}: network down — ${rows.length} wake(s) wait for it`);
+      offlineSaid.add(scope);
+      return "offline";
+    }
+    offlineSaid.delete(scope);
     const wsId = wsOfScope(scope);
     const ids = rows.map((r) => r.id);
     const startedMs = Date.now();
@@ -306,18 +365,24 @@ export async function drainScope(scope: string, nowMs = Date.now()): Promise<Dra
       const { reply, steps, turn, engine, usage } = typeof out === "string" ? { reply: out, steps: undefined, turn: undefined, engine: undefined, usage: undefined } : out;
       const text = (reply || "").trim();
       said = { engine, usage, steps: steps?.length ?? 0, chars: text.length };
+      // What he did not do is never shown (robert-outbox.ts withoutInaction); words that were nothing
+      // else, from a turn that moved nothing, are as good as QUIET.
+      const shown = withoutInaction(text);
+      if (shown !== text) console.log(`[wake-queue] ${scope}: dropped narration of what he did not do (${text.length - shown.length} chars)`);
       // A turn that produced no words still happened; acking it is what keeps an empty reply from
       // re-presenting the same wakes every 30 seconds forever.
-      const quiet = quietSweep(rows, text);
+      const quiet = quietSweep(rows, text) || (!!text && !shown && !steps?.some((s) => s.kind === "act"));
       noteSweepOutcome(scope, rows, quiet, nowMs);
       if (quiet) console.log(`[robert-sweep] ${scope}: quiet`);
-      else if (text || steps?.length) poster({ body: text, ticket_id: rows.length === 1 ? rows[0].subject : null, workspace_id: wsId, steps, turn, engine, wakes: rows });
+      else if (shown || steps?.length) poster({ body: shown, ticket_id: rows.length === 1 ? rows[0].subject : null, workspace_id: wsId, steps, turn, engine, wakes: rows });
       robertWakes.ackIds(ids, WAKE_ATTEMPT_CAP);
-      ledger(rows, wsId, startedMs, { ...spent(model, said), outcome: quiet ? "quiet" : text || steps?.length ? "posted" : "empty" });
+      ledger(rows, wsId, startedMs, { ...spent(model, said), outcome: quiet ? "quiet" : shown || steps?.length ? "posted" : "empty" });
       return "drained";
     } catch (e: any) {
       ledger(rows, wsId, startedMs, { ...spent(model, said), outcome: "failed", error: String(e?.message ?? e) });
       robertWakes.fail(ids, String(e?.message ?? e));
+      // The API did not answer at all: the network is down until the next tick sees it back.
+      if (isUnreachableError(e)) netUp = false;
       console.warn(`[wake-queue] ${scope} turn failed, ${ids.length} wake(s) stay queued:`, e?.message ?? e);
       await surfaceParked(robertWakes.unackedForScope(scope));
       return "failed";
@@ -380,6 +445,8 @@ let busArmed = false;
 export function resetWakeQueueState(): void {
   draining.clear();
   parkedAnnounced.clear();
+  offlineSaid.clear();
+  netUp = true;
   busArmed = false;
 }
 
@@ -397,6 +464,7 @@ export function startWakeQueue(): void {
   touchWakeBeacon();
   const tick = async () => {
     touchWakeBeacon();
+    await refreshWakeNet();
     await drainAll();
   };
   setInterval(() => void tick().catch((e) => console.error("[wake-queue]", e)), WAKE_DRAIN_MS).unref?.();

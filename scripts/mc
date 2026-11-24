@@ -631,6 +631,8 @@ const HELP = `mc — Mission Control backlog CLI
                                      Tunnelblick yourself — the VPN is the whole Mac's
   mc vpn down                        drop your hold; the daemon turns it off a minute after the last
                                      hold ends (and never one the operator turned on by hand)
+  mc vpn up|down --for <id>          the same, held for another terminal of this workspace (Robert
+                                     unblocking one that stopped on the VPN); the hold ends with it
   mc vpn [status] [--json]           state, whether Chronos turned it on, who holds it
   mc voice traces [--limit N] [--json]   the last phone calls' traces: barge-ins, taps, and the mic
                                      levels measured while Robert spoke (operator only; no audio)
@@ -4847,7 +4849,16 @@ function askCap(question) {
           `${v.turns_off_at ? ` · turns off at ${at(v.turns_off_at)}` : ""} · ${held ? `held by ${held}` : "no holds"}`;
       };
       if (sub === "up" || sub === "down") {
-        const body = { workspace: ws, session_id: process.env.MC_SESSION || null, run_id: process.env.MC_RUN || null, label: opt.label && opt.label !== "true" ? opt.label : undefined };
+        // `--for <id>`: hold it for ANOTHER terminal of this workspace — Robert unblocking one that stopped
+        // on the VPN (src/robert-unblock.ts). The daemon checks the terminal is that workspace's.
+        let sessionId = process.env.MC_SESSION || null;
+        const forRef = opt.for && opt.for !== "true" ? String(opt.for) : null;
+        if (forRef) {
+          const s = (await req("GET", "/sessions?status=live", undefined, H)).find((x) => x.id === forRef || x.id.startsWith(forRef));
+          if (!s) die(`no live terminal matching ${forRef}`);
+          sessionId = s.id;
+        }
+        const body = { workspace: ws, session_id: sessionId, run_id: forRef ? null : process.env.MC_RUN || null, label: opt.label && opt.label !== "true" ? opt.label : undefined };
         if (sub === "up" && !opt.json) console.error("turning the VPN on if it is off — waits until it is up…");
         const out = await req("POST", "/vpn/" + sub, body, H);
         if (opt.json) return console.log(JSON.stringify(out, null, 2));
@@ -4865,7 +4876,7 @@ function askCap(question) {
         }
         return;
       }
-      die("mc vpn [status] | up | down  [--workspace <slug>] [--label x] [--json]");
+      die("mc vpn [status] | up | down  [--for <terminal id>] [--workspace <slug>] [--label x] [--json]");
     }
     // Services (SERVICES.md): always-on processes the daemon keeps running. Reading is open to the
     // workspace's own terminals; defining or switching one is the operator's (admin token).

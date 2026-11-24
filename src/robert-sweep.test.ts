@@ -92,12 +92,15 @@ test("sweepOnce: Robert off or the sweep off for a workspace skips it", () => {
   assert.deepEqual(sweepOnce(5), []);
 });
 
-test("quietSweep: only an all-sweep turn answering QUIET is silent", () => {
+test("quietSweep: a turn answering QUIET is silent, whatever woke him; anything he did is shown", () => {
   const sweep = [{ key: `${SWEEP_KEY}x` }];
   assert.equal(quietSweep(sweep, "QUIET"), true);
   assert.equal(quietSweep(sweep, "`QUIET`."), true);
   assert.equal(quietSweep(sweep, "Pushed 1a2b3c4d to open the PR."), false);
-  assert.equal(quietSweep([...sweep, { key: "term-drive:abc" }], "QUIET"), false, "a real stop in the batch is always shown");
+  // The operator, 2026-11-24: a stop he looked at and had nothing to do about is not news either.
+  assert.equal(quietSweep([...sweep, { key: "term-drive:abc" }], "QUIET"), true, "a stop with nothing done and nothing for him stays quiet");
+  assert.equal(quietSweep([{ key: "term-drive:abc" }], "unblocked abc12345: resumed after sleep"), false);
+  assert.equal(quietSweep([], "QUIET"), false, "no wakes, no turn to call quiet");
 });
 
 test("drainScope: a QUIET sweep is acked and never posted; a sweep that acted is posted", async () => {

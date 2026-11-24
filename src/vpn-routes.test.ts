@@ -153,3 +153,61 @@ test("the prompt line appears only for a workspace with a VPN", () => {
   assert.match(vpnMod.vpnPromptLine(workspaces.get(A.id)), /mc vpn up/);
   assert.equal(vpnMod.vpnPromptLine(workspaces.get(C.id)), "");
 });
+
+test("a project's Robert holds his workspace's VPN for one of its terminals (`mc vpn up --for`); another workspace's is not found", async () => {
+  const { robertToken } = await import("./authz.js");
+  const E = workspaces.create({ slug: `vpe-${t}`, name: "E", config_dir: "/tmp/vpe", vpn_config: { kind: "tunnelblick", name: "corp-e" } });
+  const sE = sessions.create({ cwd: "/tmp", title: "e", workspace_id: E.id } as any);
+  const asRobert = async (body: unknown) => {
+    const r = await fetch(base + "/vpn/up", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-mc-admin": robertToken(E.id, "rw", "wake") },
+      body: JSON.stringify(body),
+    });
+    return { status: r.status, json: (await r.json()) as any };
+  };
+  const up = await asRobert({ session_id: sE.id });
+  assert.equal(up.status, 200, JSON.stringify(up.json));
+  assert.deepEqual(up.json.holders.map((h: any) => h.id), [sE.id], "held for that terminal: the hold ends with it");
+  assert.equal(drivers.get("tunnelblick:corp-e")!.now, "up");
+  const cross = await asRobert({ session_id: sB.id });
+  assert.equal(cross.status, 404, "another workspace's terminal is not found — workspaces never mix");
+  assert.equal(drivers.get("tunnelblick:corp-b")?.now ?? "down", "down", "B's VPN was never touched");
+});
+
+test("mc vpn up --for <id8>: resolves the terminal, holds the VPN for it under the caller's own credential", async () => {
+  const { spawn } = await import("node:child_process");
+  const path = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const MC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "scripts", "mc");
+  const full = "ab12cd34-1111-2222-3333-444455556666";
+  const seen: Array<{ method: string; url: string; admin: string | undefined; body: any }> = [];
+  const srv = http.createServer((q, s) => {
+    let raw = "";
+    q.on("data", (c) => (raw += c));
+    q.on("end", () => {
+      seen.push({ method: q.method!, url: q.url!, admin: q.headers["x-mc-admin"] as string | undefined, body: raw ? JSON.parse(raw) : null });
+      s.setHeader("content-type", "application/json");
+      if (q.url!.startsWith("/api/sessions")) return s.end(JSON.stringify([{ id: "ffff0000-0000", status: "live" }, { id: full, status: "live" }]));
+      s.end(JSON.stringify({ workspace: "acme", vpn: "Tailscale", state: "up", holders: [{ kind: "session", id: full }] }));
+    });
+  });
+  await new Promise<void>((r) => srv.listen(0, "127.0.0.1", () => r()));
+  try {
+    const child = spawn(process.execPath, [MC, "vpn", "up", "--for", "ab12cd34"], {
+      env: { ...process.env, MC_API: `http://127.0.0.1:${(srv.address() as AddressInfo).port}/api`, MC_WORKSPACE_TOKEN: "", MC_SESSION: "", MC_RUN: "", CHRONOS_ADMIN_TOKEN: "", CHRONOS_ADMIN: "robert-cred-for-test" },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let out = "";
+    child.stdout.on("data", (c) => (out += c));
+    const code = await new Promise((r) => child.on("close", r));
+    assert.equal(code, 0, out);
+  } finally {
+    srv.close();
+  }
+  const post = seen.find((r) => r.method === "POST" && r.url === "/api/vpn/up");
+  assert.ok(post, JSON.stringify(seen));
+  assert.equal(post!.body.session_id, full, "the full id of the terminal named by its prefix");
+  assert.equal(post!.body.run_id, null);
+  assert.equal(post!.admin, "robert-cred-for-test", "his own credential — the daemon decides whether that terminal is his");
+});

@@ -20,7 +20,7 @@ const { startServer } = await import("./api.js");
 const { CONFIG } = await import("./config.js");
 const { robertToken } = await import("./authz.js");
 const { continuations, sessionPrs, sessions, workspaces } = await import("./store.js");
-const { autoCloseWord, closeRefusal, closeWhenDone, handoffWants, OPERATOR_TALKING_MS, remoteTreeStrands, shippedElsewhere, spawnAutoClose } = await import("./auto-close.js");
+const { autoCloseWord, closeRefusal, closeWhenDone, filedByChronos, handoffWants, OPERATOR_TALKING_MS, ownWords, remoteTreeStrands, shippedElsewhere, shippedLines, spawnAutoClose } = await import("./auto-close.js");
 const { closeJudgment, driveSay, reaches } = await import("./robert-drive.js");
 import type { Outcome } from "./types.js";
 
@@ -329,6 +329,22 @@ test("driveSay: an auto-close wake names the close command; a check-only one tel
     if (prev === undefined) delete process.env.CHRONOS_ROBERT_WATCH_ALL;
     else process.env.CHRONOS_ROBERT_WATCH_ALL = prev;
   }
+});
+
+test("shippedLines: only what the hand-off does not say yet, in the daemon's own recognisable shape", () => {
+  const url = "https://github.com/acme/app/pull/264";
+  const merged = { merged: true, deployed: false, by: "on GitHub" };
+  assert.deepEqual(shippedLines({ shipped: [] }, merged, url), ["merged #264 (on GitHub)"]);
+  assert.deepEqual(shippedLines({ shipped: ["merged #264"] }, merged, url), [], "it already says so");
+  assert.deepEqual(shippedLines({ shipped: [] }, { merged: true, deployed: true, by: "by terminal ab12cd34" }, url),
+    ["merged #264 (by terminal ab12cd34)", "deployed #264 (by terminal ab12cd34)"]);
+  assert.deepEqual(shippedLines({ shipped: [] }, { merged: false, deployed: false, by: null }, url), [], "nothing shipped: nothing to write");
+  for (const l of ["merged #264 (on GitHub)", "deployed #264 (by terminal ab12cd34, ef56ab78)"]) assert.equal(filedByChronos(l), true, l);
+  for (const l of ["merged #264", "deployed to production at 14:02", "merged it myself (on GitHub)"]) assert.equal(filedByChronos(l), false, l);
+  const o = { shipped: ["merged #264 (on GitHub)", "deployed"] };
+  assert.deepEqual(ownWords(o)!.shipped, ["deployed"], "the agent's own words, Chronos's lines out");
+  assert.equal(handoffWants(outcome({ ask: "merge", shipped: ["merged #264 (on GitHub)"] })), null, "the record answers the ask for the close guard");
+  assert.match(handoffWants(ownWords(outcome({ ask: "merge", shipped: ["merged #264 (on GitHub)"] })))!, /asks the operator to merge/, "its own words still ask");
 });
 
 // ── the routes ───────────────────────────────────────────────────────────────────────────────

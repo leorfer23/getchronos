@@ -52,6 +52,9 @@ const OPENED = "Opened a terminal";
 const OPENED_BLANK = "Opened a new terminal";
 const TOLD = "Told it";
 const PICKED = "Picked an option";
+/** `mc vpn up --for <id>`: he held a workspace's VPN for one of its terminals (robert-unblock.ts). robert-desk.ts logs it. */
+export const VPN_ON = "Turned the VPN on for it";
+export const VPN_OFF = "Let go of its VPN hold";
 
 /** One `describeTool` line (or a fallback notice) → a step. Null for noise that is not a move. */
 export function humanizeStep(desc: string, at: string = new Date().toISOString()): RobertStep | null {
@@ -100,6 +103,11 @@ export function humanizeStep(desc: string, at: string = new Date().toISOString()
       : step("🧠", `Checked ${verb}`, "read");
   }
   if (/^mc watch\b|^mc desk (?:watch|unwatch)\b/.test(cmd)) return step("👁", clip(cmd.replace(/^mc\s+/, ""), 80), "act");
+  // A terminal's VPN switched for it — a move that unblocks, not a look (the generic branch would call `up` a read).
+  if ((m = /^mc vpn (up|down)\b(.*)$/.exec(cmd))) {
+    const sid = new RegExp(`--for\\s+${ID}`).exec(m[2])?.[1] ?? null;
+    return m[1] === "up" ? step("🔐", VPN_ON, "act", sid) : step("🔓", VPN_OFF, "act", sid);
+  }
   if (/^mc\s/.test(cmd)) return step("▸", clip(cmd, 100), /\b(new|set|add|create|run|send|kill|done|close|answer|approve|merge)\b/.test(cmd) ? "act" : "read");
 
   // Straight to the API. Any mutation is a move; a GET is a look.

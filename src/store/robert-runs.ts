@@ -5,7 +5,7 @@ import { db } from "./db.js";
  * Robert's run ledger: one row per wake-queue turn (src/wake-queue.ts drainScope), so "how many wakes
  * yesterday, how many said nothing, what did they cost" has an answer. Written for every ending:
  *  - posted  — he said something or took steps
- *  - quiet   — a sweep that came back QUIET
+ *  - quiet   — a turn that came back QUIET (any wake may: nothing done, nothing for the operator)
  *  - empty   — no words, no steps
  *  - dropped — Robert is off for the workspace; the wakes were acked unasked
  *  - failed  — the turn threw (`error` keeps why, capped)

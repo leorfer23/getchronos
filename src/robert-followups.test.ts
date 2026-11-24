@@ -144,23 +144,24 @@ test("Robert switched off for the workspace when it comes due: no wake, the row 
   assert.equal(followUpWakes(), 0);
 });
 
-test("a follow-up that resolved itself ends QUIET and silent — any other wake in the batch still posts", async () => {
+test("a follow-up that resolved itself ends QUIET and silent — batched with a stop, QUIET is still silent", async () => {
   const f = await followUp("+10m");
   await sweep(NOW + 11 * MIN);
   const [row] = wakesFor(f.id);
-  assert.doesNotMatch(wakeSection(row), /Post ONE or TWO lines/, "its own rules, not the generic ones");
+  assert.doesNotMatch(wakeSection(row), /one line per action you took/, "its own rules, not the generic ones");
   await settle(NOW + 12 * MIN);
   assert.equal(asked.length, 1);
   assert.equal(posted.length, 0, "QUIET is acked, never posted");
   assert.equal(robertWakes.unacked().length, 0);
 
-  // A follow-up batched with a stopped terminal: the terminal is news, so QUIET does not swallow it.
+  // A follow-up batched with a stopped terminal: he looked at both, did nothing and nothing is the
+  // operator's — QUIET is the answer, and it is shown to nobody (2026-11-24: a stop is not news by itself).
   robertWakes.enqueue({ topic: "session.idle", key: "term-drive:abc:idle", workspace_id: ws.id, payload: { say: "terminal abc stopped" } });
   await followUp("+15m");
   await sweep(NOW + 16 * MIN);
   await settle(NOW + 17 * MIN);
   assert.equal(asked.length, 2, "one turn for both");
-  assert.deepEqual(posted, ["QUIET"]);
+  assert.deepEqual(posted, []);
   assert.equal(robertWakes.unacked().length, 0);
 
   // And a follow-up that needed something posts what he did.
