@@ -20,6 +20,7 @@ import { REPO_ROOT } from "../repo-root.js";
 import { PROTOCOL_VERSION, type CheckoutInfo, type CliInfo, type GhAuthInfo, type Hello, type HostInstall, type HostVitals, type Inventory, type ProfileInfo } from "../hostlink/wire.js";
 import { checkNode } from "../../bin/host-core.mjs";
 import { commitOf, defaultRunner, detectInstall, type Runner } from "./update.js";
+import { mcpReach } from "../mcp-reach.js";
 
 /** The CLIs a host may be asked to run, plus the two every ship pipeline needs. */
 export const CLI_NAMES = ["claude", "cursor-agent", "grok", "opencode", "gh", "git"] as const;
@@ -262,8 +263,40 @@ export function ghDirsToProbe(fromBrain: Array<{ dir: string; workspaces: string
 
 /** Everything that can drift between hellos, freshly looked at (profiles re-discovered). */
 export async function collectInventory(ghDirs?: Array<{ dir: string; workspaces: string[] }> | null): Promise<Inventory> {
-  const [clis, profs, checkouts, gh] = await Promise.all([probeClis(), profilesWithAuth(), scanCheckouts(), ghAuth(ghDirsToProbe(ghDirs))]);
+  const [clis, profs, checkouts, gh] = await Promise.all([probeClis(), profilesWithAuth().then((p) => withMcp(p)), scanCheckouts(), ghAuth(ghDirsToProbe(ghDirs))]);
   return { clis, profiles: profs, checkouts, gh };
+}
+
+/** How long one profile's MCP answer stands (CHRONOS_HOST_MCP_TTL_MS): it asks each HTTP server over the network. */
+export const MCP_REACH_TTL_MS = Number(process.env.CHRONOS_HOST_MCP_TTL_MS) > 0 ? Number(process.env.CHRONOS_HOST_MCP_TTL_MS) : 15 * 60_000;
+const mcpCache = new Map<string, { at: number; servers: Awaited<ReturnType<typeof mcpReach>> }>();
+
+/**
+ * Each existing profile with the MCP servers it can use here (mcp-reach.ts), for placement's "the
+ * brain's tools" check. One answer per profile stands MCP_REACH_TTL_MS; a profile with no answer (no
+ * claude on PATH) goes without, which the brain reads as "cannot compare".
+ */
+export async function withMcp(
+  list: ProfileInfo[],
+  o: { run?: Runner; claudeBin?: string | null; now?: number; ttlMs?: number } = {},
+): Promise<ProfileInfo[]> {
+  // Tests never ask the operator's real profiles: no answer unless a test hands in its own claude.
+  const bin = o.claudeBin === undefined ? (process.env.CHRONOS_TEST ? null : which("claude")) : o.claudeBin;
+  const now = o.now ?? Date.now();
+  const ttl = o.ttlMs ?? MCP_REACH_TTL_MS;
+  return Promise.all(list.map(async (p): Promise<ProfileInfo> => {
+    if (!p.exists || !bin) return p;
+    let c = mcpCache.get(p.dir);
+    if (!c || now - c.at > ttl) {
+      c = { at: now, servers: await mcpReach(p.dir, { run: o.run, claudeBin: bin }).catch(() => null) };
+      mcpCache.set(p.dir, c);
+    }
+    return c.servers ? { ...p, mcp: c.servers } : p;
+  }));
+}
+/** Tests: forget every cached answer. */
+export function resetMcpCache(): void {
+  mcpCache.clear();
 }
 
 /**
@@ -326,7 +359,7 @@ export function hostBuild(): Promise<{ commit: string | null; install: HostInsta
 }
 
 export async function buildHello(hostId: string, name = os.hostname().replace(/\.local$/, "")): Promise<Hello> {
-  const [clis, profs, checkouts, build] = await Promise.all([probeClis(), profilesWithAuth(), scanCheckouts(), hostBuild()]);
+  const [clis, profs, checkouts, build] = await Promise.all([probeClis(), profilesWithAuth().then((p) => withMcp(p)), scanCheckouts(), hostBuild()]);
   return {
     t: "hello",
     proto: PROTOCOL_VERSION,

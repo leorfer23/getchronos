@@ -180,7 +180,16 @@ export type ProfileInfo = {
    * an older brain ignores it.
    */
   expires_at?: string | null;
+  /**
+   * The MCP servers this profile carries and whether each works here (src/mcp-reach.ts). Placement
+   * gives a workspace's new terminals to a host only if it has every server working that the brain has
+   * — unless no computer with the full set has room. Absent = an older host: placement cannot compare,
+   * and prefers a computer it can. Additive: an older brain ignores it.
+   */
+  mcp?: McpServerReach[];
 };
+/** One MCP server of a profile, as mcp-reach.ts found it: `ok` = usable by a terminal there. */
+export type McpServerReach = { name: string; ok: boolean; status: "connected" | "needs_auth" | "failed" | "configured" | "unknown" };
 /**
  * Protocol 1.5: `gh auth status` for one GH_CONFIG_DIR a workspace uses on this host (the brain sends
  * the dirs in `policy.gh_dirs`; "default" = no GH_CONFIG_DIR). Shown in the checklist, never a reason

@@ -350,6 +350,16 @@ An agent on m2 that says "open http://localhost:5173" is pointing the operator a
    report power in their vitals (protocol 1.7, `pmset -g ps`). Admission still decides who has room,
    and the operator's own terminals are placed on headroom alone. `CHRONOS_PLACEMENT_PREFER_POWER=off`
    switches the preference off.
+   **The brain's tools:** a claude terminal goes to a host only if every MCP server working on the
+   brain for that workspace's profile also works there (`src/mcp-reach.ts`). Each side asks the
+   profile's own HTTP servers with `claude mcp get <name>` (a stdio server counts when configured, so
+   nothing is started to check it); hosts report it per profile in hello and inventory pushes (cached
+   15 min, `CHRONOS_HOST_MCP_TTL_MS`), the brain caches its own answer 15 min. Chronos's own `fff` and
+   the workspace's `desk.mcp_deny` servers do not count; claude.ai connectors are left out on both sides.
+   A host short of one ("missing atlassian (not logged in) that the brain has"), or too old to report,
+   takes the terminal only when no computer with the full set has room — never refused for it, and
+   sticky or pinned opens never move for it. Off per workspace: setting `placement.same_tools`
+   (`CHRONOS_PLACEMENT_SAME_TOOLS=0`).
 5. **Nobody has room:** an operator open goes to the best eligible host anyway (the operator is
    never refused, as today). An agent open is refused with every host's reason ("m2: load 3.1/core;
    m5: offline; local: pressure warning + swap 93%").

@@ -91,6 +91,9 @@ export function skillOverrides(names: string[], full: string[]): Record<string, 
   return Object.fromEntries(names.filter((n) => !keep.has(n)).map((n) => [n, "name-only" as const]));
 }
 
+/** Server names this workspace's claude terminals never load (`desk.mcp_deny`). */
+export const deskMcpDeny = (workspaceId: string | null | undefined): string[] => setting<string[]>("desk.mcp_deny", workspaceId ?? null) ?? [];
+
 /** Extra argv for a claude Desk terminal: one `--settings` carrying the skill listing and the MCP denylist. */
 export function leanClaudeArgs(configDir: string, workspaceId: string | null): string[] {
   const settings: Record<string, unknown> = {};
