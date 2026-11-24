@@ -69,9 +69,12 @@ import { wipeClips } from "./voice-clips.js";
 import { startTerminalFailover } from "./terminal-failover.js";
 import { startWorklog } from "./worklog.js";
 import { startCloudReconcile } from "./cloud-reconcile.js";
-import { searchIndex } from "./store.js";
+import { searchIndex, sessions } from "./store.js";
 import { installSessionSearchHooks } from "./session-search.js";
-import { startHostLink } from "./hostlink/brain-link.js";
+import { brainLink, startHostLink } from "./hostlink/brain-link.js";
+import { startHostStatusPush } from "./host-status-push.js";
+import { bus, type BusEvent } from "./bus.js";
+import { LOCAL_HOST_ID } from "./store/hosts.js";
 import { dropInheritedClaudeHome, prepareClaudeHome } from "./parity-env.js";
 import { sweepPromptFiles } from "./prompt-file.js";
 
@@ -186,6 +189,21 @@ void startTerminals();
 // Terminals on other computers (HOSTS.md phase 3): re-attached when their host says hello, never
 // reaped or revived at boot like local ones — they did not die with this daemon.
 startRemoteTerminals();
+// …and each of those computers hears what its own terminals are doing (protocol 1.8), for its screen.
+startHostStatusPush({
+  hostOf: (id) => sessions.get(id)?.host_id ?? null,
+  liveOn: (h) => sessions.list({ status: "live" }).filter((s) => s.host_id === h).map((s) => s.id),
+  statusOf: (id) => statusOf(id),
+  isOnline: (h) => brainLink().isOnline(h),
+  send: (h, f) => brainLink().sendControl(h, f),
+  onStatus: (cb) => {
+    const on = (e: BusEvent) => { if (e.topic === "session.status") cb(e.session_id, e.status); };
+    bus.on("event", on);
+    return () => { bus.off("event", on); };
+  },
+  onHostOnline: (cb) => brainLink().onHostOnline((info) => cb(info.host_id)),
+  localHostId: LOCAL_HOST_ID,
+});
 // …and when one of those computers stays gone past the grace, its terminals move to one that is here.
 startHostFailover();
 // Headless runs on other computers (phase 5): egress records from host proxies, and a removed host's

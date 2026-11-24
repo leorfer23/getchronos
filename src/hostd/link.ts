@@ -172,6 +172,8 @@ export class HostLink extends EventEmitter {
         procCh(f.ch) ? pr!.attach(f.ch, f.seq, f.session_id) : t?.attach(f.ch, f.seq, f.transcript_offset, f.session_id),
       release: (f: Extract<BrainToHost, { t: "release" }>) => (procCh(f.ch) ? pr!.release(f.ch) : t?.release(f.ch)),
       policy: (f) => this.emit("policy", f),
+      // 1.8: what one of our terminals is doing, for the menu bar's wallpaper (index.ts keeps it in TermLooks).
+      term_status: (f) => this.emit("term_status", f),
       // Phase 6: index.ts runs update.ts and answers with update_status frames via sendControl().
       update: (f) => this.emit("update", f),
       error: (f) => { console.warn(`[host] brain says ${f.code}: ${f.message}`); this.lastError = `${f.code}: ${f.message}`; this.brainSaid = String(f.message ?? "").slice(0, 300) || null; },

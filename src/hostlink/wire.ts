@@ -19,7 +19,7 @@
  * and accepts any minor (a newer minor only adds optional fields or frame kinds the other side
  * ignores). Bump major only when an existing frame changes meaning.
  */
-export const PROTOCOL_VERSION = "1.7";
+export const PROTOCOL_VERSION = "1.8";
 // 1.1 (phase 3): hello.live[] carries `exit`/`transcript_offset`; `transcript` carries `offset`/`reset`;
 // brain → host `attach` and `release`. All additive: a 1.0 peer ignores what it does not know.
 // 1.2 (phase 4): vitals carry `ncpu`/`load1`/`swapUsedMb`/`swapTotalMb` (the brain runs the governor's
@@ -40,6 +40,9 @@ export const PROTOCOL_VERSION = "1.7";
 // answers `salvage` "unknown op" and gets a plain kill, as before.
 // 1.7: vitals carry `power` (on AC, battery %, or no battery). Placement prefers a computer on steady
 // power for background work; an older host reports none and is placed as before (power unknown).
+// 1.8: brain → host `term_status` — what each terminal running ON that host is doing (term-status.ts:
+// phase + one line), so the host's own screen can say it (the menu bar's wallpaper, HOSTS.md → Menu
+// bar). Never sent for a terminal on another computer. An older host drops the frame unread.
 
 /** Binary data frame header: magic(1) kind(1) ch(u32) seq(u64). */
 export const DATA_HEADER_BYTES = 14;
@@ -313,11 +316,21 @@ export type BrainToHost =
   | { t: "attach"; ch: number; seq: number; transcript_offset: number; session_id?: string }
   /** The brain has processed this channel's exit: the host may forget it. */
   | { t: "release"; ch: number }
+  /** 1.8: one of this host's terminals, as the brain resolved it (`phase` "ended" = forget it). */
+  | TermStatusFrame
   | { t: "ping"; n: number }
   | { t: "pong"; n: number }
   | { t: "error"; code: string; message: string; id?: string }
   | UpdateFrame
   | ProcBrainToHost;
+
+/**
+ * brain → host (1.8): what one terminal on that host is doing — term-status.ts's phase, its chip word,
+ * the one line under the title (clipped, never a raw tool call) and whether it needs the operator.
+ * Keyed by session id, which the host already holds for the channel. No workspace, no title.
+ */
+export type TermStatusFrame = { t: "term_status"; session_id: string; phase: string; word: string; line: string; needs_you: boolean; since: number };
+export const TERM_STATUS_LINE_MAX = 160;
 
 // ── phase 6: version + update ──
 /**

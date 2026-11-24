@@ -6,7 +6,9 @@
  * reach it can already read the host's own logs. That is exactly why it is built from an allowlist
  * of fields here instead of serialising internal objects: no token, no env, no workspace, no title —
  * some hosts belong to one employer and the operator does not want other clients' names on them,
- * even in a menu. A repo FOLDER name is the most a work item says about what it is.
+ * even in a menu. A repo FOLDER name says which checkout; since protocol 1.8 a terminal also carries
+ * what the brain says it is doing (phase + one line, TermLooks below) — sent only for terminals that
+ * run on THIS host, so it describes work whose code is already here, never another computer's.
  *
  * The same module holds the port discovery the Swift item mirrors (mcPortCandidates, secretsPort),
  * so the one rule is tested in TypeScript and the Swift copy stays a few trivially-checked lines.
@@ -31,7 +33,62 @@ export type WorkSource = {
   lastOut: number;
   /** Stopped by the fence (fence.ts) until the brain takes it back. */
   frozen?: boolean;
+  /** What the brain says this terminal is doing (protocol 1.8); absent for runs and older brains. */
+  look?: TermLook | null;
 };
+
+/** One terminal as the brain resolved it (term-status.ts), as far as this host keeps it. */
+export type TermLook = { phase: string; word: string; line: string; needs_you: boolean; since: number };
+
+const LINE_MAX = 160;
+const clean = (v: unknown, max: number) =>
+  typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, max) : "";
+
+/**
+ * The brain's `term_status` frames (wire.ts TermStatusFrame), by session id. Bounded and validated:
+ * the frame comes over an authenticated link, but this text ends up on the screen and in a loopback
+ * endpoint, so only the allowlisted fields are kept, control characters go and the line is clipped.
+ * Phase "ended" forgets the terminal; prune() drops looks whose terminal is no longer running here.
+ */
+export class TermLooks {
+  private readonly m = new Map<string, TermLook>();
+  /** When each look arrived: a frame can beat its terminal's spawn here, so prune() spares a fresh one. */
+  private readonly at = new Map<string, number>();
+  constructor(private readonly max = 200, private readonly graceMs = 60_000) {}
+
+  set(f: unknown, now = Date.now()): boolean {
+    if (!f || typeof f !== "object") return false;
+    const o = f as Record<string, unknown>;
+    const id = typeof o.session_id === "string" ? o.session_id : "";
+    const phase = typeof o.phase === "string" && /^[a-z_]{1,20}$/.test(o.phase) ? o.phase : "";
+    if (!id || id.length > 100 || !phase) return false;
+    this.m.delete(id);
+    this.at.delete(id);
+    if (phase === "ended") return true;
+    this.m.set(id, {
+      phase,
+      word: clean(o.word, 24) || phase.replace(/_/g, " "),
+      line: clean(o.line, LINE_MAX),
+      needs_you: o.needs_you === true,
+      since: typeof o.since === "number" && Number.isFinite(o.since) ? o.since : now,
+    });
+    this.at.set(id, now);
+    while (this.m.size > this.max) this.forget(this.m.keys().next().value as string);
+    return true;
+  }
+
+  get(id: string): TermLook | null { return this.m.get(id) ?? null; }
+
+  /** Drop the looks of terminals no longer running here — once past the grace, see `at`. */
+  prune(live: Iterable<string>, now = Date.now()): void {
+    const keep = new Set(live);
+    for (const id of [...this.m.keys()]) if (!keep.has(id) && now - (this.at.get(id) ?? 0) > this.graceMs) this.forget(id);
+  }
+
+  private forget(id: string): void { this.m.delete(id); this.at.delete(id); }
+
+  get size(): number { return this.m.size; }
+}
 
 export type WorkItem = {
   kind: "terminal" | "run";
@@ -45,6 +102,14 @@ export type WorkItem = {
   active: boolean;
   /** Stopped by the fence: the brain has not been heard for too long (or refused this host). */
   frozen: boolean;
+  /** The brain's phase for this terminal (term-status.ts: working, waiting, decide, …); null = not known here. */
+  phase: string | null;
+  /** The phase as the Desk's chip says it ("your turn"); null with phase. */
+  word: string | null;
+  /** The one line under the Desk card's title — what it is doing or asking; null with phase. */
+  line: string | null;
+  /** It waits on the operator (blocked / decide, or its last turn asked something). */
+  needs_you: boolean;
 };
 
 export type LinkView = "online" | "reconnecting" | "offline";
@@ -119,6 +184,10 @@ export function workItem(w: WorkSource, now = Date.now(), home?: string, activeM
     last_output_at: w.lastOut,
     active: !w.frozen && now - w.lastOut < activeMs,
     frozen: !!w.frozen,
+    phase: w.look?.phase ?? null,
+    word: w.look?.word ?? null,
+    line: w.look ? w.look.line || null : null,
+    needs_you: !!w.look?.needs_you,
   };
 }
 
@@ -134,11 +203,11 @@ export function buildStatus(src: {
 }, now = Date.now()): HostStatus {
   const link = linkView(src.link.state);
   const lastError = redact(src.link.lastError);
-  // Active first (what the operator is looking for), then oldest first — a stable order, so rows do
-  // not jump around between two opens of the menu.
+  // What needs the operator first, then active (what they are looking for), then oldest first — a
+  // stable order, so rows do not jump around between two opens of the menu.
   const work = src.work
     .map((w) => workItem(w, now, src.home))
-    .sort((a, b) => Number(b.active) - Number(a.active) || a.started_at - b.started_at);
+    .sort((a, b) => Number(b.needs_you) - Number(a.needs_you) || Number(b.active) - Number(a.active) || a.started_at - b.started_at);
   return {
     host_id: src.hostId,
     name: src.name,

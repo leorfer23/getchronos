@@ -716,9 +716,39 @@ It reads only `GET http://127.0.0.1:<port>/__host/status`, every 3 s, at the por
 (`CHRONOS_HOST_MC_PORT` from `.secrets` — the one key it reads there — else 7777, then 7787–7796,
 accepting only a reply with a `host_id`). That endpoint is loopback-only and unauthenticated, so it is
 built from an allowlist (`src/hostd/status.ts`): link state + reason, name, version/commit, and per item
-kind, short id, **repo folder**, backend, started / last output, active. Never a token, an env var, a
-workspace or a title; a worktree reports its repo folder, not its branch (a ticket key carries the
+kind, short id, **repo folder**, backend, started / last output, active — and, for a terminal, what the
+brain says it is doing: `phase`, `word`, `line`, `needs_you` (protocol 1.8, below). Never a token, an env
+var, a workspace or a title; a worktree reports its repo folder, not its branch (a ticket key carries the
 workspace prefix), and error text loses URL userinfo and query strings.
+
+#### Wallpaper
+
+Menu → **Wallpaper** shows the same status full screen, as the desktop itself: a borderless window at the
+desktop's level (above the picture, below the icons and every app), on every Space, click-through, taking
+no focus — so a host on the desk says what it is doing whenever nothing covers it, without the Desk open
+there. One row per terminal and run: a dot in the Desk's phase colour, the repo folder, the phase word,
+the terminal's one line ("Running the full test suite — 3/5", "Merge now or wait for the e2e fix?") and
+how long it has run; what needs the operator first, then working, waiting, review/your turn, idle. The
+header is the mark, the computer's name and the counts; a link that is down shows its reason in amber.
+
+- **Switch:** the file `~/.chronos-host/wallpaper` (the menu item writes and removes it; `touch` it over
+  SSH and the item picks it up within 3 s). Off by default.
+- **Cost:** drawn natively from the menu's own 3 s poll, redrawn only when what it shows changes (about once
+  a minute when nothing moves); working dots blink once a second as a discrete toggle. Measured on a
+  2560×1440 display: the item ~0–0.5 % CPU; the window server unchanged within noise (14.0 % → 14.4 %).
+  A continuous Core Animation pulse was tried first and cost the window server ~40 % of a core — never
+  animate this window continuously.
+- **Never keeps the display awake:** display sleep, the screen saver and the lock stay the Mac's own (an
+  employer's MDM may require them).
+- **Check without a screen:** `chronos-hostbar --wall-png <file> [WxH]` polls once and writes the wall as a PNG.
+
+Where the line comes from: the brain resolves each terminal's phase and line once (`src/term-status.ts`)
+and `src/host-status-push.ts` forwards every change as a `term_status` frame (protocol 1.8) **to the host
+the terminal runs on, and to no other** — a host never hears about another computer's terminal, so a
+client's work never reaches another client's Mac. A host's hello gets the current status of every terminal
+it runs. The host keeps them in `TermLooks` (validated, control characters stripped, line clipped to 160,
+bounded, dropped once the terminal is gone). An older host drops the frame unread; an older brain never
+sends it, and the wall then shows the backend and whether output is flowing, as the menu always did.
 
 #### On the brain: the whole fleet
 
