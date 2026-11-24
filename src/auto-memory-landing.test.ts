@@ -128,3 +128,18 @@ test("a workspace's own folder is a valid cwd for it, and walled off from every 
   assert.ok(!denyB.includes(ownLandingDir(b.id)), "never its own");
   assert.ok(!workspaces.isolationDenyDirs(a.id).includes(ownLandingDir(a.id)));
 });
+
+test("the draft outbox's send process (a direct claude spawn) carries it too, over the workspace's own vars", async () => {
+  const { sendSlackViaProfile } = await import("./draft-sender.js");
+  const ws = mkWs();
+  workspaceVars.set(ws.id, "CLAUDE_CODE_DISABLE_AUTO_MEMORY", "0", null);
+  const out = path.join(tmp, "sender-env.json");
+  const bin = path.join(tmp, "fake-sender");
+  fs.writeFileSync(bin, `#!${process.execPath}
+require("fs").writeFileSync(${JSON.stringify(out)}, JSON.stringify({ v: process.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY ?? null }));
+process.stdin.resume();
+process.stdin.on("end", () => process.exit(0));
+`, { mode: 0o755 });
+  await sendSlackViaProfile(ws, { channel_id: "D0SELF0001", thread_ts: null, text: "hi", hash: `sha256:${"0".repeat(64)}` }, { approval_id: "a", secret: "s", passed: () => false }, { bin, timeoutMs: 5000 });
+  assert.equal(JSON.parse(fs.readFileSync(out, "utf8")).v, "1");
+});
