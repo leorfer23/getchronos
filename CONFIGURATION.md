@@ -672,7 +672,7 @@ is granted only while no other workspace waits. A host reads the same knobs from
 | `CHRONOS_BACKUP_RETAIN` | `14` | nightly database backups |
 | `CHRONOS_HOURLY_BACKUP_RETAIN` | `24` | hourly database backups |
 | `CHRONOS_BACKUP_KEEP` | `5` | `predeploy-*.db` copies |
-| `CHRONOS_BACKUP_CAP_GB` | `15` | ceiling for all of `backups/`: oldest backup first across tiers, the newest of each tier always kept |
+| `CHRONOS_BACKUP_CAP_GB` | `30` | ceiling for all of `backups/`: oldest backup first across tiers, the newest of each tier always kept |
 | `CHRONOS_DISK_HYGIENE` | on (`0`/`off` = off) | daily sweep: orphaned/finished worktrees → `<worktree root>/.trash/<date>/`, purged later; backups held to the ceiling |
 | `CHRONOS_DISK_HYGIENE_EVERY_HOURS` | `24` | how often that sweep runs |
 | `CHRONOS_WORKTREE_QUIET_DAYS` | `3` | a worktree folder changed more recently than this is never moved |
@@ -709,7 +709,7 @@ literal default: the value is either optional, computed, or a feature switch tha
 | `CHRONOS_AUTO_CI_FIX` | — | `src/config.ts` |
 | `CHRONOS_AUTO_MEMORY` | `"1"` | `src/config.ts` |
 | `CHRONOS_AUTO_MERGE` | — | `src/config.ts` |
-| `CHRONOS_BACKUP_CAP_GB` | `15` | `src/config.ts` |
+| `CHRONOS_BACKUP_CAP_GB` | `30` | `src/config.ts` |
 | `CHRONOS_BACKUP_KEEP` | `5` | `scripts/predeploy-backup.mjs`, `src/config.ts` |
 | `CHRONOS_BACKUP_RETAIN` | `14` | `src/config.ts` |
 | `CHRONOS_BRIEF_RECENTLY_MAX` | `12` | `src/config.ts` |

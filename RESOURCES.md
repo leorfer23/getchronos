@@ -733,7 +733,7 @@ not in the first 10 minutes after a restart). One log line per sweep, and one De
   really gone; otherwise keep all and log who asked.
 - **Backups** — `backups/` (+ `hourly/`): hourly keeps `CHRONOS_HOURLY_BACKUP_RETAIN` (24), nightly
   `CHRONOS_BACKUP_RETAIN` (14), `predeploy-*` `CHRONOS_BACKUP_KEEP` (5), all newest by mtime; `-shm`/`-wal`
-  without their `.db` go; then while the dir is over `CHRONOS_BACKUP_CAP_GB` (15) the oldest tier file goes,
+  without their `.db` go; then while the dir is over `CHRONOS_BACKUP_CAP_GB` (30) the oldest tier file goes,
   never the newest of a tier and never a file it does not recognise. Runs after every hourly backup too.
   Hourly names are local date + local hour (they mixed the UTC date in before).
 - **Off switch** — `CHRONOS_DISK_HYGIENE=0`.

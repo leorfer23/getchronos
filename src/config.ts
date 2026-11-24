@@ -454,7 +454,7 @@ export const CONFIG = {
     worktreeQuietDays: Number(process.env.CHRONOS_WORKTREE_QUIET_DAYS ?? 3),
     worktreePurgeDays: Number(process.env.CHRONOS_WORKTREE_PURGE_DAYS ?? 7),
     sessionGraceHours: 24,
-    backupCapGb: Number(process.env.CHRONOS_BACKUP_CAP_GB ?? 15),
+    backupCapGb: Number(process.env.CHRONOS_BACKUP_CAP_GB ?? 30),
     // predeploy-*.db copies (scripts/predeploy-backup.mjs keeps the same count, same env).
     predeployRetain: Number(process.env.CHRONOS_BACKUP_KEEP ?? 5),
   },
