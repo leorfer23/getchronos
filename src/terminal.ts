@@ -606,8 +606,8 @@ export function initialSessionModel(
   return byKind ?? defaultSessionModel(opts.backend, wsDefault);
 }
 
-export async function openSession(
-  opts: NewSession & {
+/** What `openSession` takes: a new terminal's fields plus how to open it. */
+export type OpenSessionOpts = NewSession & {
     seed?: string;
     /** Free-text brief from the spawn dialog — folded into the seed under the goal. */
     description?: string | null;
@@ -629,7 +629,43 @@ export async function openSession(
     /** Files the daemon staged before this terminal existed (src/capture.ts, by id): moved into its
      *  own drop dir once the row exists and named in its brief. Never from a request body. */
     stagedDrops?: string[] | null;
-  },
+    /** Internal (openSession's retry): hosts that dropped while this open was spawning there. */
+    avoidHosts?: string[] | null;
+};
+
+/**
+ * A remote spawn lost its host mid-flight (the link dropped, or was already down) on a computer that
+ * placement chose by itself — no pin, nothing sticky. Same message the caller always got; openSession
+ * catches it once and opens the terminal elsewhere.
+ */
+export class HostDroppedError extends Error {
+  constructor(message: string, readonly hostId: string, readonly sessionId: string) {
+    super(message);
+  }
+}
+
+/** The host link's own words for "that computer is gone" (brain-link.ts request / RemoteHost.spawnPty). */
+export const HOST_GONE = /\blink down\b|\bis offline\b|\blink not writable\b/;
+
+/**
+ * Open a terminal (see openSessionOnce). When a host placement picked on its own drops while the
+ * terminal is spawning there — a closed-lid laptop that woke for a few seconds — the open is placed
+ * again without that host (usually: on the brain) instead of failing. Once: a second drop throws.
+ */
+export async function openSession(
+  opts: OpenSessionOpts,
+): Promise<Session & { duplicate_of?: DupGoal; account_notice?: { warning: string } }> {
+  try {
+    return await openSessionOnce(opts);
+  } catch (e) {
+    if (!(e instanceof HostDroppedError) || opts.avoidHosts?.includes(e.hostId)) throw e;
+    console.warn(`[placement] ${e.sessionId.slice(0, 8)}: ${hostLabel(e.hostId)} dropped while the terminal was opening there (${e.message}) — placing it again without it`);
+    return openSessionOnce({ ...opts, avoidHosts: [...(opts.avoidHosts ?? []), e.hostId] });
+  }
+}
+
+async function openSessionOnce(
+  opts: OpenSessionOpts,
 ): Promise<Session & { duplicate_of?: DupGoal; account_notice?: { warning: string } }> {
   ensurePtyHelper();
   // A terminal opened with a list is still opened with a goal: the first one is what the card, the
@@ -1119,6 +1155,10 @@ export async function openSession(
         bus.publish({ topic: "host.policy_violation", host_id: targetHost, workspace_id: ws?.id ?? null, session_id: row.id, reason: msg });
       }
       sessions.end(row.id, `spawn failed on host ${targetHost}`);
+      // Nobody tied it to that computer and the computer is simply gone: openSession places it again.
+      if (placed.movable && HOST_GONE.test(msg)) {
+        throw new HostDroppedError(`host ${targetHost}: ${msg}`, targetHost, row.id);
+      }
       throw new Error(`host ${targetHost}: ${msg}`);
     }
     // Where the host put it — a path on THAT machine, and what a later --resume must start in.

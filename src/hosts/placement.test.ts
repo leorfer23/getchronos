@@ -322,3 +322,36 @@ test("a claude profile the host reports as not logged in is refused; unknown is 
   // Another backend only needs the profile NAME to resolve: its login is not claude's keychain item.
   assert.equal(hostOf(run(req({ backend: "cursor-agent" }), [brainIdle, out])), "m2");
 });
+
+// ───────────────────── a host that just reconnected, or dropped this open ─────────────────────
+
+test("settling: a just-reconnected host takes no auto-placed work — the brain does, and says why", () => {
+  // The 2026-11 pattern: a closed-lid laptop wakes, links up with an idle machine's vitals (the most
+  // headroom), and is asleep again before the spawn returns.
+  const hosts = [brain({ load: load(1.0) }), host("m5", { settling_ms: 95_000 })];
+  for (const opened_by of ["operator", "agent"] as const) {
+    const p = run(req({ opened_by }), hosts);
+    assert.equal(hostOf(p), "local");
+    assert.match((p as any).reason, /m5: just reconnected — settling \(95s\)/);
+  }
+  assert.equal(hostOf(run(req(), [brain({ load: load(1.0) }), host("m5", { settling_ms: 0 })])), "m5", "settled: back in the pool");
+});
+
+test("settling: a sticky or pinned open still goes to that host — only the auto choice waits", () => {
+  const hosts = [brain(), host("m5", { settling_ms: 95_000 })];
+  assert.equal(hostOf(run(req({ sticky: { host_id: "m5", why: "its CLI transcript is on that computer" }, fresh: false }), hosts)), "m5");
+  assert.equal(hostOf(run(req({ pinned: "m5" }), hosts)), "m5");
+});
+
+test("settling: another settled host still gets the work", () => {
+  const p = run(req(), [brain({ load: load(1.0) }), host("m5", { settling_ms: 95_000 }), host("m2", { load: load(0.5) })]);
+  assert.equal(hostOf(p), "m2");
+});
+
+test("avoid: the host that dropped this open is skipped on the retry", () => {
+  const p = run(req({ avoid: ["m5"] }), [brain({ load: load(1.0) }), host("m5")]);
+  assert.equal(hostOf(p), "local");
+  assert.match((p as any).reason, /m5: dropped while this terminal was opening there/);
+  // An agent's retry is still admitted on the brain's own numbers.
+  assert.equal(hostOf(run(req({ opened_by: "agent", avoid: ["m5"] }), [brain({ load: THRASHING }), host("m5")])).startsWith("refused"), true);
+});

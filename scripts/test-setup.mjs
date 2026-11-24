@@ -22,6 +22,8 @@ env.CHRONOS_RESUME_RL_MAX_HOURS ??= "6";
 env.CHRONOS_DESKTOP_NOTIFY ??= "0";
 env.CHRONOS_SANDBOX_DEFAULT ??= "off";
 env.CHRONOS_QUOTA_GATE ??= "off";
+// A host that links up in a test takes auto-placed work at once; the settle window has its own tests.
+env.CHRONOS_HOST_SETTLE_MS ??= "0";
 
 if (!(env.PATH ?? "").startsWith(bin + path.delimiter)) env.PATH = bin + path.delimiter + (env.PATH ?? "");
 // These two default to absolute paths in config.ts, so PATH alone does not reach them.

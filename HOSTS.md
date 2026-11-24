@@ -314,7 +314,11 @@ An agent on m2 that says "open http://localhost:5173" is pointing the operator a
 3. **Pinned:** the operator chose a host in "+ Terminal" → that host.
 4. **Otherwise the most headroom:** `admission()` per host on its own vitals, then score by free
    capacity. The brain's reserve (`CHRONOS_BRAIN_RESERVE`) is subtracted from its own score, so it
-   takes overflow, not first pick.
+   takes overflow, not first pick. A host whose link came up less than `CHRONOS_HOST_SETTLE_MS`
+   ago (default 2 min) sits this step out: a closed-lid laptop wakes for seconds at a time, says
+   hello with an idle machine's vitals and sleeps again before a spawn returns. If a host this step
+   chose drops mid-spawn anyway (`link down`), the open is placed once more without it — usually on
+   the brain — instead of ending as "spawn failed on host". Sticky and pinned opens never move.
 5. **Nobody has room:** an operator open goes to the best eligible host anyway (the operator is
    never refused, as today). An agent open is refused with every host's reason ("m2: load 3.1/core;
    m5: offline; local: pressure warning + swap 93%").

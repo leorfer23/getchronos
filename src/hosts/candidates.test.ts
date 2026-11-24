@@ -14,7 +14,7 @@ const { hosts, repos, sessions, workspaces } = await import("../store.js");
 const { createTicket, ticketBranch } = await import("../tickets.js");
 const { registerHost } = await import("./index.js");
 const { RemoteHost, VITALS_STALE_MS } = await import("./remote.js");
-const { hostProfiles, placementCandidates, placeRequest, stickyFor } = await import("./candidates.js");
+const { hostProfiles, placementCandidates, placeRequest, settlingMs, stickyFor } = await import("./candidates.js");
 const { worktreeRootFor } = await import("../worktree-core.js");
 const { PROTOCOL_VERSION } = await import("../hostlink/wire.js");
 
@@ -122,4 +122,34 @@ test("hostProfiles: a connected host's hello, else what it last reported; nothin
   assert.deepEqual(hostProfiles("h_m7"), [{ name: "claude", exists: true }, { name: "claude-b", exists: false }], "offline: its last report");
   assert.deepEqual(hostProfiles("h_m5"), [], "joined but never reported");
   assert.deepEqual(hostProfiles("local"), [], "the brain routes by its own disk, not by a report");
+});
+
+test("sticky: a terminal whose spawn failed on a host made no worktree there — the ticket stays free to place", () => {
+  const t = createTicket({ workspace_id: ws.id, repo_id: repo.id, title: "spawned onto a sleeping laptop" } as any);
+  const failed = sessions.create({ workspace_id: ws.id, ticket_id: t.id, backend: "claude-code", cwd: "", host_id: "h_m2" } as any);
+  sessions.end(failed.id, "spawn failed on host h_m2");
+  assert.equal(stickyFor({ ticket_id: t.id }), null, "not sticky to the host it never started on");
+  const refused = sessions.create({ workspace_id: ws.id, ticket_id: t.id, backend: "claude-code", cwd: "", host_id: "h_m2" } as any);
+  sessions.end(refused.id, "spawn refused: brain path in remote spec");
+  assert.equal(stickyFor({ ticket_id: t.id }), null);
+  // One that did run there still pins it, as before.
+  const ran = sessions.create({ workspace_id: ws.id, ticket_id: t.id, backend: "claude-code", cwd: "/Users/x/wt", host_id: "h_m2" } as any);
+  sessions.end(ran.id, "closed");
+  assert.equal(stickyFor({ ticket_id: t.id })!.host_id, "h_m2");
+});
+
+test("settling: a host whose link came up moments ago sits out auto placement until the window passes", () => {
+  const now = 1_000_000;
+  assert.equal(settlingMs({ online: true, onlineSince: now - 10_000 }, now, 120_000), 110_000);
+  assert.equal(settlingMs({ online: true, onlineSince: now - 120_000 }, now, 120_000), 0);
+  assert.equal(settlingMs({ online: true, onlineSince: now - 10_000 }, now, 0), 0, "0 switches it off");
+  assert.equal(settlingMs({ online: false, onlineSince: null }, now, 120_000), 0, "offline is ineligible anyway");
+  assert.equal(settlingMs(null, now, 120_000), 0);
+  // Wired into the candidates (the test env runs with CHRONOS_HOST_SETTLE_MS=0, so m2 reads settled).
+  assert.equal(placementCandidates().find((h) => h.id === "h_m2")!.settling_ms, 0);
+});
+
+test("the request: hosts that dropped this open are carried as `avoid`", () => {
+  assert.deepEqual(placeRequest({ workspace_id: ws.id, avoidHosts: ["h_m2"] }, "operator").avoid, ["h_m2"]);
+  assert.equal(placeRequest({ workspace_id: ws.id }, "operator").avoid, undefined);
 });

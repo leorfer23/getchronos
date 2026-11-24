@@ -214,6 +214,10 @@ export const CONFIG = {
     // the daemon, the Desk and Robert — takes the overflow. 25 ≈ "a host must be a quarter of the
     // scale busier than the brain before the brain gets it". 0 = brain competes as an equal.
     brainReserve: Math.max(0, Number(process.env.CHRONOS_BRAIN_RESERVE ?? 25) || 0),
+    // A host whose link came up less than this long ago takes no AUTO-placed work (sticky and pinned
+    // opens still go there). A closed-lid laptop wakes for a few seconds at a time, says hello with an
+    // idle machine's numbers — the most headroom of all — and sleeps before the spawn returns. 0 = off.
+    hostSettleMs: Math.max(0, Number(process.env.CHRONOS_HOST_SETTLE_MS ?? 120_000) || 0),
   },
   // Auto-sync external ticket connectors (clickup/jira) every N minutes (0 = off).
   connectorSyncMin: Number(process.env.CHRONOS_CONNECTOR_SYNC_MIN ?? 30),
