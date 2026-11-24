@@ -108,6 +108,9 @@ test("every agent and every mc prose brief carries the short-message rule exactl
   const w = mkWs("prose-rule");
   assert.match(OUTGOING_RULE, /Slack message \(draft or sent/);
   assert.match(OUTGOING_RULE, /1–4 short lines/);
+  assert.match(OUTGOING_RULE, /No jargon: no table, field, tool or code names/);
+  assert.match(OUTGOING_RULE, /No slogans, taglines or selling/);
+  assert.match(OUTGOING_RULE, /Before you save it: .*check every number against your source/);
   const once = (s: string) => s.split(OUTGOING_RULE).length - 1;
   assert.equal(once(agentContext(w.id)), 1, "no prose at all");
   assert.equal(once(proseBrief(w.id)), 1);

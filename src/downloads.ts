@@ -81,5 +81,6 @@ export function assignFolders(rows: FolderRow[], held: Record<string, string[]> 
 /** The standing line for a headless run that has a Downloads folder (runner.ts): where its files go. */
 export const HEADLESS_DELIVER =
   "Files for the operator — anything he will send or share (xlsx, csv, pdf, zip, an html export, a chart png) — go in " +
-  "$MC_DOWNLOADS, his Downloads folder for this workspace. A reply to someone is a draft where they asked. " +
+  "$MC_DOWNLOADS, his Downloads folder for this workspace, and so does every screenshot or file that backs a draft, so he can attach it. " +
+  "A reply to someone is a draft where they asked: short, the point first, plain words. " +
   "Your final message names each file by its full path, and each draft.";

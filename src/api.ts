@@ -77,7 +77,8 @@ import { focusEfficiencySnapshot } from "./focus.js";
 import { sessionArtifacts } from "./session-artifacts.js";
 import { findMedia, mediaMime, sessionMedia } from "./session-media.js";
 import { recordSessionPrs } from "./terminal-automerge.js";
-import { draftFields, recentDrafts, recordDraft } from "./draft-notify.js";
+import { copyDraft, draftFields, recentDrafts, recordDraft } from "./draft-notify.js";
+import { checkDraftOnce } from "./draft-check.js";
 import { openProactive } from "./robert-selfwake.js";
 import { notifyDraft } from "./draft-notify.js";
 import { markVoiceTurn, noteDraft, openWorkBlock } from "./ledger.js";
@@ -1090,6 +1091,12 @@ export function startServer() {
     const s = sessions.get(req.params.id);
     if (!s) return res.status(404).json({ error: "not found" });
     if (!checkScope(req, res, s.workspace_id)) return;
+    // A draft about to be saved (PreToolUse): the draft check (draft-check.ts). Refused once with what to
+    // fix, or let through. Touches nothing on the card and stores nothing but a hash, in memory.
+    if (req.body.event === "draft_check") {
+      const d = req.body.draft ?? {};
+      return res.json(checkDraftOnce(s.id, { kind: d.kind === "email" ? "email" : "slack", text: d.text ?? "", self: d.self === true }));
+    }
     // An agent left a draft (it never sends): tell the operator, and touch nothing on the card.
     if (req.body.event === "draft") {
       // Kept whole for the phone's approval card (memory only), announced by id.
@@ -1099,7 +1106,11 @@ export function startServer() {
       bus.publish({ topic: "draft.ready", session_id: s.id, workspace_id: s.workspace_id, draft_id: d.id });
       void notifyDraft({ workspace_id: s.workspace_id, where: `terminal ${s.id.slice(0, 8)}${s.goal ? ` · ${String(s.goal).slice(0, 60)}` : ""}`, label: String(req.body.label ?? "draft") });
       noteDraft(s.id, req.body); // the request ledger: a deliverable, and a `send` he decides (ledger.ts)
-      return res.json({ ok: true });
+      // The same words on his clipboard while he is talking to this terminal; `mc hook` tells the agent
+      // so it can say where each piece is in one line.
+      const thread = req.body.draft?.thread === true;
+      void copyDraft(s, d.text).then((clipboard) => res.json({ ok: true, clipboard, thread }));
+      return;
     }
     const status = applyHook(s.id, req.body);
     if (req.body.event === "session_end") forgetMemorySeen(s.id);

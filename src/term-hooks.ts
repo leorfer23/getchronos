@@ -44,17 +44,19 @@ const cursorCmd = (fallback: string) => `if [ -n "$MC_SESSION" ]; then ${MC} hoo
 export const rtkCmd = `[ "$CHRONOS_RTK" = "0" ] || ${RTK} 2>/dev/null || true`;
 
 const ASK_TOOLS = "AskUserQuestion|ExitPlanMode|ask_user_question|ask_user";
-/** A Slack/Gmail draft just written (draft-notify.ts tells the operator). Kept in sync with DRAFT_TOOL_MATCHER. */
+/** A Slack/Gmail draft: checked before it saves (draft-check.ts), announced after (draft-notify.ts). Kept in sync with DRAFT_TOOL_MATCHER. */
 const DRAFT_TOOLS = "mcp__.*__(slack_send_message_draft|create_draft|update_draft)";
 const BASH_TOOLS = "Bash|bash|Shell|shell";
 
 /** Claude and grok share the event names and the { matcher, hooks: [{ type, command }] } shape. */
-export function claudeStyleHooks(cmd: string, opts: { notification: boolean; permission?: boolean; rtk?: boolean; nudge?: string }): Record<string, any[]> {
+export function claudeStyleHooks(cmd: string, opts: { notification: boolean; permission?: boolean; rtk?: boolean; nudge?: string; draftCheck?: boolean }): Record<string, any[]> {
   const h = (matcher?: string, command = cmd, timeout = 5) => ({
     ...(matcher ? { matcher } : {}),
     hooks: [{ type: "command", command, timeout }],
   });
-  const preTool: any[] = [h(ASK_TOOLS)];
+  // Before a draft saves: the draft check (draft-check.ts), claude only — one matcher with the question
+  // tools, one `mc hook`. Grok's hook answers are not Claude Code's, so it never gets the entry.
+  const preTool: any[] = [h(opts.draftCheck ? `${ASK_TOOLS}|${DRAFT_TOOLS}` : ASK_TOOLS)];
   if (opts.rtk !== false && CONFIG.rtkEnabled) preTool.push(h(BASH_TOOLS, rtkCmd, 10));
   return {
     UserPromptSubmit: [h()],
@@ -133,7 +135,7 @@ export function installClaudeHooks(configDir: string): "written" | "noop" | "ski
   const file = path.join(configDir, "settings.json");
   const cur = readJson(file);
   if (cur === "unreadable") return "skipped";
-  const next: Record<string, any> = { ...(cur ?? {}), hooks: mergeHooks(cur?.hooks, claudeStyleHooks(claudeCmd, { notification: true, permission: true, nudge: nudgeCmd })) };
+  const next: Record<string, any> = { ...(cur ?? {}), hooks: mergeHooks(cur?.hooks, claudeStyleHooks(claudeCmd, { notification: true, permission: true, nudge: nudgeCmd, draftCheck: true })) };
   // The statusLine is the only place claude hands out its usage-limit percentages (usage-meter.ts).
   // One statusLine per profile: an operator's own is never replaced — that profile just goes unmeasured
   // from interactive sessions (headless runs and executives still report it over stream-json).

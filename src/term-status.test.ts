@@ -286,6 +286,7 @@ test("claude: merged beside the operator's own hooks, reinstall does not stack c
   assert.equal(cfg.hooks.PreToolUse.length, 3);
   assert.equal(cfg.hooks.PreToolUse[0].hooks[0].command, "guard.sh");
   assert.match(cfg.hooks.PreToolUse[1].hooks[0].command, /MC_SESSION.*mc" hook claude/);
+  assert.match(cfg.hooks.PreToolUse[1].matcher, /slack_send_message_draft\|create_draft\|update_draft/, "drafts are checked before they save");
   assert.match(cfg.hooks.PreToolUse[2].hooks[0].command, /rtk-rewrite\.sh/);
   assert.doesNotMatch(cfg.hooks.PreToolUse[2].hooks[0].command, /MC_SESSION/, "rtk runs in the operator's own sessions too");
   assert.match(cfg.hooks.Stop[0].hooks[0].command, /MC_SESSION.*mc" hook claude/);

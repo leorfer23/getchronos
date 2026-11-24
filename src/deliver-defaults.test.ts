@@ -20,6 +20,11 @@ test("every terminal is told where finished work goes", () => {
     /If the send tool is refused, leave the same text as a draft in his self-DM\./,
     /--change "file: <full path>"/,
     /--change "draft: <where>"/,
+    // Screenshots and files behind a draft go to the same folder, so he can attach them.
+    /so does every screenshot or file that backs a draft/,
+    /"Downloads" means that folder/,
+    /no draft tool reaches \(a Jira comment, a form\): `mc clip set` it/,
+    /After a draft your reply shows its text once, quoted, then one line per piece/,
   ]) assert.match(FOCUS_CONTRACT, re);
   // The no-send rule still closes the contract, and the exception is stated before it.
   assert.ok(FOCUS_CONTRACT.endsWith(NO_SEND_RULE));
@@ -29,6 +34,7 @@ test("every terminal is told where finished work goes", () => {
 test("a headless run is told where its files go and to name them in its last message — no DM", () => {
   assert.match(HEADLESS_DELIVER, /\(xlsx, csv, pdf, zip, an html export, a chart png\) — go in \$MC_DOWNLOADS/);
   assert.match(HEADLESS_DELIVER, /A reply to someone is a draft where they asked/);
+  assert.match(HEADLESS_DELIVER, /every screenshot or file that backs a draft/);
   assert.match(HEADLESS_DELIVER, /names each file by its full path, and each draft/);
   // Its last message already reaches him (the run's own notice); a scheduled run never DMs him.
   assert.doesNotMatch(HEADLESS_DELIVER, /DM/);

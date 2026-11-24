@@ -16,6 +16,7 @@ import { events, jobs, runs, workspaces } from "./store.js";
 import { esc, notify } from "./telegram/api.js";
 import { lastVoiceLang } from "./voice-presence.js";
 import { markPushed } from "./prose.js";
+import { clipboardEnabled, writeClipboard } from "./clipboard.js";
 
 /** The draft tools: Slack's draft, Gmail's create/update draft — on any MCP server spelling. */
 export const DRAFT_TOOL_RE = /^mcp__.+__(slack_send_message_draft|create_draft|update_draft)$/;
@@ -116,6 +117,38 @@ export function draftFields(raw: any): Pick<RecentDraft, "kind" | "to" | "channe
     kind: raw?.kind === "email" ? "email" : "slack",
     to: str(raw?.to, 400), channel: str(raw?.channel, 200), subject: str(raw?.subject, 400), text,
   };
+}
+
+/**
+ * The same words on his clipboard. He asked for it terminal after terminal ("put me in clipboard"): he
+ * pastes a draft into a thread the tool cannot reach, or sends it from his phone. Only while he is
+ * talking to that terminal (he typed into it in the last 30 minutes): a background terminal or a
+ * scheduled run never overwrites what he just copied. The text is the draft he already gets in Slack —
+ * nothing new leaves, and an agent cannot read the clipboard back (GET /clipboard is admin-only).
+ */
+export const DRAFT_CLIP_WINDOW_MS = 30 * 60_000;
+type Copy = (text: string, by: string) => Promise<unknown>;
+// Under test the real pbcopy is never touched: a suite run must not overwrite the clipboard of whoever runs it.
+const realCopy: Copy = (text, by) => writeClipboard(text, by);
+let copy: Copy | null = process.env.CHRONOS_TEST === "1" ? null : realCopy;
+/** Tests only: a stand-in copier, or null for none. */
+export function setDraftClipboard(c: Copy | null): void { copy = c; }
+
+export function shouldCopyDraft(s: { operator_last_in?: string | null }, text: string | null, nowMs = Date.now()): boolean {
+  if (!text || !text.trim() || !clipboardEnabled()) return false;
+  const last = Date.parse(s.operator_last_in ?? "");
+  return Number.isFinite(last) && nowMs - last >= 0 && nowMs - last < DRAFT_CLIP_WINDOW_MS;
+}
+
+/** true = the draft's exact text is on his clipboard now. Never throws: a failed copy is a draft without one. */
+export async function copyDraft(s: { id: string; operator_last_in?: string | null }, text: string | null, nowMs = Date.now()): Promise<boolean> {
+  if (!copy || !shouldCopyDraft(s, text, nowMs)) return false;
+  try {
+    await copy(text!, `draft ${s.id.slice(0, 8)}`);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Every draft tool call in a finished run's event stream (stream-json assistant tool_use items). */

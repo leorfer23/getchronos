@@ -718,6 +718,24 @@ const NO_SEND_BASH = [
   "*api.telegram.org*", "*gmail.googleapis.com*send*", "*messages/send*", "*drafts/send*",
   "*sendmail *", "*mc comment*", "*push-comment*",
 ];
+// The draft tools on any MCP server spelling (= DRAFT_TOOL_RE in src/draft-notify.ts).
+const DRAFT_TOOL = /^mcp__.+__(slack_send_message_draft|create_draft|update_draft)$/;
+/** What a draft tool was given: which kind, the words, and whether it goes to the operator's own self-DM. */
+function draftOf(tool, input) {
+  const slack = /slack_send_message_draft$/.test(tool);
+  const text = String((slack ? input.message ?? input.text : input.body ?? input.text ?? input.message) ?? "");
+  const selfDm = process.env.MC_OPERATOR_SLACK_DM || "";
+  const self = slack && !!selfDm && [input.channel_id, input.channel, input.user_id].some((v) => v && String(v) === selfDm);
+  return { kind: slack ? "slack" : "email", text, self };
+}
+/** The line Claude reads after a draft is saved (PostToolUse additionalContext): where each piece is. */
+function draftSavedContext(r) {
+  const parts = ["Chronos: draft saved, not sent."];
+  if (r.clipboard) parts.push("The same text is on the operator's clipboard now.");
+  if (r.thread) parts.push("It is a thread reply: he finds it inside that thread and under Drafts & Sent, not in the DM's message box. Say so.");
+  parts.push("In your reply: the draft text once, quoted, then one line per piece: where the draft waits" + (r.clipboard ? ", that it is on his clipboard" : "") + ", and the full path of each file in $MC_DOWNLOADS (screenshots too). Do not re-explain the draft.");
+  return parts.join(" ");
+}
 async function hook(backend, mode) {
   // Its own stdin read: readStdin()'s safety timer would hold every hook — and the agent's turn — open 250ms.
   const raw = await new Promise((resolve) => {
@@ -768,6 +786,19 @@ async function hook(backend, mode) {
   const tool = String(j.tool_name || j.toolName || "");
   let input = j.tool_input || j.toolInput || {};
   if (typeof input === "string") { try { input = JSON.parse(input); } catch { input = {}; } }
+  // The draft check (src/draft-check.ts), claude only: a Slack/Gmail draft about to be saved goes past the
+  // daemon first. A refusal is Claude Code's PreToolUse "deny" with what to fix; anything else (no answer
+  // in 2s, an error, an older daemon) prints nothing and the draft saves — a quality check, never a wall.
+  if (name === "pretooluse" && DRAFT_TOOL.test(tool)) {
+    if (backend !== "claude") return reply();
+    const d = draftOf(tool, input);
+    let t, r = null;
+    try { r = await Promise.race([req("POST", `/sessions/${sid}/hook`, { event: "draft_check", draft: { kind: d.kind, text: d.text.slice(0, 20000), ...(d.self ? { self: true } : {}) } }), new Promise((ok) => { t = setTimeout(ok, 2000); })]); } catch {}
+    clearTimeout(t);
+    if (r && r.refuse === true && typeof r.reason === "string" && r.reason)
+      process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: r.reason } }));
+    return;
+  }
   let ev = null;
   if (name === "userpromptsubmit" || name === "beforesubmitprompt") ev = { event: "prompt" };
   else if (name === "stop" || name === "stopfailure") {
@@ -840,7 +871,7 @@ async function hook(backend, mode) {
       const slack = /slack_send_message_draft$/.test(tool);
       const str = (v) => (v == null ? "" : Array.isArray(v) ? v.join(", ") : String(v));
       ev.draft = slack
-        ? { kind: "slack", channel: str(input.channel_name || input.channel || input.channel_id || input.user_id).trim().slice(0, 200) || null, text: str(input.message ?? input.text).slice(0, 20000) || null }
+        ? { kind: "slack", channel: str(input.channel_name || input.channel || input.channel_id || input.user_id).trim().slice(0, 200) || null, text: str(input.message ?? input.text).slice(0, 20000) || null, ...(input.thread_ts ? { thread: true } : {}) }
         : { kind: "email", to: str(input.to || input.recipients).trim().slice(0, 400) || null, subject: str(input.subject).trim().slice(0, 400) || null, text: str(input.body ?? input.text ?? input.message).slice(0, 20000) || null };
     }
     for (const k of Object.keys(ev)) if (ev[k] == null || ev[k] === "") delete ev[k];
@@ -850,6 +881,11 @@ async function hook(backend, mode) {
       res = await Promise.race([req("POST", `/sessions/${sid}/hook`, ev), new Promise((r) => { t = setTimeout(r, 2000); })]);
     } catch {}
     clearTimeout(t);
+    // A draft just saved: tell the agent where its pieces are, so its reply says it in one line each.
+    if (backend === "claude" && ev.event === "draft" && res && res.ok) {
+      const ctx = draftSavedContext(res);
+      if (ctx) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: ctx } }));
+    }
     // Claude adds a UserPromptSubmit hook's stdout to the turn as context: the memory the prompt missed.
     if (backend === "claude" && name === "userpromptsubmit" && res && res.memory_notice) process.stdout.write(res.memory_notice + "\n");
   }
