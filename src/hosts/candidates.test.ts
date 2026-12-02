@@ -40,6 +40,10 @@ hosts.create({ id: "h_m5", name: "m5", token_hash: "y".repeat(64), status: "offl
 // Revoked: no token, not a computer any more.
 hosts.create({ id: "h_old", name: "old", token_hash: null, status: "disabled" });
 
+/** The candidates with a calm brain: this machine's real load (a busy Mac, a CI runner) must not decide where a test lands. */
+const calm = (t: number) => placementCandidates(t).map((h) =>
+  h.is_brain ? { ...h, load: { load1: 1, ncpu: 12, loadPerCore: 0.1, swapUsedMb: 0, swapTotalMb: 4000, pressureLevel: 1 } } : h);
+
 test("candidates: the brain first, then every joined host — reported capabilities, veto, and fresh vitals only", () => {
   const now = Date.now();
   m2.setVitals({ at: 0, cpu: 3, ram: 41, gpu: 0, loadPerCore: 0.3, pressure: 1, swapPct: 12, ncpu: 12, load1: 3.6, swapUsedMb: 480, swapTotalMb: 4000 }, now);
@@ -194,7 +198,7 @@ test("clock: the brain measures each host's offset from its hello and vitals tim
   assert.equal(h2.clock_skew_ms, 1_554_713_000);
   const r = placeRequest({ workspace_id: ws.id, backend: "claude-code" }, "robert");
   assert.equal(ineligible(h2, r)?.reason, "clock off by 18d (behind) — set the date & time automatically");
-  const p = place({ req: r, hosts: placementCandidates(now), cfg: CONFIG.machine, reserve: 0, mode: "auto" });
+  const p = place({ req: r, hosts: calm(now), cfg: CONFIG.machine, reserve: 0, mode: "auto" });
   assert.equal(p.ok && p.host_id, "local");
   // Fixed (set automatically): the next frame says so, and it is a candidate again.
   m2.setVitals({ at: now + 1500, cpu: 3, ram: 41, gpu: 0, loadPerCore: 0.3, pressure: 1, swapPct: 12, ncpu: 12, load1: 3.6, swapUsedMb: 480, swapTotalMb: 4000 }, now + 2000);
@@ -218,7 +222,7 @@ test("login feedback: a claude run that fails on its login on a host marks host 
   // The host's own check says logged in, until early December.
   m2.setInventory({ profiles: [{ name: "claude-cand", dir: "/Users/x/.claude-cand", exists: true, auth: "yes", expires_at: "2026-12-08T17:04:20.918Z" }] as any });
   const r = placeRequest({ workspace_id: ws.id, backend: "claude-code" }, "robert");
-  const where = (t: number) => { const p = place({ req: r, hosts: placementCandidates(t), cfg: CONFIG.machine, reserve: 100, mode: "auto" }); return p.ok ? p.host_id : p.message; };
+  const where = (t: number) => { const p = place({ req: r, hosts: calm(t), cfg: CONFIG.machine, reserve: 100, mode: "auto" }); return p.ok ? p.host_id : p.message; };
   assert.equal(where(now), "h_m2", "the brain's reserve sends it to the host");
 
   const told: any[] = [];
