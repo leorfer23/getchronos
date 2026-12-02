@@ -60,6 +60,7 @@ import { startAutopick } from "./autopick.js";
 import { startAnswerLanding } from "./answer-landing.js";
 import { startRobertDrive } from "./robert-drive.js";
 import { startInboxAutoDispatch } from "./inbox-autodispatch.js";
+import { startDraftSentTell } from "./draft-sent-tell.js";
 import { startRobertSweep } from "./robert-sweep.js";
 import { startDraftNotify } from "./draft-notify.js";
 import { alertsOwnPush, startStuckAlerts } from "./stuck-alerts.js";
@@ -238,6 +239,7 @@ ensureAllCheckJobs();
 setTimeout(() => { try { catchUpMissedCron(); } catch (e) { console.error("[scheduler] catch-up failed", e); } }, 60_000);
 startNoteWorkerHook();
 startInboxAutoDispatch();
+startDraftSentTell();
 installRtkRewriteScript();
 installAllFffMcp();
 

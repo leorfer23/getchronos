@@ -12,6 +12,10 @@
  * when the PR is ready (prReady) and its terminal has let go of it (originReleased), unless another
  * live terminal already has it in hand (heldElsewhere — he may have opened one himself).
  *
+ * "Let go" is two quiet hours, for a closed terminal as for an idle one. 2026-12-02: he closed a terminal
+ * whose PR he had just dealt with, and five seconds later a Ship terminal asked him about that same PR —
+ * one GitHub would not merge anyway, because its required review was still missing.
+ *
  *  - **One Ship terminal per client.** A live one that is idle gets the new PRs typed in; a busy one
  *    (working, or waiting on his answer) keeps them for a later pass, so a PR list never lands on top
  *    of the question he has not answered yet.
@@ -38,7 +42,7 @@ import type { Session, Workspace } from "./types.js";
 const HOUR = 60 * 60_000;
 /** A PR older than this is somebody's decision already (or nobody's): not offered. */
 export const READY_WINDOW_MS = 14 * 24 * HOUR;
-/** A live terminal still owns its PR until it has sat stopped, untouched, this long. */
+/** A terminal still owns its PR until it has sat stopped, untouched — or closed — this long. */
 export const ORIGIN_IDLE_MS = 2 * HOUR;
 export const MAX_PRS_PER_TERMINAL = 5;
 export const MAX_NEW_PER_HOUR = 4;
@@ -56,8 +60,8 @@ export function prParts(url: string): { owner: string; repo: string; num: number
 
 /**
  * Is the PR itself ready to ship? Null = yes, else why not. Pure over the row the poll wrote:
- * open, not draft, CI green (or no CI at all after the grace), no changes requested, recent, and
- * not offered before.
+ * open, not draft, CI green (or no CI at all after the grace), no changes requested, no required review
+ * still missing (a teammate's move, not his: it is offered once approved), recent, and not offered before.
  */
 export function prReady(row: SessionPr, nowMs = Date.now()): string | null {
   if (row.state !== "open") return `state ${row.state}`;
@@ -65,7 +69,9 @@ export function prReady(row: SessionPr, nowMs = Date.now()): string | null {
   if (nowMs - Date.parse(row.created_at) > READY_WINDOW_MS) return "older than 14 days";
   if (row.draft) return "draft";
   if (!(row.ci_state === "passing" || (row.ci_state === null && row.no_ci))) return `CI ${row.ci_state ?? "not seen yet"}`;
-  if (String(row.review_decision ?? "").toUpperCase() === "CHANGES_REQUESTED") return "changes requested";
+  const review = String(row.review_decision ?? "").toUpperCase();
+  if (review === "CHANGES_REQUESTED") return "changes requested";
+  if (review === "REVIEW_REQUIRED") return "waiting for a required review";
   return null;
 }
 
@@ -79,15 +85,19 @@ export type OriginView = {
   operatorOwns: boolean;
   /** When anyone last typed into it, ms. */
   lastIn: number | null;
+  /** When it closed, ms. Null = live, or its row is gone. */
+  endedAt: number | null;
 };
 
 /**
- * Has the terminal that opened it let go? Ended → yes. Live → only once it has been stopped (not
- * working, isStopped) for ORIGIN_IDLE_MS and nobody — the operator above all — typed into it since:
+ * Has the terminal that opened it let go? Ended → ORIGIN_IDLE_MS after it closed (he just had it in
+ * front of him: what to do with its PR is fresh in his mind, and the polled row can be minutes old).
+ * Live → only once it has been stopped (not working, isStopped) for ORIGIN_IDLE_MS and nobody — the
+ * operator above all — typed into it since:
  * a terminal he is still talking to is where he will say "merge it" himself.
  */
 export function originReleased(o: OriginView, nowMs = Date.now()): boolean {
-  if (!o.live) return true;
+  if (!o.live) return o.endedAt == null || nowMs - o.endedAt >= ORIGIN_IDLE_MS;
   if (!o.status || !isStopped(o.status)) return false;
   if (nowMs - o.status.since < ORIGIN_IDLE_MS) return false;
   if (o.operatorOwns) return false;
@@ -182,7 +192,7 @@ export function shipBrief(wsName: string, rows: SessionPr[], orders: string | nu
     ].join("\n");
   });
   return [
-    `The daemon opened this terminal. ${rows.length === 1 ? "This pull request" : `These ${rows.length} pull requests`} in ${wsName} look ready to ship and nobody has merged ${rows.length === 1 ? "it" : "them"}: open, CI green (or no CI), no changes requested, and the terminal that opened ${rows.length === 1 ? "it" : "each"} is closed or has sat idle for two hours. Your one job: put ONE question in front of the operator, here, and do exactly what he answers.`,
+    `The daemon opened this terminal. ${rows.length === 1 ? "This pull request" : `These ${rows.length} pull requests`} in ${wsName} look ready to ship and nobody has merged ${rows.length === 1 ? "it" : "them"}: open, CI green (or no CI), no changes requested, and the terminal that opened ${rows.length === 1 ? "it" : "each"} has been closed or idle for two hours. Your one job: put ONE question in front of the operator, here, and do exactly what he answers.`,
     "",
     "## The PRs",
     ...prs,
@@ -291,6 +301,7 @@ export async function shipPass(nowMs = Date.now(), deps: ShipDeps = {}): Promise
         status: isOn ? d.status(o!.id) : null,
         operatorOwns: isOn ? d.owns(o!.id, nowMs) : false,
         lastIn: isOn ? d.lastIn(o!.id) : null,
+        endedAt: !isOn && o?.ended_at ? Date.parse(o.ended_at) || null : null,
       };
       return originReleased(view, nowMs) && !heldElsewhere(r, live, d.feed);
     });

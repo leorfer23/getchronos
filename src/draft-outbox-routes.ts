@@ -97,7 +97,7 @@ export function mountDraftOutboxRoutes(api: express.Router): void {
   });
 
   // The one write that is not his hand: the workspace's own Slack triage closing a draft he already
-  // sent himself. It sends nothing and reaches only its own workspace's waiting Slack drafts.
+  // sent himself. It sends nothing and reaches only its own workspace's waiting drafts.
   api.post("/outbox/:id/sent-elsewhere", validate(SentElsewhereSchema), (req, res) => {
     // The workspace's own token (never a Robert's), else his hand.
     const scope = callerScope(req);

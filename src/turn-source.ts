@@ -30,7 +30,7 @@ const MARK_SKEW_MS = 60_000;
 const QUEUE_MAX_MS = 12 * 3600_000;
 
 /** The `by` a line was typed under → its kind. Anything not the operator's or the daemon's own is an agent's tell. */
-const SYSTEM_BY = new Set(["cache-keeper", "executor", "failover", "budget", "ship", "daemon"]);
+const SYSTEM_BY = new Set(["cache-keeper", "executor", "failover", "budget", "ship", "daemon", "draft-sent"]);
 export function kindOfBy(by: string | null | undefined): InjectKind {
   const b = String(by ?? "").trim().toLowerCase();
   if (!b || b === "operator") return "operator";

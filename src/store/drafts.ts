@@ -100,6 +100,14 @@ export const drafts = {
     params.push(Math.max(1, Math.min(f.limit ?? 200, 500)));
     return db.prepare(`SELECT * FROM drafts${where.length ? " WHERE " + where.join(" AND ") : ""} ORDER BY created_at DESC, rowid DESC LIMIT ?`).all(...params) as DraftRow[];
   },
+  /** A terminal's drafts that went out since `sinceIso`: sent from the outbox, or seen sent by his own hand (SENT_ELSEWHERE / SENT_BY_EMAIL). */
+  seenSent(sinceIso: string): DraftRow[] {
+    return db.prepare(
+      `SELECT * FROM drafts WHERE session_id IS NOT NULL AND updated_at >= ?
+         AND (state = 'sent' OR (state = 'discarded' AND (error LIKE 'sent in Slack: %' OR error LIKE 'sent by email: %')))
+       ORDER BY created_at ASC`,
+    ).all(sinceIso) as DraftRow[];
+  },
   /** Still-actionable drafts from the same source to the same place: what a re-draft replaces. */
   actionableFrom(src: { session_id: string | null; run_id: string | null; kind: string }): DraftRow[] {
     if (!src.session_id && !src.run_id) return [];

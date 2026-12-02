@@ -548,5 +548,8 @@ test("sent in Slack: the draft's own workspace closes it with the evidence; noth
   assert.deepEqual((await call("GET", "/outbox", ADMIN)).json.drafts, [], "gone from the live list");
   assert.equal((await call("POST", `/outbox/${d.id}/sent-elsewhere`, asA, ev)).status, 409, "once");
   const e = O.keepDraft({ workspace_id: A.id, run_id: "r-mail", kind: "email", to: "ana@acme.test", subject: "Hi", text: "Hello" } as any)!;
-  assert.equal((await call("POST", `/outbox/${e.id}/sent-elsewhere`, asA, ev)).status, 409, "only Slack");
+  assert.equal((await call("POST", `/outbox/${e.id}/sent-elsewhere`, asB, ev)).status, 404, "another workspace's email neither");
+  const m = await call("POST", `/outbox/${e.id}/sent-elsewhere`, asA, ev);
+  assert.equal(m.status, 200);
+  assert.equal(m.json.draft.error, O.SENT_BY_EMAIL + "you wrote to Ana at 14:02");
 });
