@@ -101,10 +101,14 @@ test("the Slack config route accepts a follow list and refuses an oversized one"
   assert.equal(SlackConfigSchema.safeParse({ follow: [""] }).success, false);
 });
 
-test("the full triage closes drafts he already sent himself; the fast pass does not look", async () => {
+test("both passes close drafts he already sent himself: the full one all of them, the fast one only fresh ones", async () => {
   const { triageGoal, fastGoal } = await import("./slack.js");
   const ws: any = { id: "w1", name: "Acme", slug: "acme", slack_config: null };
   assert.match(triageGoal(ws), /mc outbox list --json/);
   assert.match(triageGoal(ws), /mc outbox sent <id>/);
-  assert.doesNotMatch(fastGoal(ws), /mc outbox/);
+  assert.match(triageGoal(ws), /kind "email"/);
+  assert.match(fastGoal(ws), /mc outbox list --since 3h --json/);
+  assert.match(fastGoal(ws), /mc outbox sent <id>/);
+  assert.doesNotMatch(fastGoal(ws), /mc inbox resolve/);
+  for (const g of [triageGoal(ws), fastGoal(ws)]) assert.match(g, /If I already answered it there, do not file it/);
 });

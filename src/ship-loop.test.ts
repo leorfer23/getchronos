@@ -24,6 +24,12 @@ const mkWs = (auto = false) =>
 const mkSess = (wsId: string, extra: Record<string, unknown> = {}) =>
   sessions.create({ workspace_id: wsId, cwd: "/tmp", backend: "claude-code", ...extra } as any);
 
+/** Closed long enough ago that its PR is up for an offer. */
+function endLongAgo(id: string): void {
+  sessions.end(id);
+  db.prepare("UPDATE sessions SET ended_at=? WHERE id=?").run(new Date(Date.now() - ORIGIN_IDLE_MS - 60_000).toISOString(), id);
+}
+
 /** A row the poll has seen green. */
 function greenRow(wsId: string, sessionId: string, patch: Partial<SessionPr> = {}, url = prUrl()): string {
   sessionPrs.record({ url, session_id: sessionId, workspace_id: wsId, cwd: "/tmp" });
@@ -75,15 +81,19 @@ test("prReady: open, not draft, green or no-CI, no changes requested, recent, no
   assert.equal(prReady({ ...base, draft: 1 }, now), "draft");
   assert.equal(prReady({ ...base, review_decision: "CHANGES_REQUESTED" }, now), "changes requested");
   assert.equal(prReady({ ...base, review_decision: "APPROVED" }, now), null);
+  assert.equal(prReady({ ...base, review_decision: "REVIEW_REQUIRED" }, now), "waiting for a required review", "a teammate's move: offered once approved");
   assert.equal(prReady({ ...base, ship_offered_at: new Date(now).toISOString() }, now), "already offered");
   assert.equal(prReady({ ...base, state: "skipped" }, now), "state skipped");
   assert.match(prReady({ ...base, created_at: new Date(now - 15 * 24 * HOUR).toISOString() }, now)!, /14 days/);
 });
 
-test("originReleased: ended → yes; live → only stopped 2h+, untouched, not his", () => {
+test("originReleased: ended 2h+ ago → yes; live → only stopped 2h+, untouched, not his", () => {
   const now = Date.now();
-  const idle = { live: true, status: st("your_turn", now - ORIGIN_IDLE_MS - 1), operatorOwns: false, lastIn: null };
-  assert.equal(originReleased({ live: false, status: null, operatorOwns: false, lastIn: null }, now), true);
+  const idle = { live: true, status: st("your_turn", now - ORIGIN_IDLE_MS - 1), operatorOwns: false, lastIn: null, endedAt: null };
+  const ended = { live: false, status: null, operatorOwns: false, lastIn: null };
+  assert.equal(originReleased({ ...ended, endedAt: now - ORIGIN_IDLE_MS }, now), true);
+  assert.equal(originReleased({ ...ended, endedAt: now - 5_000 }, now), false, "he closed it seconds ago: he just had this PR in front of him");
+  assert.equal(originReleased({ ...ended, endedAt: null }, now), true, "its row is gone");
   assert.equal(originReleased(idle, now), true);
   assert.equal(originReleased({ ...idle, status: st("working", now - 5 * HOUR) }, now), false, "working");
   assert.equal(originReleased({ ...idle, status: st("waiting", now - 5 * HOUR, "ci") }, now), false, "waiting on CI comes back by itself");
@@ -142,7 +152,7 @@ test("the brief carries each PR, its terminal, the standing orders and the ask-f
 test("an ended terminal's green PR opens ONE Ship terminal, and is offered once", async () => {
   const ws = mkWs();
   const origin = mkSess(ws.id, { goal: "add export" });
-  sessions.end(origin.id);
+  endLongAgo(origin.id);
   const a = greenRow(ws.id, origin.id);
   const b = greenRow(ws.id, origin.id, { ci_state: null, no_ci: 1 } as any);
   const calls = fresh();
@@ -161,11 +171,24 @@ test("an ended terminal's green PR opens ONE Ship terminal, and is offered once"
   assert.equal(calls.opened.length, 1);
 });
 
+test("he closes the terminal → its PR waits two hours before a Ship terminal brings it back", async () => {
+  const ws = mkWs();
+  const origin = mkSess(ws.id);
+  const url = greenRow(ws.id, origin.id);
+  sessions.end(origin.id);
+  const calls = fresh();
+  await shipPass(Date.now() + 5_000, deps(calls, { enabled: only(ws.id) }));
+  assert.equal(calls.opened.length, 0);
+  assert.equal(sessionPrs.get(url)?.ship_offered_at, null);
+  await shipPass(Date.now() + ORIGIN_IDLE_MS + 5_000, deps(calls, { enabled: only(ws.id) }));
+  assert.equal(calls.opened.length, 1, "still open two hours on: offered");
+});
+
 test("a live Ship terminal: typed into when idle, left alone when working or waiting on his answer", async () => {
   const ws = mkWs();
   const ship = mkSess(ws.id, { created_by: SHIP_BY, goal: "Ship ready PRs: acme/repo#1" });
   const origin = mkSess(ws.id);
-  sessions.end(origin.id);
+  endLongAgo(origin.id);
   const url = greenRow(ws.id, origin.id);
   const liveIds = new Set([ship.id]);
   const now = Date.now();
@@ -204,7 +227,7 @@ test("a live originating terminal keeps its PR until it has sat stopped 2h", asy
 test("skipped while another live terminal already has the PR in hand", async () => {
   const ws = mkWs();
   const origin = mkSess(ws.id);
-  sessions.end(origin.id);
+  endLongAgo(origin.id);
   const url = greenRow(ws.id, origin.id);
   const num = url.split("/").pop();
   const byHand = mkSess(ws.id, { goal: `merge + deploy PR #${num}` });
@@ -217,7 +240,7 @@ test("skipped while another live terminal already has the PR in hand", async () 
   // Named in another terminal's feed instead of its goal.
   const ws2 = mkWs();
   const o2 = mkSess(ws2.id);
-  sessions.end(o2.id);
+  endLongAgo(o2.id);
   const url2 = greenRow(ws2.id, o2.id);
   const reader = mkSess(ws2.id, { goal: "look around" });
   const live = sessions.list({ workspace_id: ws2.id, status: "live" });
@@ -234,7 +257,7 @@ test("skipped while another live terminal already has the PR in hand", async () 
 test("caps: ≤5 PRs per terminal, one new Ship terminal per workspace per pass, ≤4 per hour in all", async () => {
   const ws = mkWs();
   const origin = mkSess(ws.id);
-  sessions.end(origin.id);
+  endLongAgo(origin.id);
   const urls = Array.from({ length: 7 }, () => greenRow(ws.id, origin.id));
   const calls = fresh();
   const out = await shipPass(Date.now(), deps(calls, { liveIds: new Set(), enabled: only(ws.id) }));
@@ -246,7 +269,7 @@ test("caps: ≤5 PRs per terminal, one new Ship terminal per workspace per pass,
   const many = Array.from({ length: MAX_NEW_PER_HOUR + 2 }, () => {
     const w = mkWs();
     const o = mkSess(w.id);
-    sessions.end(o.id);
+    endLongAgo(o.id);
     greenRow(w.id, o.id);
     return w;
   });
@@ -263,7 +286,7 @@ test("caps: ≤5 PRs per terminal, one new Ship terminal per workspace per pass,
 test("a seat-cap refusal leaves the rows un-offered and warns once", async () => {
   const ws = mkWs();
   const origin = mkSess(ws.id);
-  sessions.end(origin.id);
+  endLongAgo(origin.id);
   const url = greenRow(ws.id, origin.id);
   let tries = 0;
   const warn = console.warn;
@@ -284,7 +307,7 @@ test("a seat-cap refusal leaves the rows un-offered and warns once", async () =>
 test("robert.ship_loop off: nothing opens or is typed, rows stay tracked; on by default", async () => {
   const ws = mkWs();
   const origin = mkSess(ws.id);
-  sessions.end(origin.id);
+  endLongAgo(origin.id);
   const url = greenRow(ws.id, origin.id);
   const mine = (c: Calls) => c.opened.filter((o) => o.workspace_id === ws.id).length;
   // The real setting, read the way the pass reads it — scoped to this workspace so rows left by
@@ -308,7 +331,7 @@ test("robert.ship_loop off: nothing opens or is typed, rows stay tracked; on by 
 test("allowed() false: the workspace is skipped before opening or typing; rows stay un-offered", async () => {
   const ws = mkWs();
   const origin = mkSess(ws.id);
-  sessions.end(origin.id);
+  endLongAgo(origin.id);
   const url = greenRow(ws.id, origin.id);
   const asked: string[] = [];
   const calls = fresh();
@@ -327,7 +350,7 @@ test("the real gate: Ship terminals ignored this week → none opened or typed; 
     return s.id;
   });
   const origin = mkSess(ws.id);
-  sessions.end(origin.id);
+  endLongAgo(origin.id);
   const url = greenRow(ws.id, origin.id);
   const calls = fresh();
   await shipPass(Date.now(), deps(calls, { enabled: only(ws.id) }));
@@ -351,7 +374,7 @@ test("the real gate: Ship terminals ignored this week → none opened or typed; 
 test("auto-merge workspaces are never offered — they merge their own", async () => {
   const ws = mkWs(true);
   const origin = mkSess(ws.id);
-  sessions.end(origin.id);
+  endLongAgo(origin.id);
   greenRow(ws.id, origin.id);
   const calls = fresh();
   await shipPass(Date.now(), deps(calls, { enabled: (id) => id === ws.id }));

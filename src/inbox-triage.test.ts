@@ -47,10 +47,14 @@ test("a followed-channel row flips the default: an ask to the team is not his, u
   assert.ok(!dm.includes("conversation he FOLLOWS"));
 });
 
-test("triageInboxItem shows the model only this client's live terminals and its last week, never the row itself", async () => {
+test("triageInboxItem shows the model only this client's live terminals, the ones that just closed and its last week, never the row itself", async () => {
   const ws = mkWs(), other = mkWs();
   session(ws.id, "Inbox: fix the loader");
+  session(ws.id, "fixed the export yesterday", true);
   session(ws.id, "an old closed one", true);
+  db.prepare("UPDATE sessions SET ended_at=? WHERE goal=?").run(new Date(Date.now() - 3 * 86_400_000).toISOString(), "an old closed one");
+  db.prepare("UPDATE sessions SET summary=? WHERE goal=?").run("Export fixed and the reply drafted", "fixed the export yesterday");
+  session(other.id, "another client's closed one", true);
   session(other.id, "another client's work");
   const old = add(ws.id, "from long ago");
   db.prepare("UPDATE inbox_items SET created_at=? WHERE id=?").run(new Date(Date.now() - 9 * 86_400_000).toISOString(), old.id);
@@ -63,7 +67,8 @@ test("triageInboxItem shows the model only this client's live terminals and its 
   assert.deepEqual(v, { work: false, why: "repeat of a live terminal", task: null });
   assert.ok(seen.includes("- Inbox: fix the loader"));
   assert.ok(seen.includes("yesterday's ask"));
-  for (const no of ["an old closed one", "another client's work", "another client's row", "from long ago"]) assert.ok(!seen.includes(no), no);
+  assert.match(seen, /fixed the export yesterday → Export fixed and the reply drafted/);
+  for (const no of ["an old closed one", "another client's closed one", "another client's work", "another client's row", "from long ago"]) assert.ok(!seen.includes(no), no);
   assert.equal(seen.split("the new one").length, 2, "the row appears once, as the item");
 });
 

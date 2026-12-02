@@ -201,19 +201,19 @@ export function discardDraft(id: string): { ok: true; draft: OutboxView } | Refu
   return { ok: true, draft: viewOf(next) };
 }
 
-/** The reason a draft closes with when the operator already sent it himself, in Slack. */
+/** The reason a draft closes with when the operator already sent it himself. drafts.seenSent reads both. */
 export const SENT_ELSEWHERE = "sent in Slack: ";
+export const SENT_BY_EMAIL = "sent by email: ";
 
 /**
- * The Slack triage saw his own message in the draft's conversation after the draft was written: the
- * draft is done, so it leaves the list. It only closes a waiting Slack draft of the caller's own
+ * The Slack triage saw his own message in the draft's conversation (or his sent mail) after the draft was
+ * written: the draft is done, so it leaves the list. It only closes a waiting draft of the caller's own
  * workspace (`wsId` null = the operator) — nothing is sent, and the words stay in the row.
  */
 export function settleSentElsewhere(id: string, wsId: string | null, evidence: string): { ok: true; draft: OutboxView } | Refusal {
   const d = drafts.get(id);
   if (!d || (wsId !== null && d.workspace_id !== wsId)) return { ok: false, status: 404, code: "not_found", error: "not found" };
-  if (d.kind !== "slack") return { ok: false, status: 409, code: "state", error: "only a Slack draft can be seen sent in Slack", draft: viewOf(d) };
-  if (!drafts.discard(id, SENT_ELSEWHERE + evidence.replace(/\s+/g, " ").trim())) return { ok: false, status: 409, code: "state", error: `it is ${d.state} — nothing to close`, draft: viewOf(d) };
+  if (!drafts.discard(id, (d.kind === "email" ? SENT_BY_EMAIL : SENT_ELSEWHERE) + evidence.replace(/\s+/g, " ").trim())) return { ok: false, status: 409, code: "state", error: `it is ${d.state} — nothing to close`, draft: viewOf(d) };
   const next = drafts.get(id)!;
   publish(next);
   return { ok: true, draft: viewOf(next) };
