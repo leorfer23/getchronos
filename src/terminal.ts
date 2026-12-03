@@ -792,7 +792,7 @@ async function openSessionOnce(
   let row: Session;
   let cwd: string;
   if (opts.resumeId) {
-    row = sessions.revive(opts.resumeId)!;
+    row = sessions.revive(opts.resumeId, opts.agent_name)!;
     cwd = row.cwd;
   } else if (opts.agentSessionId && opts.resumeAgent) {
     const existing = sessions.get(opts.agentSessionId);
@@ -2061,6 +2061,8 @@ export async function startTerminals() {
         resumeId: s.id,
         workspace_id: s.workspace_id, repo_id: s.repo_id, ticket_id: s.ticket_id,
         backend: s.backend, model: s.model, role: s.role, cwd: s.cwd,
+        // reapAll above cleared its handle; it comes back with the same one (sessions.revive).
+        ...(s.agent_name ? { agent_name: s.agent_name } : {}),
         ...(seed ? { seed } : {}),
       });
       revived++;
