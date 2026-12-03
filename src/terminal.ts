@@ -57,6 +57,7 @@ import { terminalPreflight } from "./terminal-preflight.js";
 import { routeConfigDir, routeProfileForHost } from "./profile-route.js";
 import { claudeDirFor, loginDeadFor } from "./login-dead.js";
 import { setting, settingOn } from "./settings.js";
+import { outreachBlock } from "./outreach.js";
 import { dupGoal, tellRobertDup, type DupGoal } from "./dup-goal.js";
 import { accountNotice } from "./account-hold.js";
 import { modelForKind } from "./kind-model.js";
@@ -915,8 +916,10 @@ async function openSessionOnce(
   // line, so the agent does not spend turns finding out (terminal-preflight.ts). Local spawns only: a
   // remote terminal's machine is not the one this would probe. Bounded; "" when all is well.
   const preflight = remote ? "" : await terminalPreflight(ws);
+  // The operator's one exception to DRAFT EVERYWHERE (outreach.ts): the Lead he named here, right after the rule.
+  const outreach = outreachBlock(row, opts.workspace_id);
   const sysArg = backend.appendsSystem
-    ? ([row.role === "lead" ? agentPrompt("lead") : null, leadBlock, isInboxAuto(row) ? INBOX_AUTO_RULES : null, FOCUS_CONTRACT, hostBlock, browserBlock(), artifactChoiceBlock(backend.name, opts.workspace_id), preflight, ctx, rel].filter(Boolean).join("\n\n") || null)
+    ? ([row.role === "lead" ? agentPrompt("lead") : null, leadBlock, isInboxAuto(row) ? INBOX_AUTO_RULES : null, FOCUS_CONTRACT, outreach, hostBlock, browserBlock(), artifactChoiceBlock(backend.name, opts.workspace_id), preflight, ctx, rel].filter(Boolean).join("\n\n") || null)
     : null;
   // Seed the conversation: the ticket context (or a passed seed) is typed in once the CLI has booted.
   // Defined here (a remote spec carries it) but, for a local terminal, still EVALUATED after the spawn
@@ -941,7 +944,7 @@ async function openSessionOnce(
     // contract alone into a bare exploratory chat).
     // A resumed chat already carries them from its first prompt: pasting them again would be a new turn.
     if (!backend.appendsSystem && !opts.resumeId && (seed || ctx)) {
-      const pre = [leadBlock, isInboxAuto(row) ? INBOX_AUTO_RULES : null, FOCUS_CONTRACT, hostBlock, browserBlock(), preflight, ctx].filter(Boolean).join("\n\n");
+      const pre = [leadBlock, isInboxAuto(row) ? INBOX_AUTO_RULES : null, FOCUS_CONTRACT, outreach, hostBlock, browserBlock(), preflight, ctx].filter(Boolean).join("\n\n");
       seed = pre + (seed ? `\n\n--- Your task ---\n${seed}` : "");
     }
     return seed;
