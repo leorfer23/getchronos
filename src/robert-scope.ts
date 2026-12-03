@@ -178,6 +178,9 @@ export function derivedWriteRefusal(req: express.Request): string | null {
     // Auto-pick (autopick.ts): which of the operator's questions Robert may answer for him. Same rule:
     // he may give it back (off); he never turns it on, nor clears it to whatever it would inherit.
     if (key === "robert.autopick" && (body.value === null || String(body.value ?? "off").trim() !== "off")) return operatorOnly(`${key} (which questions Robert may answer in the operator's place)`);
+    // Outreach (outreach.ts): a Lead sending as the operator is his grant alone. Robert may close it (empty or
+    // cleared, which inherits the empty default); he never opens it, widens its rules or names another Lead.
+    if (key.startsWith("outreach.") && body.value !== null && String(body.value ?? "").trim() !== "") return operatorOnly(`${key} (a Lead sending as the operator)`);
     const col = SETTING_COLUMN[key];
     if (col) {
       const wsRef = typeof body.workspace === "string" ? body.workspace : typeof body.workspace_id === "string" ? body.workspace_id : "";
