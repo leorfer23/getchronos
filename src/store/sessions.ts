@@ -450,8 +450,14 @@ export const sessions = {
       .run(now(), reason ?? null, id);
   },
   // Flip an ended session back to live (used when resuming its transcript in a fresh pty).
-  revive(id: string): Session | undefined {
+  // `agentName`: the handle it had before a daemon restart (reapAll clears it), put back unless another live
+  // session took it meanwhile. A name is how a Lead is told apart (outreach.ts), so losing it is not cosmetic.
+  revive(id: string, agentName?: string | null): Session | undefined {
     db.prepare("UPDATE sessions SET status='live', ended_at=NULL, end_reason=NULL WHERE id=?").run(id);
+    if (agentName) {
+      db.prepare("UPDATE sessions SET agent_name=? WHERE id=? AND NOT EXISTS (SELECT 1 FROM sessions WHERE agent_name=? AND status='live' AND id<>?)")
+        .run(agentName, id, agentName, id);
+    }
     // end() burned the old credential; a reopened Lead gets a fresh one for its new pty.
     db.prepare("UPDATE sessions SET lead_token=? WHERE id=? AND role='lead'").run(randomBytes(16).toString("hex"), id);
     return this.get(id);
