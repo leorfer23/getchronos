@@ -283,7 +283,7 @@ describe("leadCloseDone — own finished workers only", () => {
 });
 
 describe("reopen ownership", () => {
-  test("Lead may type/reopen only its worker; another Lead is refused; lead_id survives end+revive", () => {
+  test("a Lead may type/reopen any terminal of its workspace but itself; lead_id survives end+revive", () => {
     const a = mkLead();
     const b = mkLead();
     const mine = mkWorker(a.id);
@@ -291,14 +291,14 @@ describe("reopen ownership", () => {
     const scopeA = { ws: wsId, leadId: a.id };
     const scopeB = { ws: wsId, leadId: b.id };
     assert.equal(leadMayType(scopeA, mine), true);
-    assert.equal(leadMayType(scopeA, theirs), false);
-    assert.equal(leadMayType(scopeB, mine), false);
+    assert.equal(leadMayType(scopeA, theirs), true, "same workspace, another Lead's worker");
+    assert.equal(leadMayType(scopeB, mine), true);
+    assert.equal(leadMayType(scopeA, a), false, "never itself");
 
     sessions.end(mine.id);
     const revived = sessions.revive(mine.id)!;
     assert.equal(revived.lead_id, a.id, "revive must keep lead_id so the pty gets leadWorkerBlock + MC_LEAD_ID");
     assert.equal(leadMayType(scopeA, revived), true);
-    assert.equal(leadMayType(scopeB, revived), false);
   });
 });
 

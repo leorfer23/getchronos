@@ -152,17 +152,31 @@ test("only the operator grants ship: an agent cannot widen its own permission", 
   assert.equal(sessions.get(s.id)!.ship, "merge");
 });
 
-test("a Lead answers its own worker's ask, as itself — and nobody else's", async () => {
+test("a Lead answers any Lead-routed ask of its workspace, as itself — never another workspace's", async () => {
   const worker = sessions.create({ workspace_id: A.id, role: "worker", goal: "the migration", cwd: tmp, lead_id: leadA.id } as any);
   const neighbour = sessions.create({ workspace_id: A.id, role: "worker", goal: "theirs", cwd: tmp, lead_id: null } as any);
   const theirs = asks.create({ session_id: neighbour.id, workspace_id: A.id, route: "lead", question: "rebaseline?", options: ["yes", "no"] } as any);
-  assert.equal((await call("POST", `/asks/${theirs.id}/answer`, asLeadA, { answer: "yes" })).status, 404);
   const mine = asks.create({ session_id: worker.id, workspace_id: A.id, route: "lead", question: "rebaseline?", options: ["yes", "no"] } as any);
   assert.equal((await call("POST", `/asks/${mine.id}/answer`, asLeadB, { answer: "yes" })).status, 404, "another workspace's Lead");
   const r = await call("POST", `/asks/${mine.id}/answer`, asLeadA, { answer: "yes" });
   assert.equal(r.status, 200, JSON.stringify(r.json));
   assert.equal(asks.get(mine.id)!.answered_by, `lead:${leadA.id.slice(0, 8)}`);
-  assert.equal(asks.get(theirs.id)!.status, "open");
+  const r2 = await call("POST", `/asks/${theirs.id}/answer`, asLeadA, { answer: "no" });
+  assert.equal(r2.status, 200, "a terminal of its workspace it did not open");
+});
+
+test("a Lead closes any terminal of its workspace — never itself, never another workspace's", async () => {
+  const operators = sessions.create({ workspace_id: A.id, role: "human", goal: "scratch", cwd: tmp } as any);
+  const elsewhere = sessions.create({ workspace_id: B.id, role: "human", goal: "theirs", cwd: tmp } as any);
+  assert.equal((await call("POST", `/sessions/${elsewhere.id}/kill`, asLeadA)).status, 404, "another workspace");
+  assert.equal(sessions.get(elsewhere.id)!.status, "live");
+  assert.equal((await call("POST", `/sessions/${leadA.id}/kill`, asLeadA)).status, 404, "itself");
+  assert.equal(sessions.get(leadA.id)!.status, "live");
+  assert.equal((await call("POST", `/sessions/${operators.id}/kill`, { ...json, "x-mc-lead": "forged" })).status, 401);
+  const r = await call("POST", `/sessions/${operators.id}/kill`, asLeadA);
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.equal(sessions.get(operators.id)!.status, "ended");
+  assert.equal(sessions.get(operators.id)!.end_reason, `closed by lead:${leadA.id.slice(0, 8)}`);
 });
 
 test("a Lead's board and broadcast reach its own slices and workers — not a neighbour Lead's in the same workspace", async () => {

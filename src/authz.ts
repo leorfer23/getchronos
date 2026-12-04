@@ -309,19 +309,19 @@ export function spawnRefusal(scope: CallerScope, lead: LeadScope): string | null
   return "only a Lead, Robert or the operator opens terminals — need more hands? `mc ask-robert`";
 }
 /**
- * May this Lead type into that terminal (POST /sessions/:id/input)?
+ * May this Lead drive that terminal — type into it, reopen it, close it, answer its questions?
  *
- * Ownership, not neighbourhood: only the terminals the daemon stamped with this Lead's id at spawn.
- * "Any terminal of my workspace" — what this was — made every Lead able to drive every OTHER Lead's
- * workers and the operator's own windows, all peers behind one workspace wall. The workspace check
- * is kept as a second wall: two ways to be wrong, one answer (a 404, so ids can't be probed).
+ * Any terminal of the Lead's OWN workspace (operator 2026-12-04: "que pueda controlar todo"): its
+ * workers, another Lead's, the operator's own windows. The workspace is the wall — a terminal of any
+ * other workspace is the same 404 as one that does not exist, so ids can't be probed across it. The
+ * only terminal refused inside the workspace is the Lead itself (closing or typing into yourself is
+ * never what a Lead means).
  */
 export function leadMayType(
   lead: { ws: string; leadId: string },
   target: Pick<Session, "id" | "workspace_id" | "lead_id">,
 ): boolean {
-  // A Lead's own `lead_id` is null (a Lead may not open a Lead), so this also refuses itself.
-  return target.workspace_id === lead.ws && target.lead_id === lead.leadId;
+  return !!lead.ws && target.workspace_id === lead.ws && target.id !== lead.leadId;
 }
 // 404 (not 403) so a scoped caller can't distinguish "wrong workspace" from "doesn't exist". Writes
 // the response and returns false when the caller should stop (invalid token, or workspace mismatch).

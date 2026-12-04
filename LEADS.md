@@ -268,8 +268,13 @@ steering seven workers could no longer say which slice each was on, or which wer
 
 ## Powers
 
-A Lead gets Robert-like hands **only over its own workers** (`sessions.lead_id ===` its id, via
-`leadScope(req)` / `leadGate` in `src/api.ts`). Every security refusal Robert gets, the Lead gets —
+A Lead controls **every terminal of its own workspace** but itself (operator, 2026-12-04: "que pueda
+controlar todo") — its workers, another Lead's, the operator's own windows: type/keys
+(`POST /sessions/:id/input`), answer a Lead-routed ask, reopen, and close outright
+(`POST /sessions/:id/kill` with `x-mc-lead`; the row's `end_reason` reads `closed by lead:<id8>`).
+One rule decides all four: `leadMayType` in `src/authz.ts` — same workspace, not itself. Another
+workspace's terminal is the same 404 as a missing id. The board, broadcast and close-done stay
+scoped to its own workers (`sessions.lead_id ===` its id). Every security refusal Robert gets, the Lead gets —
 and a Lead may never invent an override the operator has not said yes to.
 
 1. **Worktrees** — `removeWorktreeAs` (`src/worktrees.ts`) accepts `caller.lead`. It may delete the
@@ -282,16 +287,16 @@ and a Lead may never invent an override the operator has not said yes to.
    uncommitted files and no commits missing from every remote (squash-merged counts as landed).
    Anything else comes back in `skipped` with the reason. Everything else about closing stays the
    operator's (`operatorMayCloseTerminal` in `src/authz.ts`: Desk ✕ / phone / Telegram ✅ with
-   `x-mc-operator: 1`) — `mc session kill`, `/desk/close-done`, another Lead's or the operator's
-   terminals. Ticked workers do not count toward `CHRONOS_LEAD_MAX_WORKERS` (`openSession`).
+   `x-mc-operator: 1`) — `/desk/close-done`. A terminal close-done skips can still be closed
+   outright with `mc session kill` (any terminal of the Lead's workspace). Ticked workers do not count toward `CHRONOS_LEAD_MAX_WORKERS` (`openSession`).
    The operator sweep (`closeDoneSessions`, behind `/desk/close-done`) never closes a ticked Lead
    while it still has a live worker the same sweep is not closing — killing it orphans every
    terminal reporting to it. Workers are killed before their Lead, so an all-done fleet closes in one call.
-3. **Reopen** — a Lead may reopen only its own workers; `lead_id` is kept through `revive`; the
-   reopened pty gets `leadWorkerBlock` + `MC_LEAD_ID` again. Another Lead → 404.
+3. **Reopen** — a Lead may reopen any ended terminal of its workspace; `lead_id` is kept through
+   `revive`, so a worker's pty gets `leadWorkerBlock` + `MC_LEAD_ID` again. Another workspace → 404.
 4. **Worklog** — `POST /workspaces/:id/worklog` allows a Lead only in its own workspace; author is
    forced to `lead:<id8>`. `mc worklog` sends the header.
-5. **Still closed** to a Lead: killing terminals outright, vars write, `/desk/close-done`, `/sessions/:id/drop`.
+5. **Still closed** to a Lead: any other workspace, vars write, `/desk/close-done`, `/sessions/:id/drop`.
 6. **Audit** — every use publishes a bus event with `by` / `actor` `lead:<id8>` (`src/activity.ts`).
 
 ## Scale

@@ -126,29 +126,22 @@ test("leadScope: an ended lead's token no longer resolves — sessions.end clear
   assert.deepEqual(leadScope(fakeReq({ "x-mc-lead": again! })), { ws: w.id, leadId: lead.id });
 });
 
-// ─────────────────── leadMayType: a Lead types into ITS OWN workers only ───────────────────
+// ─────────────── leadMayType: a Lead drives every terminal of ITS workspace ───────────────
 
-test("leadMayType: its own worker yes; another Lead's worker, an operator's terminal and itself no", () => {
+test("leadMayType: any terminal of its workspace — its workers, another Lead's, the operator's — but not itself", () => {
   const w = workspaces.create({ slug: "two-leads", name: "Acme", config_dir: "/tmp/two-leads" });
   const a = sessions.create({ workspace_id: w.id, role: "lead", cwd: "/tmp" });
   const b = sessions.create({ workspace_id: w.id, role: "lead", cwd: "/tmp" });
   const scope = { ws: w.id, leadId: a.id };
   const mine = sessions.create({ workspace_id: w.id, role: "worker", cwd: "/tmp", lead_id: a.id });
   const theirs = sessions.create({ workspace_id: w.id, role: "worker", cwd: "/tmp", lead_id: b.id });
-  // Opened by the operator at the wall: same workspace, nobody's worker. This is what the old
-  // workspace-wide rule let a Lead type into.
   const operators = sessions.create({ workspace_id: w.id, role: "human", cwd: "/tmp" });
 
   assert.equal(leadMayType(scope, mine), true);
-  assert.equal(leadMayType(scope, theirs), false, "Lead A may not type into Lead B's worker");
-  assert.equal(leadMayType(scope, operators), false, "nor into a terminal the operator opened");
-  assert.equal(leadMayType(scope, a), false, "nor into itself");
-  assert.equal(leadMayType(scope, b), false, "nor into the other Lead");
-  // And the string that used to be the linkage buys nothing.
-  const impostor = sessions.create({
-    workspace_id: w.id, role: "worker", cwd: "/tmp", created_by: `lead:${a.id.slice(0, 8)}`,
-  });
-  assert.equal(leadMayType(scope, impostor), false, "created_by is a label, not a credential");
+  assert.equal(leadMayType(scope, theirs), true, "another Lead's worker in the same workspace");
+  assert.equal(leadMayType(scope, operators), true, "a terminal the operator opened in this workspace");
+  assert.equal(leadMayType(scope, b), true, "the other Lead of this workspace");
+  assert.equal(leadMayType(scope, a), false, "never itself");
 });
 
 test("leadMayType: a worker of this Lead in ANOTHER workspace is still refused", () => {
@@ -159,6 +152,8 @@ test("leadMayType: a worker of this Lead in ANOTHER workspace is still refused",
   // case a row ever crosses by another route.
   const stray = sessions.create({ workspace_id: other.id, role: "worker", cwd: "/tmp", lead_id: lead.id });
   assert.equal(leadMayType({ ws: home.id, leadId: lead.id }, stray), false);
+  const stranger = sessions.create({ workspace_id: other.id, role: "human", cwd: "/tmp" });
+  assert.equal(leadMayType({ ws: home.id, leadId: lead.id }, stranger), false, "another workspace's terminal");
 });
 
 test("spawnRefusal: only the operator, Robert and a live Lead of that workspace open terminals", () => {

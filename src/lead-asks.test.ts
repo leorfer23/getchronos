@@ -73,7 +73,7 @@ test("a terminal with no live Lead has none to ask — the CLI falls back rather
 
 // ─────────────────────────── who may answer it ───────────────────────────
 
-test("a Lead may answer only its OWN workers' asks — never a neighbour Lead's, a stranger's, or a run's", () => {
+test("a Lead answers any Lead-routed ask in its workspace — never another workspace's or a run's", () => {
   const ws = mkWs(), other = mkWs();
   const a = mkLead(ws.id), b = mkLead(ws.id);
   const mine = mkWorker(ws.id, a.id);
@@ -81,12 +81,13 @@ test("a Lead may answer only its OWN workers' asks — never a neighbour Lead's,
   const elsewhere = mkWorker(other.id, null);
   const operators = sessions.create({ workspace_id: ws.id, role: "human", cwd: "/tmp", goal: "scratch" } as any);
 
-  assert.equal(leadMayAnswer(a.id, mkAsk(mine), mine), true);
-  assert.equal(leadMayAnswer(a.id, mkAsk(theirs), theirs), false, "its neighbour's worker, behind the same workspace wall");
-  assert.equal(leadMayAnswer(a.id, mkAsk(elsewhere), elsewhere), false, "another workspace entirely");
-  assert.equal(leadMayAnswer(a.id, mkAsk(operators), operators), false, "a terminal the operator opened himself");
-  assert.equal(leadMayAnswer(a.id, { session_id: null, route: "lead", escalated_at: null }, mine), false, "a dispatched run's ask — a Lead owns terminals, not jobs");
-  assert.equal(leadMayAnswer(a.id, mkAsk(mine), undefined), false, "a session row that has since gone");
+  const A = { ws: ws.id, leadId: a.id };
+  assert.equal(leadMayAnswer(A, mkAsk(mine), mine), true);
+  assert.equal(leadMayAnswer(A, mkAsk(theirs), theirs), true, "its neighbour Lead's worker, same workspace");
+  assert.equal(leadMayAnswer(A, mkAsk(operators), operators), true, "a terminal the operator opened in this workspace");
+  assert.equal(leadMayAnswer(A, mkAsk(elsewhere), elsewhere), false, "another workspace entirely");
+  assert.equal(leadMayAnswer(A, { session_id: null, route: "lead", escalated_at: null }, mine), false, "a dispatched run's ask — no terminal");
+  assert.equal(leadMayAnswer(A, mkAsk(mine), undefined), false, "a session row that has since gone");
 });
 
 // ─────────────────────────── the card says whose turn it is ───────────────────────────
@@ -215,20 +216,20 @@ test("a Lead may not answer an ask that has moved on — fallen back, --robert, 
   const lead = mkLead(ws.id);
   const worker = mkWorker(ws.id, lead.id);
   const mine = mkAsk(worker);
-  assert.equal(leadMayAnswer(lead.id, mine, worker), true, "while it is still the Lead's");
+  assert.equal(leadMayAnswer({ ws: ws.id, leadId: lead.id }, mine, worker), true, "while it is still the Lead's");
 
   // The 10-minute fallback flipped it: the operator may be looking at it on his phone by now.
   asks.setRoute(mine.id, "robert");
-  assert.equal(leadMayAnswer(lead.id, asks.get(mine.id)!, worker), false);
+  assert.equal(leadMayAnswer({ ws: ws.id, leadId: lead.id }, asks.get(mine.id)!, worker), false);
 
   // The worker went over its Lead's head on purpose (`mc ask-robert --robert`).
   const overHead = mkAsk(worker, "robert");
-  assert.equal(leadMayAnswer(lead.id, overHead, worker), false);
+  assert.equal(leadMayAnswer({ ws: ws.id, leadId: lead.id }, overHead, worker), false);
 
   // Robert handed it up: answering it now would decide something already on the operator's phone.
   const escalated = mkAsk(worker);
   asks.escalate(escalated.id, "needs your call");
-  assert.equal(leadMayAnswer(lead.id, asks.get(escalated.id)!, worker), false);
+  assert.equal(leadMayAnswer({ ws: ws.id, leadId: lead.id }, asks.get(escalated.id)!, worker), false);
 });
 
 test("the inbox line stops offering `mc answer` once the question is not the Lead's to settle", () => {

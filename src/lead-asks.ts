@@ -10,8 +10,9 @@
  *    becomes Robert's by exactly the path `route: "robert"` takes on creation (triageAsk), and so
  *    does every open ask of a Lead that ends. Once: the re-route rewrites `route`, so the sweep that
  *    runs a minute later sees a Robert ask and leaves it alone.
- *  - **A Lead may answer ONLY its own workers' asks.** Its credential is not a workspace token: the
- *    ask's session must carry that Lead's `lead_id`, which the daemon stamped at spawn.
+ *  - **A Lead answers only inside its own workspace.** Any terminal of that workspace whose ask is
+ *    still routed to a Lead (its own workers, another Lead's) — never another workspace's, never a
+ *    dispatched run's (no terminal), never one that has moved on to Robert or the operator.
  */
 import { asks, leadEvents, sessions, workspaces, type Ask } from "./store.js";
 import { CONFIG } from "./config.js";
@@ -58,12 +59,12 @@ export function mayRouteToLead(sessionId: string): boolean {
  *    id something the operator is looking at on his phone — deciding what was taken away from it.
  */
 export function leadMayAnswer(
-  leadId: string,
+  lead: { ws: string; leadId: string },
   ask: Pick<Ask, "session_id" | "route" | "escalated_at">,
-  target: Pick<Session, "lead_id"> | undefined,
+  target: Pick<Session, "id" | "workspace_id"> | undefined,
 ): boolean {
   if (ask.route !== "lead" || ask.escalated_at) return false;
-  return !!ask.session_id && !!target && target.lead_id === leadId;
+  return !!ask.session_id && !!target && !!lead.ws && target.workspace_id === lead.ws && target.id !== lead.leadId;
 }
 
 /** The inbox row a Lead sees for a question (`● <id8> ASK — …`), plus the wake that delivers it. */
