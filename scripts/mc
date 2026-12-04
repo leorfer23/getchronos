@@ -435,7 +435,7 @@ const HELP = `mc — Mission Control backlog CLI
   mc session attach <ID>             drive a live terminal from here (ctrl-] detaches, ctrl-C hits the agent)
   mc session focus <ID> [-n 20]      what that terminal is doing, in plain English (read-only)
   mc session send <ID> "text" [--no-enter]   type into that terminal and press enter (admin-gated,
-                                     or a Lead's own credential — MC_LEAD_TOKEN — into its own workers)
+                                     or a Lead's own credential — MC_LEAD_TOKEN — into any terminal of its workspace)
   mc session send <ID> "brief" --goal "<goal>"   NEW work, not a follow-up: if that terminal already
                                      finished its goal and this is a different one, a fresh terminal opens
                                      in the same workspace and repo with its hand-off instead
@@ -507,7 +507,7 @@ const HELP = `mc — Mission Control backlog CLI
                                      operator). Refused, with the reason, if it is still working, has an open
                                      question, its hand-off still asks the operator for something, or its tree
                                      holds uncommitted/unpushed work.
-  mc session kill <ID>
+  mc session kill <ID>               close a terminal (operator; a Lead: any terminal of its workspace)
   mc agents [--ws ID] [--all]        one line per agent: state icon, name, progress, blocked reason, ticket
                                      (--all includes recently-settled agents + pending reviews)
   mc wall [--watch] [--open]         one Herdr tab per live session — every agent at a glance
@@ -4206,7 +4206,8 @@ function askOptions(multi) {
       // `session list` prints short ids — resolve one back to the full id, or the kill silently no-ops.
       const id = (await req("GET", "/sessions?status=live")).find((x) => x.id === ref || x.id.startsWith(ref))?.id;
       if (!id) die(`no live session matching ${ref}`);
-      await req("POST", "/sessions/" + id + "/kill");
+      // A Lead (no admin token, MC_LEAD_TOKEN in env) closes any terminal of its own workspace.
+      await req("POST", "/sessions/" + id + "/kill", undefined, adminToken() ? {} : LEAD_HEADERS);
       return console.log(`killed ${id.slice(0, 8)}`);
     }
     if (cmd === "reviews" && (pos[1] === "list" || !pos[1])) {

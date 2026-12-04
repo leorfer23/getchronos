@@ -1586,6 +1586,20 @@ export function startServer() {
   });
   api.post("/sessions/:id/kill", (req, res) => {
     const s = sessions.get(req.params.id);
+    // A live Lead closes any terminal of ITS workspace but itself (leadMayType — operator
+    // 2026-12-04: a Lead controls the whole workspace). Anything else is the same 404 as a missing id.
+    if (req.get("x-mc-lead")) {
+      const lead = leadScope(req);
+      if (!lead) return res.status(401).json({ error: "invalid lead token" });
+      if (!s || !leadMayType(lead, s)) return res.status(404).json({ error: "not found" });
+      if (s.cloud_agent_id) {
+        const run = cloudRunFor(s);
+        if (run) stopRun(run.id);
+      }
+      // The reason is the trail: the row says which Lead closed it.
+      killSession(s.id, `closed by lead:${lead.leadId.slice(0, 8)}`);
+      return res.json({ ok: true });
+    }
     if (s && !checkScope(req, res, s.workspace_id)) return;
     if (!operatorMayCloseTerminal(req, res)) return;
     // No pid to signal — stop the underlying run instead, so the cloud agent actually stops
@@ -3346,7 +3360,7 @@ export function startServer() {
     // Nothing below changes for admin/Robert/operator: without x-mc-lead this is the route it was.
     const lead = req.get("x-mc-lead") ? leadScope(req) : null;
     if (lead) {
-      if (!leadMayAnswer(lead.leadId, ask, ask.session_id ? sessions.get(ask.session_id) : undefined))
+      if (!leadMayAnswer(lead, ask, ask.session_id ? sessions.get(ask.session_id) : undefined))
         return res.status(404).json({ error: "not found" });
     } else if (!checkScope(req, res, ask.workspace_id)) return;
     if (ask.status !== "open") return res.status(409).json({ error: `ask already ${ask.status}` });
