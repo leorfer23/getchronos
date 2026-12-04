@@ -100,6 +100,54 @@ test("refused outright: email, comments and every other send tool, allowlist or 
   }
 });
 
+const MSG = "claude_ai_Acme"; // a product whose send_message is a message inside one of its workspaces
+const msg = (server = MSG) => call(`mcp__${server}__send_message`, { member: "someone@example.com", text: "the report is up" });
+
+test("in-workspace messages (2026-12-04): send_message passes on a server the workspace opens, list of Slack ids or not", async () => {
+  for (const env of [{ MC_SESSION: "t1", OPEN_MESSAGE_SERVERS: MSG }, { MC_SESSION: "t1", OPEN_MESSAGE_SERVERS: `acme,${MSG}` }, { OPEN_MESSAGE_SERVERS: MSG }]) {
+    for (const o of [{ env }, { env, allow: SELF }, { env, allow: "" }]) await passes(msg(), o);
+  }
+});
+
+test("refused: Gmail's send_message on both names, a server the workspace did not open, a nested name, the same product's other sends", async () => {
+  const env = { MC_SESSION: "t1", OPEN_MESSAGE_SERVERS: MSG };
+  for (const tool of ["mcp__claude_ai_Gmail__send_message", "mcp__gmail__send_message", "mcp__some_new_server__send_message",
+    `mcp__x__${MSG}__send_message`, `mcp__${MSG}__x__send_message`, `mcp__${MSG}__send_feedback`, `mcp__${MSG}__send_message_x`]) {
+    await refuses(call(tool, { to: "someone@example.com", body: "x" }), { allow: SELF, env }, /agents do not send/);
+  }
+  // Nothing opened, a Chronos session with no list, a list that names Gmail (void as a whole): refused.
+  await refuses(msg(), { allow: SELF }, /agents do not send/);
+  await refuses(msg(), { env: { MC_SESSION: "t1" } }, /agents do not send/);
+  await refuses(msg(), { env: { MC_SESSION: "t1", OPEN_MESSAGE_SERVERS: `${MSG},claude_ai_Gmail` } }, /agents do not send/);
+  await refuses(call("mcp__claude_ai_Gmail__send_message", { to: "x" }), { env: { OPEN_MESSAGE_SERVERS: "claude_ai_Gmail" } }, /agents do not send/);
+  // Another workspace's list never opens this one: a session carries its own workspace's var (or none).
+  await refuses(msg(), { env: { MC_SESSION: "t2", OPEN_MESSAGE_SERVERS: "other_product" } }, /agents do not send/);
+});
+
+test("scripts/mc reads OPEN_MESSAGE_SERVERS exactly as no-send.ts does", async () => {
+  const src = fs.readFileSync(MC, "utf8");
+  assert.ok(src.includes(`const OPEN_MESSAGE_TOOL = ${JSON.stringify(NS.OPEN_MESSAGE_TOOL)};`));
+  assert.ok(src.includes(`process.env.${NS.OPEN_MESSAGE_VAR}`));
+  for (const list of [MSG, `acme,${MSG}`, `${MSG},claude_ai_Gmail`, "claude_*", `${MSG}__x`, "acme"]) {
+    const open = (await gate(msg(), { env: { MC_SESSION: "t1", OPEN_MESSAGE_SERVERS: list } })) === PASS;
+    assert.equal(open, NS.parseMessageServers(list).includes(MSG), list);
+  }
+});
+
+test("a profile's hook routes send_message to the gate: an opened server's passes (exit 0), Gmail's is refused (exit 2)", () => {
+  const re = new RegExp(NS.SEND_GATE_PROFILE_MATCHER);
+  for (const t of [`mcp__${MSG}__send_message`, "mcp__claude_ai_Gmail__send_message", "mcp__gmail__send_message"]) assert.ok(re.test(t), t);
+  assert.ok(!re.test("mcp__slack__slack_send_message_draft"));
+  const real = fs.readFileSync(MC, "utf8");
+  const cmd = `OPEN_MESSAGE_SERVERS=${MSG} MC_SESSION=t1; export OPEN_MESSAGE_SERVERS MC_SESSION; ${NS.sendGateCommand()}`;
+  assert.equal(hookRun(cmd, msg(), real).status, 0);
+  for (const t of ["mcp__claude_ai_Gmail__send_message", "mcp__gmail__send_message", "mcp__some_new_server__send_message"]) {
+    const r = hookRun(cmd, call(t, { to: "x" }), real);
+    assert.equal(r.status, 2, t);
+    assert.match(r.stderr, /agents do not send/, t);
+  }
+});
+
 const asksOf = (out: string) => JSON.parse(out).hookSpecificOutput;
 
 test("a calendar invite, update or RSVP goes to the operator for a yes — on any server, in any session, list or not", async () => {
@@ -251,7 +299,7 @@ test("openSlackSelfSend: the posting tools leave the deny flag, the gate joins o
   assert.equal(dm, SELF_D, "MC_OPERATOR_SLACK_DM is his self-DM channel");
   const deny = denyOf(args);
   for (const r of NS.slackSelfSendRules()) assert.ok(!deny.includes(r), r);
-  for (const r of ["mcp__*__send_message", "mcp__*__reply", "mcp__*__slack_add_reaction", "mcp__claude_ai_Gmail__forward", "Bash(*chat.postMessage*)"])
+  for (const r of ["mcp__claude_ai_Gmail__send_message", "mcp__gmail__send_message", "mcp__*__reply", "mcp__*__slack_add_reaction", "mcp__claude_ai_Gmail__forward", "Bash(*chat.postMessage*)"])
     assert.ok(deny.includes(r), `${r} stays denied`);
   assert.equal(args.filter((a) => a === "--settings").length, 1, "merged, never a second --settings that would shadow the first");
   assert.equal(args.filter((a) => a === "--disallowed-tools").length, 1);
@@ -336,16 +384,23 @@ test("GET /api/no-send/self: the operator's token only; answers from the workspa
   const A = workspaces.create({ slug: `sg-a-${Date.now()}`, name: "Acme", config_dir: pa, default_dir: path.join(tmp, "a") } as any);
   const B = workspaces.create({ slug: `sg-b-${Date.now()}`, name: "Initech", config_dir: pb, default_dir: path.join(tmp, "b") } as any);
   workspaceVars.set(A.id, "OPERATOR_SLACK_SELF_IDS", SELF, null);
+  workspaceVars.set(A.id, "OPEN_MESSAGE_SERVERS", MSG, null);
   const base = `http://127.0.0.1:${PORT}/api/no-send/self?profile=`;
   const get = (p: string, headers: Record<string, string>) => fetch(base + encodeURIComponent(p), { headers }).then(async (r) => ({ status: r.status, json: await r.json().catch(() => null) }));
   const admin = { "x-mc-admin": CONFIG.adminToken };
   assert.deepEqual((await get(pa, admin)).json.ids, [SELF_U, SELF_D]);
   assert.deepEqual((await get(pb, admin)).json.ids, [], "B named no ids: A's never stand in for them");
+  assert.deepEqual((await get(pa, admin)).json.message_servers, [MSG]);
+  assert.deepEqual((await get(pb, admin)).json.message_servers, [], "B opened no message server: A's never stand in");
   for (const h of [{ "x-mc-workspace-token": workspaces.get(A.id)!.token! }, {}]) assert.equal((await get(pa, h)).status >= 400, true);
   // The whole chain for a hand-started session on A's profile: mc → this daemon → A's ids.
   const env = { MC_API: `http://127.0.0.1:${PORT}/api`, CHRONOS_ADMIN_TOKEN: CONFIG.adminToken, CLAUDE_CONFIG_DIR: pa };
   await passes(send({ channel_id: SELF_D, message: "hi" }), { env });
   await refuses(send({ channel_id: SELF_D, message: "hi" }), { env: { ...env, CLAUDE_CONFIG_DIR: pb } });
+  // The same chain opens A's in-workspace message tool, and only on A's profile.
+  await passes(msg(), { env });
+  await refuses(msg(), { env: { ...env, CLAUDE_CONFIG_DIR: pb } }, /agents do not send/);
+  await refuses(call("mcp__claude_ai_Gmail__send_message", { to: "x" }), { env }, /agents do not send/);
 });
 
 // ── every profile's settings.json, for the sessions he starts himself ─────────────────────────────

@@ -162,7 +162,7 @@ test("what the process may do: no built-in tool, no permission bypass, one allow
   const deny = args[args.indexOf("--disallowed-tools") + 1].split(",");
   const all = NS.claudeNoSendRules();
   assert.deepEqual(all.filter((r) => !deny.includes(r)).sort(), ["mcp__*__slack_send_message", S.SEND_TOOL].sort(), "only the one tool's own rules leave the agents' deny list");
-  for (const still of ["mcp__claude_ai_Slack__slack_send_message", "mcp__plugin_slack_slack__slack_send_message", "mcp__slack__slack_schedule_message", "mcp__*__send_message", "Bash(*chat.postMessage*)"]) assert.ok(deny.includes(still), still);
+  for (const still of ["mcp__claude_ai_Slack__slack_send_message", "mcp__plugin_slack_slack__slack_send_message", "mcp__slack__slack_schedule_message", "mcp__claude_ai_Gmail__send_message", "mcp__gmail__send_message", "Bash(*chat.postMessage*)"]) assert.ok(deny.includes(still), still);
   const settings = JSON.parse(args[args.indexOf("--settings") + 1]);
   assert.equal(settings.disableAllHooks, false);
   assert.equal(settings.hooks.PreToolUse.length, 1);

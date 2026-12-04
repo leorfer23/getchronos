@@ -6,6 +6,7 @@
  * own deny list (claude only). Both key off the session row, so a reopen keeps the box.
  */
 import { CONFIG } from "./config.js";
+import { openMessageRules } from "./no-send.js";
 
 export const INBOX_AUTO_BY = "inbox";
 /** Robert's self-wake (src/robert-selfwake.ts) opens terminals nobody chose either: same box. */
@@ -35,12 +36,17 @@ const DENY_BASH = [
   "terraform apply", "mc session kill",
 ];
 
-/** `--disallowed-tools` argv for the claude CLI. MCP servers named in CONFIG are cut off whole; single tools one by one. */
-export function inboxAutoDenyArgs(): string[] {
+/**
+ * `--disallowed-tools` argv for the claude CLI. MCP servers named in CONFIG are cut off whole; single tools one by one.
+ * `openMessageServers`: the servers whose in-workspace send_message the workspace opens for agents (no-send.ts,
+ * 2026-12-04) — denied by name here: not for a box nobody opened.
+ */
+export function inboxAutoDenyArgs(openMessageServers: string[] = []): string[] {
   const tools = [
     ...DENY_BASH.map((p) => `Bash(${p}:*)`),
     ...CONFIG.inboxAuto.denyMcp.map((s) => `mcp__${s}`),
     ...CONFIG.inboxAuto.denyMcpTools.map((t) => `mcp__${t}`),
+    ...openMessageRules(openMessageServers),
   ];
   return ["--disallowed-tools", tools.join(",")];
 }

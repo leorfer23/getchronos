@@ -23,6 +23,19 @@
  * the operator lets agents comment on, transition and edit Jira issues themselves, so no Jira tool is
  * listed. Confluence, ClickUp and GitHub comments still are.
  *
+ * In-workspace messages exception (2026-12-04): agents may send a `send_message` that is an in-product
+ * direct message between members of ONE workspace of a product the operator runs (the recipient must be a
+ * member, and the tool asks for its own confirm step before anything goes). Gmail's connector uses the same
+ * bare name and sends email, so `send_message` is the one tool the `mcp__*__` glob cannot deny: claude gets
+ * the exact `mcp__<server>__send_message` per KNOWN_SERVERS instead (Gmail's names among them), and the send
+ * gate decides the rest — it passes send_message only on a server the workspace names in its var
+ * OPEN_MESSAGE_SERVERS (exact server names, never a Gmail one; a session started by hand asks the daemon
+ * for the list of the workspace on its profile, like the Slack ids) and refuses it on every other server,
+ * a Gmail one or one it has never seen (fail closed). grok, cursor and opencode have no hook and cannot carve
+ * one server out of a glob without opening it for every server, so they keep denying send_message on any
+ * server. A terminal that opened by itself (inbox-guard.ts) keeps it denied by name. Those products' other
+ * outward tools (feedback, comments, invites, envelopes) stay denied as before.
+ *
  * THE SEND GATE (claude only). A spawn whose workspace names the operator's Slack ids keeps every deny
  * above except the Slack posting tools (SLACK_SELF_SEND_TOOLS), and carries a PreToolUse hook in its
  * own `--settings` (openSlackSelfSend): `mc hook send-gate --allow <ids>` lets a call through only when
@@ -94,6 +107,35 @@ export const SLACK_SELF_SEND_TOOLS = ["slack_send_message", "slack_schedule_mess
  */
 export const CALENDAR_ASK_TOOLS = ["create_event", "update_event", "respond_to_event"];
 
+/**
+ * Send tools whose bare name another server uses for something agents may do (see "In-workspace messages
+ * exception"): claude denies these per known server, never by the `mcp__*__` glob, and the gate refuses them
+ * on every server but those the workspace opened.
+ */
+const SERVER_SCOPED_TOOLS = ["send_message"];
+
+/** The in-workspace message tool, and the workspace var naming the servers whose one it is (exact names). */
+export const OPEN_MESSAGE_TOOL = "send_message";
+export const OPEN_MESSAGE_VAR = "OPEN_MESSAGE_SERVERS";
+
+/**
+ * The servers from OPEN_MESSAGE_SERVERS ("claude_ai_Acme,acme"). Fails closed like parseSlackSelfIds: one
+ * entry that is not a plain server name (a glob, a `__`, a space) or that names Gmail voids the whole list.
+ * scripts/mc openMessageServers mirrors it (a test keeps them in step).
+ */
+export function parseMessageServers(raw: string | null | undefined): string[] {
+  const parts = String(raw ?? "").split(/[\s,]+/).filter(Boolean);
+  if (!parts.length || parts.some((p) => !/^[A-Za-z0-9_-]+$/.test(p) || p.includes("__") || /gmail/i.test(p))) return [];
+  return [...new Set(parts)];
+}
+
+/** The servers a spawn's env opens (childEnv(ws) carries the workspace's vars). */
+export const openMessageServers = (env: Record<string, string | undefined> | null | undefined): string[] =>
+  parseMessageServers(env?.[OPEN_MESSAGE_VAR]);
+
+/** Exact deny rules for those servers' message tool: what a box that sends nothing (inbox-guard.ts) adds. */
+export const openMessageRules = (servers: string[]): string[] => servers.map((s) => `mcp__${s}__${OPEN_MESSAGE_TOOL}`);
+
 /** Server names in use across the operator's profiles (MCP servers, plugins, claude.ai connectors). */
 const KNOWN_SERVERS = [
   "slack", "plugin_slack_slack", "claude_ai_Slack", "gmail", "claude_ai_Gmail", "atlassian", "jira", "claude_ai_Atlassian",
@@ -119,7 +161,8 @@ function extra(name: string): string[] {
 export function claudeNoSendRules(): string[] {
   const mcp = new Set<string>();
   for (const t of SEND_TOOLS) {
-    mcp.add(`mcp__*__${t}`);
+    // send_message: never the glob — it would take an in-workspace message tool too (see the header).
+    if (!SERVER_SCOPED_TOOLS.includes(t)) mcp.add(`mcp__*__${t}`);
     for (const s of KNOWN_SERVERS) mcp.add(`mcp__${s}__${t}`);
   }
   for (const t of extra("CHRONOS_NO_SEND_TOOLS")) mcp.add(t);
@@ -226,7 +269,10 @@ export const NO_SEND_RULE =
   "DM to the operator himself: slack_send_message with channel_id set to $MC_OPERATOR_SLACK_DM, his own DM in this " +
   "workspace's Slack. Empty or unset means no send at all — draft. A gate refuses every other destination (a " +
   "channel, anyone else, a thread in any other conversation); do not look for a way around it. JIRA IS OPEN: you " +
-  "may comment on, transition and edit Jira issues yourself (fields, hours, status) — no draft, no one's yes needed.";
+  "may comment on, transition and edit Jira issues yourself (fields, hours, status) — no draft, no one's yes needed. " +
+  "IN-WORKSPACE MESSAGES ARE OPEN: send_message on a server listed in $OPEN_MESSAGE_SERVERS (a direct message to a " +
+  "member of that same product workspace, its confirm step included) is allowed; Gmail's send_message is email, and " +
+  "stays a draft.";
 
 /** Fold extra deny rules into the `--disallowed-tools` flag already in `args` (or add one). In place. */
 export function mergeDeny(args: string[], extra: string | null | undefined): string[] {
@@ -413,6 +459,16 @@ export function profileSelfSend(profile: string, wss: Array<{ config_dir: string
   if (!first.length || !on.every((w) => same(w.ids)))
     return { ids: [], why: "the workspace on this Claude profile has no OPERATOR_SLACK_SELF_IDS (or the workspaces sharing it disagree)" };
   return { ids: [...first] };
+}
+
+/**
+ * The servers a session started by hand on `profile` may send in-workspace messages on (GET
+ * /api/no-send/self): those the workspace on that profile opens, by the same rule as profileSelfSend —
+ * several workspaces there must all name the same list; none, or a disagreement: none.
+ */
+export function profileMessageServers(profile: string, wss: Array<{ config_dir: string | null | undefined; servers: string[] }>): string[] {
+  const r = profileSelfSend(profile, wss.map((w) => ({ config_dir: w.config_dir, ids: w.servers })));
+  return r.ids;
 }
 
 const GATE_CMD_RE = /\.mc\/bin\/mc"? hook send-gate\b/;
