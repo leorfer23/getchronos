@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import { INBOX_AUTO_RULES, inboxAutoDenyArgs, isInboxAuto } from "./inbox-guard.js";
-import { ensureCursorNoSend, installClaudeSendGate, mergeDeny, NO_SEND_RULE, openSlackSelfSend, operatorSlackIds } from "./no-send.js";
+import { ensureCursorNoSend, installClaudeSendGate, mergeDeny, NO_SEND_RULE, openMessageServers, openSlackSelfSend, operatorSlackIds } from "./no-send.js";
 import path from "node:path";
 import os from "node:os";
 import type { WebSocket } from "ws";
@@ -1038,7 +1038,7 @@ async function openSessionOnce(
       ? backend.interactiveArgs(opts.model ?? null, sysArg, cliDirs, spawnSessionId, doResume)
       : [];
     // An auto-opened inbox terminal: the CLI itself refuses merges, deploys and messaging (inbox-guard.ts).
-    if (isInboxAuto(row) && backend.name === "claude-code") mergeDeny(iArgs, inboxAutoDenyArgs()[1]);
+    if (isInboxAuto(row) && backend.name === "claude-code") mergeDeny(iArgs, inboxAutoDenyArgs(openMessageServers(childEnv(ws)))[1]);
     // What every request of this terminal re-sends before it has done anything (lean-prompt.ts).
     if (backend.name === "claude-code") iArgs.push(...leanClaudeArgs(configDir, opts.workspace_id ?? null));
     // A Slack that is not this workspace's own (a shared profile's login) never reaches it (slack-wall.ts).

@@ -105,7 +105,7 @@ test("a project's Robert gets the send gate when his project names the operator'
   assert.equal(open.settings.hooks.PreToolUse[0].matcher, SEND_GATE_FLAG_MATCHER);
   assert.match(open.settings.hooks.PreToolUse[0].hooks[0].command, /hook send-gate --allow U0SELF0001,D0SELF0001/);
   for (const r of slackSelfSendRules()) assert.ok(!open.deny.split(",").includes(r), r);
-  assert.ok(open.deny.split(",").includes("mcp__*__send_message"), "email stays denied");
+  assert.ok(open.deny.split(",").includes("mcp__claude_ai_Gmail__send_message"), "email stays denied");
   assert.equal(open.env.MC_OPERATOR_SLACK_DM, "D0SELF0001");
   const shut = await spawnWith(null);
   assert.equal(shut.deny, claudeDenyArgs()[1], "no ids: every send tool stays denied");

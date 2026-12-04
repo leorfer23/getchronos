@@ -19,7 +19,7 @@ import { buildGraphify, queryGraphify, GraphifyError } from "./accel/graphify.js
 import { postToBoard } from "./board.js";
 import { nameError as varNameError, expiryFromHours } from "./store/workspace-vars.js";
 import { childEnv } from "./child-env.js";
-import { operatorSlackIds, profileSelfSend } from "./no-send.js";
+import { openMessageServers, operatorSlackIds, profileMessageServers, profileSelfSend } from "./no-send.js";
 import { answerAsk, notifyAskCreated, resolveAsk, waitForAskAnswer } from "./asks.js";
 import { holderAsks, isOperatorsAsk } from "./robert-asks.js";
 import { operatorAnswered, operatorKeys } from "./ask-in-terminal.js";
@@ -4090,8 +4090,13 @@ export function startServer() {
   // token only — his shell's `mc hook send-gate` holds it; no agent and no Robert credential gets an answer.
   api.get("/no-send/self", (req, res) => {
     if (!tokenOk(req.get("x-mc-admin"), CONFIG.adminToken)) return res.status(403).json({ error: "the operator's admin token only" });
-    const wss = workspaces.list().map((w) => ({ config_dir: w.config_dir, ids: operatorSlackIds(childEnv(w)) }));
-    res.json(profileSelfSend(String(req.query.profile ?? ""), wss));
+    const wss = workspaces.list().map((w) => {
+      const env = childEnv(w);
+      return { config_dir: w.config_dir, ids: operatorSlackIds(env), servers: openMessageServers(env) };
+    });
+    const profile = String(req.query.profile ?? "");
+    // + the servers whose in-workspace send_message that workspace opens (no-send.ts OPEN_MESSAGE_SERVERS).
+    res.json({ ...profileSelfSend(profile, wss), message_servers: profileMessageServers(profile, wss) });
   });
 
   // ───────────────────────────── Mission Control: skills (procedural memory) ─────────────────────

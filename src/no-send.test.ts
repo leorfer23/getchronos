@@ -5,7 +5,8 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { claudeDenyArgs, claudeNoSendRules, grokDenyArgs, mergeDeny, NO_SEND_RULE } from "./no-send.js";
+import { claudeDenyArgs, claudeNoSendRules, cursorNoSendRules, grokDenyArgs, mergeDeny, NO_SEND_RULE, opencodeNoSendConfig, openMessageServers, parseMessageServers } from "./no-send.js";
+import { inboxAutoDenyArgs } from "./inbox-guard.js";
 import { claudeBackend } from "./backends/claude.js";
 import { grokBackend } from "./backends/grok.js";
 
@@ -82,4 +83,38 @@ test("grok spawns carry --deny rules (deny wins over always-approve)", () => {
     assert.ok(args.includes("MCPTool(*__slack_send_message)"));
   }
   assert.ok(grokDenyArgs().includes("Bash(*gh pr comment*)"));
+});
+
+test("in-workspace messages (2026-12-04): send_message leaves the glob; Gmail's stays denied by name, every other send too", () => {
+  const rules = claudeNoSendRules();
+  assert.ok(!rules.includes("mcp__*__send_message"), "never the glob: it would take an in-workspace message tool too");
+  for (const t of ["mcp__claude_ai_Acme__send_message", "mcp__acme__send_message", "mcp__claude_ai_Acme__read_messages"]) assert.ok(!denied(t), t);
+  for (const t of ["mcp__claude_ai_Gmail__send_message", "mcp__gmail__send_message"]) assert.ok(denied(t), t);
+  // Only send_message leaves the glob: the same product's other outward tools stay denied, drafts stay open.
+  for (const t of ["mcp__claude_ai_Acme__send_feedback", "mcp__claude_ai_Acme__reply", "mcp__claude_ai_Acme__forward"]) assert.ok(denied(t), t);
+  assert.ok(!denied("mcp__slack__slack_send_message_draft") && !denied("mcp__claude_ai_Gmail__create_draft"));
+  assert.ok(denied("mcp__claude_ai_Slack__slack_send_message") && denied("mcp__some_new_server__slack_send_message"));
+});
+
+test("OPEN_MESSAGE_SERVERS: plain server names only; a Gmail name, a glob or a __ voids the whole list", () => {
+  assert.deepEqual(parseMessageServers("claude_ai_Acme, acme acme"), ["claude_ai_Acme", "acme"]);
+  assert.deepEqual(openMessageServers({ OPEN_MESSAGE_SERVERS: "claude_ai_Acme" }), ["claude_ai_Acme"]);
+  for (const bad of ["", undefined, "claude_ai_Acme,claude_ai_Gmail", "gmail", "acme_gmail", "*", "claude_ai_*", "acme__x", "a.b"])
+    assert.deepEqual(parseMessageServers(bad), [], String(bad));
+  assert.deepEqual(openMessageServers({}), []);
+});
+
+test("grok, cursor and opencode (no hook to carve one server out) keep send_message denied on every server", () => {
+  assert.ok(grokDenyArgs().includes("MCPTool(*__send_message)"));
+  assert.ok(cursorNoSendRules().includes("Mcp(*:send_message)"));
+  assert.equal(JSON.parse(opencodeNoSendConfig()).permission["*_send_message"], "deny");
+});
+
+test("a terminal that opened by itself denies the workspace's open message tools by name; the rule in words says what is open", () => {
+  const deny = inboxAutoDenyArgs(["claude_ai_Acme", "acme"])[1].split(",");
+  for (const t of ["mcp__claude_ai_Acme__send_message", "mcp__acme__send_message"]) assert.ok(deny.includes(t), t);
+  assert.ok(!inboxAutoDenyArgs()[1].split(",").some((r) => r.endsWith("__send_message")), "nothing opened, nothing extra");
+  assert.match(NO_SEND_RULE, /IN-WORKSPACE MESSAGES ARE OPEN/);
+  assert.match(NO_SEND_RULE, /\$OPEN_MESSAGE_SERVERS/);
+  assert.match(NO_SEND_RULE, /Gmail's send_message is email, and stays a draft/);
 });
