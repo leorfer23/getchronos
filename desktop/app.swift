@@ -288,6 +288,28 @@ if let token = adminToken(),
 }
 
 config.userContentController.add(bridge, name: "mc")
+
+// The hang the watchdog below catches (1–5 a day by 2026-12-03, every sample the same
+// displayDidRefresh ↔ scrolling-thread wait) starts in WebKit's threaded scrolling. Turn that feature
+// off for this window: scrolling is then driven from the main thread and the cross-thread wait has
+// no partner. It is a private WebKit switch, looked up by key, so a WebKit without it changes nothing.
+// CHRONOS_THREADED_SCROLL=1 brings the default back, to compare hang counts.
+func disableThreadedScrolling(_ prefs: WKPreferences) {
+  if ProcessInfo.processInfo.environment["CHRONOS_THREADED_SCROLL"] == "1" { return }
+  let set = NSSelectorFromString("_setEnabled:forFeature:")
+  guard prefs.responds(to: set),
+        let list = (WKPreferences.self as AnyObject).perform(NSSelectorFromString("_features"))?
+          .takeUnretainedValue() as? [NSObject],
+        let feature = list.first(where: { ($0.value(forKey: "key") as? String) == "ThreadedScrollingEnabled" })
+  else {
+    FileHandle.standardError.write("[mc-app] ThreadedScrollingEnabled not found — left on\n".data(using: .utf8)!)
+    return
+  }
+  typealias SetFeature = @convention(c) (AnyObject, Selector, Bool, AnyObject) -> Void
+  unsafeBitCast(prefs.method(for: set), to: SetFeature.self)(prefs, set, false, feature)
+}
+disableThreadedScrolling(config.preferences)
+
 let web = WKWebView(frame: window.contentView!.bounds, configuration: config)
 web.autoresizingMask = [.width, .height]
 web.uiDelegate = ui
