@@ -146,15 +146,19 @@ describe("3. cost rollup", () => {
     assert.equal(rows.length, 1);
     assert.equal(rows[0].cost_usd, 0.75);
     const roll = leadCostRollup(lead.id);
-    // Ended worker is not in live rollup workers count, but lead cost is included.
+    // A closed worker's spend stays in the Lead's total (it used to drop out); `workers` is the live count.
     assert.equal(roll.workers, 0);
-    assert.equal(roll.cost_usd, 1.25);
+    assert.equal(roll.workers_ended, 1);
+    assert.equal(roll.cost_usd, 2);
+    assert.equal(roll.tokens_in, 140);
+    assert.equal(roll.turns, 4);
     // Live worker contributes too.
     const live = mkWorker(lead.id);
     db.prepare("UPDATE sessions SET cost_usd=2, tokens_in=10, tokens_out=5, turns=2 WHERE id=?").run(live.id);
     const roll2 = leadCostRollup(lead.id);
     assert.equal(roll2.workers, 1);
-    assert.equal(roll2.cost_usd, 3.25);
+    assert.equal(roll2.workers_ended, 1);
+    assert.equal(roll2.cost_usd, 4);
   });
 });
 

@@ -111,8 +111,8 @@ function applyByRequest(ws: string, p: CompanyProposal, decider: CompanyActor): 
   const made = createItem(from, ws, { to, title: `apply P-${p.n}: ${p.title}`.slice(0, 200), key: `apply P-${p.n}`, body });
   const item = made.ok ? made.item : made.status === 409 && made.item && made.item.dedupe_key === `apply p ${p.n}` ? made.item : null;
   if (!item) return { mode: "none", reason: made.ok ? "" : made.error };
-  const row = companyLog.add({ workspace_id: ws, actor: from.actor, kind: "proposal", proposal_id: p.id, objective_id: p.objective_id, item_id: item.id, summary: `P-${p.n} goes to ${to} to apply: R-${item.n}`, body: { apply_item: item.n } });
-  bus.publish({ topic: "company.log", workspace_id: ws, log_id: row.id, kind: "proposal", actor: from.actor });
+  const row = companyLog.add({ workspace_id: ws, actor: "daemon", kind: "proposal", proposal_id: p.id, objective_id: p.objective_id, item_id: item.id, summary: `P-${p.n} goes to ${to} to apply: R-${item.n}`, body: { apply_item: item.n } });
+  bus.publish({ topic: "company.log", workspace_id: ws, log_id: row.id, kind: "proposal", actor: "daemon" });
   return { mode: "request", item_n: item.n, already: false };
 }
 
