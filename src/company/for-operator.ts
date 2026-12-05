@@ -183,7 +183,11 @@ function workspaceEntries(w: Workspace, now: Date): Entry[] {
     const e = spend != null ? budgetEntry(w, s, spend) : null;
     if (e && !dismissed(w.id, e.ref)) out.push(e);
   }
-  for (const i of companyItems.list(w.id, { to: "operator", status: ["submitted", "working", "input_required"], limit: FOR_OPERATOR_CAP })) out.push(requestEntry(w, i));
+  for (const i of companyItems.list(w.id, { to: "operator", status: ["submitted", "working", "input_required"], limit: FOR_OPERATOR_CAP })) {
+    // Answered with a pick and handed back as working: no longer his to do, so the row drops.
+    if (i.status === "working" && /^picked: /.test(i.result ?? "")) continue;
+    out.push(requestEntry(w, i));
+  }
   for (const i of companyItems.list(w.id, { from: "operator", status: ["input_required"], limit: FOR_OPERATOR_CAP })) out.push(stuckEntry(w, i, "waiting"));
   const cutoff = now.getTime() - STUCK_ESCALATION_MS;
   for (const i of companyItems.list(w.id, { to: "robert", status: ["submitted"], limit: FOR_OPERATOR_CAP })) {

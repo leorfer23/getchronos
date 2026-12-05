@@ -229,6 +229,8 @@ test("for-operator: entries from two workspaces, each with buttons; acting is id
   const item = companyItems.get(A.id, req.json.item.n)!;
   assert.equal(item.result, "picked: US$50");
   assert.equal(companyItems.notes(item.id).filter((n) => n.kind === "comment").length, 1);
+  const after = await call("GET", "/company/for-operator", op);
+  assert.ok(!after.json.items.some((e: any) => e.ref === reqE.ref), "an answered request leaves his list");
 
   // Raise the budget, twice: applied once.
   const b1 = await call("POST", "/company/for-operator/act", op, { ref: budE.ref, action: budE.actions[0].id });
