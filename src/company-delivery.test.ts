@@ -155,12 +155,12 @@ test("request_update reaches the requester's Lead on need / done / failed / forw
   assert.ok(leadEventLines(ups[0]).some((l) => l.includes(`mc item ${r.item.n} answer`)));
 
   // The requester answers: its update is read, and the target hears the answer as a request again.
-  ok(moveItem(as("sales"), ws, r.item.n, "answer", { text: "ShareOut Pro" }));
+  ok(moveItem(as("sales"), ws, r.item.n, "answer", { text: "Acme Pro" }));
   assert.ok(rows(sales.id, "request_update")[0].acked_at, "the requester acting has read its update");
   const back = rows(seo.id, "request");
   assert.equal(back.length, 2);
   assert.equal(back[0].acked_at !== null, true);
-  assert.deepEqual([payload(back[1]).verb, payload(back[1]).note], ["answer", "ShareOut Pro"]);
+  assert.deepEqual([payload(back[1]).verb, payload(back[1]).note], ["answer", "Acme Pro"]);
   assert.match(leadEventLines(back[1])[0], /answered by sales/);
 
   ok(moveItem(as("seo"), ws, r.item.n, "done", { text: "Posted draft", evidence: ["https://example.com/post"] }));
