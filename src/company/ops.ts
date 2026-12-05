@@ -10,6 +10,8 @@ import { captureLearnings } from "../notes.js";
 import { writeEntry } from "../worklog.js";
 import type { CompanyActor } from "./actor.js";
 import type { Done, Fail } from "./items.js";
+import { setting } from "../settings.js";
+import { applyApproved, type ApplyOutcome } from "./apply.js";
 
 const fail = (status: number, error: string): Fail => ({ ok: false, status, error });
 
@@ -118,8 +120,20 @@ const DEFAULT_APPROVERS: Record<ProposalKind, "operator" | "robert"> = {
   objective: "operator", budget: "operator", charter: "operator",
   handbook: "robert", process: "robert", prompt: "robert", setting: "robert",
 };
-/** Who decides a proposal of this kind (COMPANY.md defaults; the `company.approvers` setting is PR 3). */
-export function approverFor(kind: ProposalKind): "operator" | "robert" {
+/**
+ * Who decides a proposal of this kind in `ws`: the workspace's `company.approvers` setting (JSON, kind →
+ * operator|robert) over the COMPANY.md defaults. A bad or missing entry is the default.
+ */
+export function approverFor(kind: ProposalKind, ws?: string | null): "operator" | "robert" {
+  if (ws !== undefined) {
+    try {
+      const raw = String(setting("company.approvers", ws) ?? "").trim();
+      if (raw) {
+        const who = (JSON.parse(raw) as Record<string, unknown>)[kind];
+        if (who === "operator" || who === "robert") return who;
+      }
+    } catch {}
+  }
   return DEFAULT_APPROVERS[kind];
 }
 
@@ -185,16 +199,22 @@ export function settleProposal(
   n: number,
   to: "approved" | "rejected" | "withdrawn",
   note?: string | null,
-): Done<{ proposal: CompanyProposal; already?: boolean }> {
+): Done<{ proposal: CompanyProposal; already?: boolean; applied?: ApplyOutcome }> {
   const p = companyProposals.get(ws, n);
   if (!p) return fail(404, `no P-${n} in this workspace`);
   if (to === "withdrawn") {
     if (a.actor !== p.by && a.actor !== "operator") return fail(403, `only ${p.by} (who proposed it) may withdraw P-${n}`);
   } else {
-    const approver = approverFor(p.kind);
+    const approver = approverFor(p.kind, ws);
     if (a.actor !== "operator" && a.actor !== approver) return fail(403, `a ${p.kind} proposal is decided by the ${approver}`);
   }
-  if (p.status === to) return { ok: true, proposal: p, already: true };
+  // Approving again retries the apply (it is idempotent): an approval whose apply failed is not stuck.
+  if (p.status === to) {
+    if (to !== "approved") return { ok: true, proposal: p, already: true };
+    const r = afterApply(ws, n, a);
+    return { ok: true, proposal: r.proposal, already: true, applied: r.applied };
+  }
+  if (to === "approved" && p.status === "applied") return { ok: true, proposal: p, already: true };
   if (p.status !== "proposed") return fail(409, `P-${n} is already ${p.status}`);
   const verb = to === "approved" ? "approved" : to === "rejected" ? "rejected" : "withdrawn";
   const out = companyProposals.settle(p, to, { by: a.actor, note }, {
@@ -207,5 +227,21 @@ export function settleProposal(
     return fail(409, `P-${n} is already ${cur.status}`);
   }
   bus.publish({ topic: "company.proposal", workspace_id: ws, proposal_id: out.id, proposal_n: out.n, status: out.status, kind: out.kind, actor: a.actor });
+  if (to === "approved") {
+    const r = afterApply(ws, n, a);
+    return { ok: true, proposal: r.proposal, applied: r.applied };
+  }
   return { ok: true, proposal: out };
+}
+
+/** Apply an approved proposal (src/company/apply.ts) and read it back. An apply that throws never undoes the approval. */
+function afterApply(ws: string, n: number, a: CompanyActor): { proposal: CompanyProposal; applied: ApplyOutcome } {
+  let applied: ApplyOutcome;
+  try {
+    applied = applyApproved(ws, n, a);
+  } catch (e) {
+    console.error("[company] apply:", e);
+    applied = { mode: "none", reason: String((e as Error)?.message ?? e) };
+  }
+  return { proposal: companyProposals.get(ws, n)!, applied };
 }

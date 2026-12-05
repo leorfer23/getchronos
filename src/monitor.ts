@@ -16,6 +16,8 @@ import { maybeHygiene, reapEphemeralJobs } from "./hygiene.js";
 import { maybeDream } from "./dream.js";
 import { maybeMeasureMemory, pruneMemoryLoop } from "./memory-kpis.js";
 import { maybeRetro } from "./retro.js";
+import { budgetNoticesTick } from "./company/spend.js";
+import { maybeCompanyDigest } from "./company/digest.js";
 import { networkUp } from "./net-up.js";
 import { maybeLearnProse } from "./prose.js";
 import { maybeLearnStyle } from "./house-style.js";
@@ -635,6 +637,9 @@ export function startMonitor() {
       void maybeMeasureMemory().catch((e) => console.warn("[memory-kpis]", e?.message ?? e));
       // Weekly, caught up after sleep; gathers in the background so a slow week never stalls this tick.
       void maybeRetro({ network: networkUp }).catch((e) => console.warn("[retro]", e?.message ?? e));
+      // Company engine (COMPANY.md): 80/100 % seat budget notices, and the 08:00 digest (weekly on Mondays).
+      try { budgetNoticesTick(); } catch (e: any) { console.warn("[company] budget notices", e?.message ?? e); }
+      try { maybeCompanyDigest(); } catch (e: any) { console.warn("[company] digest", e?.message ?? e); }
       maybeLearnProse();
       maybeLearnStyle();
       reapEphemeralJobs();

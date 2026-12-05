@@ -881,6 +881,8 @@ export interface Session {
   watch_last_at: string | null;
   /** Unique live handle (herdr-style) for attach/wait/Robert briefs. Cleared when the session ends. */
   agent_name: string | null;
+  /** The last agent_name it held, never cleared on end — which company seat its cost belongs to (migration 181). */
+  seat?: string | null;
   backend: string;
   model: string | null;
   role: SessionRole;

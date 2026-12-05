@@ -348,6 +348,8 @@ point Chronos at a repo you care about:
 | `CHRONOS_COMPANY_OPEN_PER_TARGET` | `50` | open requests addressed to one seat at once — over it, a 409 naming the seat |
 | `CHRONOS_COMPANY_HOPS_MAX` | `3` | forwards per request; the next forward sends it to robert instead (409 says so) |
 | `CHRONOS_COMPANY_REOPENS_MAX` | `2` | times a requester may reopen a done request |
+| ⚙ `company.enabled` (setting, per workspace) | off | the company digest: 08:00 local daily (the 7-day one on Mondays) into Robert's outbox + a `system` log row. Seat budgets and their 409s apply whether it is on or not |
+| ⚙ `company.approvers` (setting, per workspace) | empty | JSON, proposal kind → `operator`\|`robert` (e.g. `{"handbook":"operator"}`); kinds left out keep the defaults (objective/budget/charter → operator, the rest → robert) |
 | `CHRONOS_TERMINAL_PROMPT_CONFIRM_SEC` | `90` | after his answer, how long before the daemon checks the terminal actually moved on |
 | `CHRONOS_TERMINAL_PROMPT_DEADLINE_MIN` | `8` | how long a terminal's prompt may sit with him before you get it as buttons |
 | `CHRONOS_TERMINAL_FAILOVER` | on | a Desk terminal stopped on a credit/usage wall moves on by itself: `/model <CHRONOS_AGENT_MODEL_FALLBACK>` in the same terminal, then a new terminal on the next backend (`src/terminal-failover.ts`). The walled terminal stays open for you to close — Chronos never auto-kills it. `off` = it waits for you with no stand-in |

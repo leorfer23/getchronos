@@ -58,7 +58,7 @@ queue, memory tree, worklog, outbox, the no-send wall).
 - **Proposal** (`P-<n>`) — a suggested adjustment (objective, budget, charter, handbook, process,
   prompt, setting) that someone with authority approves or rejects.
 
-## Data (migrations 176–180)
+## Data (migrations 176–181)
 
 All tables: `workspace_id TEXT NOT NULL` (including `company_kpi_readings` and `company_item_notes`),
 ISO timestamps like the rest of the store, indexes on `(workspace_id, …)` for every list query. Text
@@ -96,6 +96,9 @@ caps enforced in validation (zod) AND in store. Ids are `INTEGER PRIMARY KEY AUT
   `change` (JSON ≤4 KB — structured for objective/budget/charter, free text otherwise), `evidence`
   (≤5 URLs), `objective_id NULL`, `status proposed|approved|rejected|applied|withdrawn`,
   `decided_by, decided_at, decision_note` (≤500), `applied_by, applied_at`, `created_at`.
+
+- **181 `sessions.seat`** — the last `agent_name` a terminal held, stamped whenever one is set and
+  never cleared (agent_name is cleared on end). Seat spend finds last week's Leads by it.
 
 The **handbook** is not a table: it is the ★ memo `company-handbook` in the workspace notes
 (loaded through the existing memory pipeline), writable only by operator/robert or by applying an
@@ -201,18 +204,24 @@ to send; a worker may read (`mc company`, `mc item <n>`) and may `mc item <n> no
 
 ## Budgets (monthly $ per seat, hard stop on new work)
 
-- **Spend** of a seat for the calendar month = Σ cost of every session whose `agent_name` = seat
-  OR whose `lead_id` is a session that held the seat, created this month — live sessions via
-  `snapshotUsage`, ended ones via the frozen cost columns (closed workers count — today's
-  `leadCostRollup` drops them; fix that too). `GET /company/:ws/spend`.
-- **At 80 %** → one `budget` log row + one Robert outbox line per seat per month.
+- **Spend** of a seat for the calendar month = Σ cost of every session of the workspace whose `seat`
+  (migration 181) = seat OR whose `lead_id` is a session that held the seat, created this month —
+  live sessions via `snapshotUsage`, ended ones via the frozen cost columns. Closed workers count, and
+  `leadCostRollup` now counts them too (`workers` stays the live count, `workers_ended` the rest).
+  The month is the **local** calendar month of the daemon's time zone (src/company/spend.ts). Spend is
+  cached ≤60 s per seat. `GET /company/:ws/spend` (every non-retired seat, spend vs budget).
+- **At 80 %** → one `budget` log row + one Robert outbox line per seat per month (durable kv
+  marker, so a restart never repeats it). Jumping straight past 100 % writes only the 100 % notice.
+  Notices fire from the gates and from the monitor tick, so a seat nobody types to is still noticed.
 - **At 100 %** the seat is **over budget** until the month rolls or the budget is raised:
   - `POST /sessions` with that `agent_name` → 409 `"seat <name> is over its monthly budget (US$x of
     US$y) — raise it on the Desk or wait for <date>"`. (This stops the launchd launchers' daily opens.)
   - a Lead of that seat opening workers (`POST /sessions` with its `x-mc-lead`) → same 409.
   - `POST /sessions/:id/input` into that Lead from anyone but the operator → same 409 (stops the
-    launchers' hourly wakes; the operator can still type).
-  - one `budget` log row + Robert outbox line + Desk badge.
+    launchers' hourly wakes; the operator can still type). "The operator" here = admin token, no agent
+    header, and `x-mc-operator: 1` or `by: "operator"` (what the Desk composer and the phone send).
+    Admin with no `by` (a launcher's curl) or `by: "robert"` is refused.
+  - one `budget` log row + Robert outbox line + the "Para vos" budget entry (Desk badge: PR 4).
   Nothing running is killed: work in flight finishes; no new work starts.
 - Raising a budget = operator PATCH (Desk) or approving a `budget` proposal.
 
@@ -222,23 +231,30 @@ to send; a worker may read (`mc company`, `mc item <n>`) and may `mc item <n> no
   [--recommended approve|reject] [--evidence URL]… [--objective slug]`. Caps: 10 open proposals per
   seat. A `budget` proposal must carry the concrete amount (`{"seat","budget_month_usd"}`), an
   `objective` one the concrete target (`{"slug","target"}`) — 400 otherwise.
-- **Approver per kind** (workspace setting `company.approvers`, JSON): default
+- **Approver per kind** (workspace setting `company.approvers`, JSON, kinds left out keep the default): default
   `objective|budget|charter → operator`, `handbook|process|prompt|setting → robert`. The operator
   can always decide. Deciding = `POST /company/:ws/proposals/:n/decide {approve|reject, note}`.
 - **Approved** →
   - `budget` / `objective` / `charter` with a structured `change` → applied by the daemon at once
     (`applied_by: daemon`), log row.
-  - everything else → becomes a request `R-n` to the proposing seat: "apply P-<n>"; closing that
-    request marks the proposal `applied`.
+  - everything else (including a charter whose `change` is not `{"seat","charter"}`) → becomes a
+    request `R-n` from the decider to the proposing seat: "apply P-<n>" (to `robert` when the proposer
+    is the operator, a `session:*` or a seat that is gone); closing that request **done** marks the
+    proposal `applied` (by whoever closed it). Failed/cancelled leave it `approved`.
+  - Both deciding paths (the decide route and the operator's one-tap act) apply through one function
+    (src/company/apply.ts); approving again is a no-op that never applies twice or opens a second
+    request (and retries an apply that failed).
 - Robert sees open proposals in his digest; the operator sees them in the Desk Company panel.
 
 ## Visibility
 
 - **Digest** (deterministic, no model): `GET /company/:ws/digest?days=1|7` →
   KPI deltas, requests opened/closed/stale (working > 48 h, input_required > 24 h), hand-offs per
-  seat, learnings, proposals waiting, spend per seat vs budget. A scheduler tick posts the daily one
-  at 08:00 local (weekly on Mondays, 7 days) to Robert's outbox (`sayUnprompted`, so repeats are
-  suppressed) and writes it as a `system` log row. Only for workspaces with `company.enabled`.
+  seat, learnings, proposals waiting, spend per seat vs budget — "Para vos" (this workspace's entries
+  only) first. A monitor tick posts the daily one from 08:00 local on (caught up later that day after
+  sleep; on Mondays the 7-day one instead) to Robert's outbox (`sayUnprompted`, so repeats are
+  suppressed) and writes it as a `system` log row; once per workspace per day (durable kv marker).
+  Only for workspaces with `company.enabled`. The route answers anyone in the workspace.
 - **`mc company`** — the same summary for agents, plus "your seat" first.
 - **Desk** — `🏢 Company` (⋯ menu, per workspace): Objectives (current/target, readings sparkline),
   Board (requests grouped by target seat and status), Seats (live/idle, spend bar, charter), Log
@@ -255,8 +271,7 @@ header (`operatorHand`); anything else is 403 — no agent ever sees cross-works
 indexed queries, capped at 200 entries. `?counts=1` answers only `{counts}` for a badge poll.
 Response: `{ items, counts: {total, by_workspace}, lines }`. Most urgent first, newest first within:
 
-1. `budget` — a seat at ≥100 % of its monthly budget (quieter: ≥80 %). Needs spend, which PR 3 wires
-   (`setSpendSource`); until then no budget entries appear.
+1. `budget` — a seat at ≥100 % of its monthly budget (quieter: ≥80 %), from src/company/spend.ts.
 2. `request` — requests addressed to `operator`, open.
 3. `stuck` — requests the operator sent that are `input_required`, and requests escalated past the hop
    cap that robert has not picked up within 24 h.

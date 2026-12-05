@@ -262,6 +262,31 @@ export function snapshotUsage(id: string, opts: { cwd?: string } = {}): SessionU
   return u;
 }
 
+/**
+ * Cost/tokens for one session the same way `/desk/log` does: live (or never-frozen) rows read
+ * `snapshotUsage`; ended rows use the frozen columns. Shared by leadWorkerRows, lead list and
+ * company seat spend (src/company/spend.ts).
+ */
+export function sessionCostView(s: {
+  id: string;
+  status: string;
+  turns: number | null;
+  cost_usd: number | null;
+  cost_estimated?: number | boolean | null;
+  tokens_in: number | null;
+  tokens_out: number | null;
+}) {
+  const u =
+    s.status === "live" || (s.turns == null && s.cost_usd == null) ? snapshotUsage(s.id) : null;
+  return {
+    cost_usd: u?.cost_usd ?? s.cost_usd ?? null,
+    cost_estimated: u?.cost_estimated ?? !!s.cost_estimated,
+    tokens_in: u?.tokens_in ?? s.tokens_in ?? null,
+    tokens_out: u?.tokens_out ?? s.tokens_out ?? null,
+    turns: u?.turns ?? s.turns ?? null,
+  };
+}
+
 /** The branch the work actually landed on — the one thing the transcript doesn't know. */
 function gitBranch(cwd: string): string | null {
   try {
