@@ -3353,6 +3353,18 @@ CREATE INDEX IF NOT EXISTS idx_robert_wakes_subject ON robert_wakes(subject);`),
       CREATE INDEX IF NOT EXISTS idx_company_proposals_ws ON company_proposals(workspace_id, status, n);
       CREATE INDEX IF NOT EXISTS idx_company_proposals_by ON company_proposals(workspace_id, by, status);`),
   },
+  {
+    version: 181,
+    name: "sessions.seat — the company seat a terminal held, kept after it ends (src/company/spend.ts)",
+    // agent_name is cleared when a terminal ends (it is the unique LIVE handle), so a seat's monthly
+    // spend could not find the Leads that held it last week. `seat` is stamped with the agent name
+    // whenever one is set and never cleared. Backfill: only rows still holding a name know theirs.
+    // PR 2 of the company engine may also add a migration — renumber on merge if it took 181.
+    up: (db) => db.exec(`
+      ALTER TABLE sessions ADD COLUMN seat TEXT;
+      UPDATE sessions SET seat = agent_name WHERE agent_name IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS idx_sessions_seat ON sessions(workspace_id, seat, created_at) WHERE seat IS NOT NULL;`),
+  },
 
 ];
 

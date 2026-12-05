@@ -5,7 +5,7 @@
  * context, its age, and its buttons (the recommended one first and primary). No entry without a button.
  *
  * Kinds (most urgent first):
- *   budget   a seat at ≥100 % of its monthly budget (and, quieter, ≥80 %) — needs spend, wired in PR 3
+ *   budget   a seat at ≥100 % of its monthly budget (and, quieter, ≥80 %) — spend from src/company/spend.ts
  *   request  a request addressed to `operator`, open — buttons are its options
  *   stuck    a request the operator sent that waits on his answer (input_required), or one escalated past
  *            the hop cap that robert has not picked up in 24 h
@@ -29,6 +29,7 @@ import type { CompanyActor } from "./actor.js";
 import { createItem, moveItem } from "./items.js";
 import { approverFor, settleProposal } from "./ops.js";
 import { bus } from "../bus.js";
+import { localMonthKey, spendForOperator } from "./spend.js";
 
 export const FOR_OPERATOR_CAP = 200;
 export const OFF_TRACK_SLACK = 0.2;
@@ -96,13 +97,14 @@ export function budgetActions(budget: number, over: boolean): Action[] {
   return [...raise, { id: "pause", label: "Pausar el puesto", primary: false }, { id: "wait", label: "Esperar al mes que viene", primary: false }];
 }
 
-/** Spend of a seat this calendar month, US$ — PR 3 (budgets) wires the real one; until then nothing is over. */
+/** Spend of a seat this calendar month, US$ (src/company/spend.ts, cached ≤60 s). Tests swap it; null puts the real one back. */
 type SpendSource = (wsId: string, seat: string) => number | null;
-let spendOf: SpendSource = () => null;
+let spendOf: SpendSource = spendForOperator;
 export function setSpendSource(fn: SpendSource | null): void {
-  spendOf = fn ?? (() => null);
+  spendOf = fn ?? spendForOperator;
 }
-const monthKey = (d = new Date()) => d.toISOString().slice(0, 7);
+// The local calendar month, the same one seat spend and its notices use (src/company/spend.ts).
+const monthKey = (d = new Date()) => localMonthKey(d);
 
 // ───────────────────────────── entries ─────────────────────────────
 
@@ -195,7 +197,7 @@ function workspaceEntries(w: Workspace, now: Date): Entry[] {
     const last = companyItems.lastForward(i.id);
     if (last && /hop cap/.test(last.text)) out.push(stuckEntry(w, i, "escalated"));
   }
-  for (const p of companyProposals.list(w.id, { status: "proposed", limit: FOR_OPERATOR_CAP })) if (approverFor(p.kind) === "operator") out.push(proposalEntry(w, p));
+  for (const p of companyProposals.list(w.id, { status: "proposed", limit: FOR_OPERATOR_CAP })) if (approverFor(p.kind, w.id) === "operator") out.push(proposalEntry(w, p));
   for (const o of companyObjectives.list(w.id, { status: "active" })) {
     const e = objectiveEntry(w, o, now);
     if (e && !dismissed(w.id, e.ref)) out.push(e);

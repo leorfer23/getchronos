@@ -166,6 +166,7 @@ export type BusEvent = (
   | { topic: "company.kpi"; workspace_id: string; objective_id: number; slug: string; value: number; actor: string }
   | { topic: "company.proposal"; workspace_id: string; proposal_id: number; proposal_n: number; status: string; kind: string; actor: string }
   | { topic: "company.agent"; workspace_id: string; name: string; change: "created" | "updated"; actor: string }
+  | { topic: "company.budget"; workspace_id: string; seat: string; level: 80 | 100; spend_usd: number; budget_month_usd: number }
   // A Lead closed its own done workers (`POST /leads/me/close-done`).
   | { topic: "lead.close-done"; lead_id: string; closed: string[]; by: string; actor: string }
   // A live Lead took over an ended Lead's workers/board/inbox (`mc lead adopt`).

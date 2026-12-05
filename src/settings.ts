@@ -381,6 +381,34 @@ defineSetting({
     return `${m[1].padStart(2, "0")}-${m[2].padStart(2, "0")}`;
   },
 });
+// The company engine (COMPANY.md): seats, requests, budgets. `company.enabled` turns on the daily
+// digest (src/company/digest.ts); budgets and their gates apply wherever a seat has one, on or off.
+// `company.approvers` says who decides each proposal kind (src/company/ops.ts approverFor).
+defineSetting({
+  key: "company.enabled", group: "Autonomy", level: "both", type: "bool",
+  label: "Company engine",
+  help: "On: this workspace's seats, objectives and requests get a daily digest at 08:00 (the week's on Mondays) in Robert's outbox. Seat budgets are enforced either way.",
+  default: () => false,
+});
+export const COMPANY_APPROVER_KINDS = ["objective", "budget", "charter", "handbook", "process", "prompt", "setting"] as const;
+defineSetting({
+  key: "company.approvers", group: "Autonomy", level: "both", type: "string",
+  label: "Who decides company proposals",
+  help: 'JSON: proposal kind → operator or robert, e.g. {"handbook":"operator"}. Kinds left out keep the default: objective, budget and charter are yours; handbook, process, prompt and setting are Robert\'s. You can always decide any of them.',
+  default: () => "",
+  check: (v) => {
+    const s = String(v ?? "").trim();
+    if (!s) return "";
+    let o: unknown;
+    try { o = JSON.parse(s); } catch { throw new Error('JSON, e.g. {"handbook":"operator"}'); }
+    if (!o || typeof o !== "object" || Array.isArray(o)) throw new Error('a JSON object, e.g. {"handbook":"operator"}');
+    for (const [k, w] of Object.entries(o as Record<string, unknown>)) {
+      if (!(COMPANY_APPROVER_KINDS as readonly string[]).includes(k)) throw new Error(`unknown kind ${k} (${COMPANY_APPROVER_KINDS.join("|")})`);
+      if (w !== "operator" && w !== "robert") throw new Error(`${k}: operator or robert`);
+    }
+    return JSON.stringify(o);
+  },
+});
 // First in his group, so it is the first thing the page shows under his name.
 defineSetting({
   key: "assistant.name", group: "Robert", level: "global", type: "string",

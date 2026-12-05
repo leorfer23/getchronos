@@ -102,7 +102,8 @@ import { analyticsWithDelta, RANGE_PRESETS } from "./analytics.js";
 import { getBackend, listBackends, workspaceBackends } from "./backends/index.js";
 import { cloudRunFor, cloudSessionState, cloudVisibleRepos, followUpCloudSession, openCloudSession, wantsCloudBackend } from "./desk-cloud.js";
 import { openSession, resumeOpts, promoteToLead, leadPromotionError, attach, refreshClient, writeTo, resize, killSession, closeOutSession, focusEvents, isLive, operatorSaidAt, sendInput, inputAllowed, noteInput, sessionActivity, sessionPrompt, sessionScreen, setClientRate, continueFromRun } from "./terminal.js";
-import { sessionUsage, snapshotUsage } from "./session-usage.js";
+import { sessionCostView, sessionUsage, snapshotUsage } from "./session-usage.js";
+import { seatBudgetRefusal } from "./company/spend.js";
 import { applyHook, declare as declareStatus, sessionGoalReached, setProgress, signalsOf, statusOf } from "./term-status.js";
 import { parseEvery, watchView } from "./desk-watch.js";
 import { clipboardEnabled, readClipboard, writeClipboard } from "./clipboard.js";
@@ -511,29 +512,8 @@ export function publicLeadEvent(ev: LeadEvent) {
  * business carrying another terminal's credential, and `lead_token` is exactly what a `...w` would
  * have leaked the day the store stopped stripping it.
  */
-/**
- * Cost/tokens for one session the same way `/desk/log` does: live (or never-frozen) rows read
- * `snapshotUsage`; ended rows use the frozen columns. Shared by leadWorkerRows and lead list.
- */
-export function sessionCostView(s: {
-  id: string;
-  status: string;
-  turns: number | null;
-  cost_usd: number | null;
-  cost_estimated?: number | boolean | null;
-  tokens_in: number | null;
-  tokens_out: number | null;
-}) {
-  const u =
-    s.status === "live" || (s.turns == null && s.cost_usd == null) ? snapshotUsage(s.id) : null;
-  return {
-    cost_usd: u?.cost_usd ?? s.cost_usd ?? null,
-    cost_estimated: u?.cost_estimated ?? !!s.cost_estimated,
-    tokens_in: u?.tokens_in ?? s.tokens_in ?? null,
-    tokens_out: u?.tokens_out ?? s.tokens_out ?? null,
-    turns: u?.turns ?? s.turns ?? null,
-  };
-}
+// sessionCostView moved to session-usage.ts (company spend reads it without importing the API); re-exported here.
+export { sessionCostView };
 
 export function leadWorkerRows(leadId: string, nowMs = Date.now()) {
   const dayStart = new Date(nowMs);
@@ -563,11 +543,17 @@ export function leadWorkerRows(leadId: string, nowMs = Date.now()) {
     });
 }
 
-/** Sum cost/tokens across a Lead and its workers — what `mc lead list` prints beside the count. */
+/**
+ * Sum cost/tokens across a Lead and ALL its workers — live and closed (a closed worker's spend is
+ * still the Lead's: it used to drop out of the total the moment the worker ended). `workers` stays
+ * the live count `mc lead list` prints; `workers_ended` is the rest.
+ */
 export function leadCostRollup(leadId: string) {
   const lead = sessions.get(leadId);
   const mine = lead ? sessionCostView(lead) : null;
-  const workers = sessions.workersOf(leadId, { status: "live" }).map(sessionCostView);
+  const rows = sessions.workersOf(leadId);
+  const workers = rows.map(sessionCostView);
+  const live = rows.filter((w) => w.status === "live").length;
   const all = [...(mine ? [mine] : []), ...workers];
   const sum = (k: "cost_usd" | "tokens_in" | "tokens_out" | "turns") =>
     all.reduce((a, r) => a + (typeof r[k] === "number" ? (r[k] as number) : 0), 0);
@@ -576,7 +562,8 @@ export function leadCostRollup(leadId: string) {
     tokens_in: sum("tokens_in"),
     tokens_out: sum("tokens_out"),
     turns: sum("turns"),
-    workers: workers.length,
+    workers: live,
+    workers_ended: rows.length - live,
     cost_estimated: all.some((r) => r.cost_estimated),
   };
 }
@@ -782,6 +769,14 @@ export function startServer() {
     // Leads-only fan-out (LEADS.md): a plain terminal may not open terminals of its own.
     const refused = spawnRefusal(scope, lead);
     if (refused) return res.status(403).json({ error: refused });
+    // Seat budgets (COMPANY.md → Budgets): a seat at 100 % of its month starts no new work — neither a
+    // terminal opened under its name (the launchers' daily opens) nor a worker its Lead opens.
+    {
+      const leadRow = lead ? sessions.get(lead.leadId) : undefined;
+      const wsB = req.body?.workspace_id ?? (req.body?.resumeId ? sessions.get(req.body.resumeId)?.workspace_id : null) ?? lead?.ws ?? null;
+      const over = seatBudgetRefusal(wsB, req.body?.agent_name) ?? (leadRow ? seatBudgetRefusal(leadRow.workspace_id, leadRow.agent_name) : null);
+      if (over) return res.status(409).json({ error: over });
+    }
     try {
       // Who opened it, for the day's log. The caller may name itself (`mc session new` passes its
       // agent name); anything else is the operator at the wall. `created_by` is only that label now —
@@ -1180,6 +1175,15 @@ export function startServer() {
     }
     const s = target;
     if (!s || (lead && !leadMayType(lead, s))) return res.status(404).json({ error: "not found" });
+    // Seat budgets: an over-budget seat's Lead takes no new prompts — except the operator's own hand
+    // (admin, no agent header, and x-mc-operator: 1 or by "operator", which the Desk and phone send).
+    // Robert, the launchers' hourly wakes (admin with no by) and Leads are refused. Nothing is killed.
+    if (s.role === "lead" && s.agent_name) {
+      const operatorHand = admin && !robert && !lead && !req.get("x-mc-lead") && !req.get("x-mc-session") && !req.get("x-mc-workspace-token")
+        && (req.get("x-mc-operator") === "1" || req.body?.by === "operator");
+      const over = operatorHand ? null : seatBudgetRefusal(s.workspace_id, s.agent_name);
+      if (over) return res.status(409).json({ error: over });
+    }
     // A cloud session has no tty to write keystrokes into — the composer's message maps to a
     // follow-up turn on the same cloud agent instead (src/desk-cloud.ts). Keys/nav sequences make
     // no sense there either, so only free text is honored.

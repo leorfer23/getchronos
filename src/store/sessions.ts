@@ -63,8 +63,8 @@ export const sessions = {
   create(s: NewSession & { id?: string }): Session {
     const id = s.id || randomUUID();
     db.prepare(
-      `INSERT INTO sessions (id,ticket_id,workspace_id,repo_id,title,goal,goal_kind,goal_source,spawn_goal,created_by,lead_id,agent_name,lead_token,backend,model,role,focus_only,cwd,host_id,status,robert,ship,auto_close,created_at)
-       VALUES (@id,@ticket_id,@workspace_id,@repo_id,@title,@goal,@goal_kind,@goal_source,@spawn_goal,@created_by,@lead_id,@agent_name,@lead_token,@backend,@model,@role,@focus_only,@cwd,@host_id,'live',@robert,@ship,@auto_close,@created_at)`
+      `INSERT INTO sessions (id,ticket_id,workspace_id,repo_id,title,goal,goal_kind,goal_source,spawn_goal,created_by,lead_id,agent_name,seat,lead_token,backend,model,role,focus_only,cwd,host_id,status,robert,ship,auto_close,created_at)
+       VALUES (@id,@ticket_id,@workspace_id,@repo_id,@title,@goal,@goal_kind,@goal_source,@spawn_goal,@created_by,@lead_id,@agent_name,@agent_name,@lead_token,@backend,@model,@role,@focus_only,@cwd,@host_id,'live',@robert,@ship,@auto_close,@created_at)`
     ).run({
       id,
       ticket_id: s.ticket_id ?? null,
@@ -216,7 +216,8 @@ export const sessions = {
   },
   /** Unique live agent handle. Cleared automatically on end(). */
   setAgentName(id: string, name: string | null) {
-    db.prepare("UPDATE sessions SET agent_name=? WHERE id=?").run(name, id);
+    // `seat` keeps the last name it went by (company spend reads it after the terminal ends).
+    db.prepare("UPDATE sessions SET agent_name=?, seat=COALESCE(?, seat) WHERE id=?").run(name, name, id);
   },
   findByAgentName(name: string): Session | undefined {
     const n = name.trim().toLowerCase();
@@ -455,8 +456,8 @@ export const sessions = {
   revive(id: string, agentName?: string | null): Session | undefined {
     db.prepare("UPDATE sessions SET status='live', ended_at=NULL, end_reason=NULL WHERE id=?").run(id);
     if (agentName) {
-      db.prepare("UPDATE sessions SET agent_name=? WHERE id=? AND NOT EXISTS (SELECT 1 FROM sessions WHERE agent_name=? AND status='live' AND id<>?)")
-        .run(agentName, id, agentName, id);
+      db.prepare("UPDATE sessions SET agent_name=?, seat=? WHERE id=? AND NOT EXISTS (SELECT 1 FROM sessions WHERE agent_name=? AND status='live' AND id<>?)")
+        .run(agentName, agentName, id, agentName, id);
     }
     // end() burned the old credential; a reopened Lead gets a fresh one for its new pty.
     db.prepare("UPDATE sessions SET lead_token=? WHERE id=? AND role='lead'").run(randomBytes(16).toString("hex"), id);
