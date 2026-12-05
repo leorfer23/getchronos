@@ -7,8 +7,9 @@
  * nothing about what a valid body looks like. Every answer `mc` prints carries server-rendered `lines`
  * (src/company/lines.ts — one renderer).
  *
- * Not here yet (COMPANY.md → Rollout): delivery to Leads (PR 2), `/spend`, `/digest` and budget gates
- * (PR 3), the Desk panel (PR 4).
+ * `/spend` and `/digest` read src/company/spend.ts and digest.ts; the budget gates themselves sit on
+ * the session routes in api.ts. Not here yet (COMPANY.md → Rollout): delivery to Leads (PR 2), the
+ * Desk panel (PR 4).
  */
 import type express from "express";
 import { z } from "zod";
@@ -37,6 +38,9 @@ import type { Workspace } from "./types.js";
 import { companyActor, liveLeadOf, workspaceFor, writeRefusal, type CompanyActor } from "./company/actor.js";
 import { VERBS, createItem, moveItem, type Verb } from "./company/items.js";
 import { createProposal, recordReading, settleProposal, writeLog } from "./company/ops.js";
+import { spendLine, spendReport } from "./company/spend.js";
+import { buildDigest } from "./company/digest.js";
+import { startCompanyApply } from "./company/apply.js";
 import { itemDetailLines, itemLine, kpiLines, logLine, objectiveLine, proposalLine, seatLine, summaryLines } from "./company/lines.js";
 
 type Ctx = { actor: CompanyActor; ws: Workspace };
@@ -151,6 +155,23 @@ const send = (res: express.Response, out: { ok: boolean; status?: number; error?
 
 export function mountCompanyRoutes(api: express.Router): void {
   const R = "/company/:ws";
+  // A closed "apply P-n" request marks P-n applied (src/company/apply.ts).
+  startCompanyApply();
+
+  // ── spend + digest ──
+  api.get(`${R}/spend`, who(false), (_req, res) => {
+    const { ws } = ctx(res);
+    const out = spendReport(ws.id);
+    res.json({ ...out, lines: [`spend ${out.month} (resets ${out.resets}): US$${out.total_usd}`, ...(out.seats.length ? out.seats.map(spendLine) : ["(no seats yet)"])] });
+  });
+  api.get(`${R}/digest`, who(false), (req, res) => {
+    const { ws } = ctx(res);
+    const days = String(req.query.days ?? "1");
+    if (days !== "1" && days !== "7") return res.status(400).json({ error: "days is 1 or 7" });
+    // "Para vos" here is THIS workspace's entries only (requests to the operator, proposals, budgets) —
+    // the same rows /items and /proposals already show anyone in the workspace. Never another's.
+    res.json(buildDigest(ws, Number(days)));
+  });
 
   // ── summary ──
   api.get(`${R}/summary`, who(false), (_req, res) => {
@@ -345,7 +366,9 @@ export function mountCompanyRoutes(api: express.Router): void {
     const { actor: a, ws } = ctx(res);
     const out = settleProposal(a, ws.id, Number(req.params.n), req.body.decision === "approve" ? "approved" : "rejected", req.body.note);
     if (!out.ok) return send(res, out);
-    res.json({ proposal: out.proposal, already: !!out.already, lines: [proposalLine(out.proposal)] });
+    const ap = out.applied;
+    const tail = !ap ? [] : ap.mode === "daemon" ? [`  applied by the daemon${ap.already ? " (already)" : ""}`] : ap.mode === "request" ? [`  apply request: R-${ap.item_n}`] : ap.reason ? [`  not applied: ${ap.reason}`] : [];
+    res.json({ proposal: out.proposal, already: !!out.already, applied: ap ?? null, lines: [proposalLine(out.proposal), ...tail] });
   });
   api.post(`${R}/proposals/:n/withdraw`, who(true), validate(WithdrawSchema), (req, res) => {
     const { actor: a, ws } = ctx(res);
