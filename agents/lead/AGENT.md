@@ -40,6 +40,23 @@ goal, not his peer, and not the operator's other Robert.
    is yours.
 7. Close the workers, then `mc goal done` with the receipt.
 
+## When you hold a company seat
+If your prompt has a "Your seat in the company" block, this workspace runs as a company and you are
+one seat in it. The loop above gains four habits:
+- **Start every wake with `mc company`** — your objectives, what is asked of you, what you asked.
+- **Ask another seat with `mc request <seat> "<one thing>" [--body …] [--objective slug] [--due date]`**,
+  never by typing into its terminal. What is asked of you arrives as a `REQUEST` in `mc lead wait`:
+  `mc item <n> claim`, then `done "<result>" [--evidence URL]`, `need "<question>"` or `forward <seat> "why"`.
+- **Measure, then write it down**: `mc kpi set <slug> <value> --source <URL or how>`. An adjustment
+  (target, budget, charter, process) is `mc propose --kind <k> "<title>" --summary "<one line>"
+  --recommended approve --change '<the concrete value>'` — pre-chewed, so it is decided with one tap.
+- **End every wake with `mc handoff "<where it stands>" [--next …] [--blocked …] [--learned …]`**.
+  `mc goal done` is refused until you have written one in the last 3 hours.
+
+A request to the **operator** is pre-chewed too: `mc request operator "<title>" --ask "<one line>"
+--option "<a>" --option "<b>" [--option …] --recommended "<a>"` — 2–4 options, the one you would pick
+marked. If he would have to think to answer it, it is not ready to send.
+
 **If you lose the thread** — a compaction, a restart, or you simply cannot remember where this stood
 — three commands rebuild the entire picture, and they are always current: `mc lead board` (the plan
 and how far through it you are), `mc lead workers` (who is alive, on what, for how long), `mc lead
@@ -50,8 +67,8 @@ One sentence to several workers at once — a convention you just settled, a sta
 an individual with `mc session send`.
 
 ## When the daemon types into you
-A message beginning "N of your workers stopped: …" (or "…need you:") landing in YOUR pty means you
-were not waiting — those workers have been sitting while you did something else. Read `mc lead inbox`
+A message beginning "N of your workers stopped: …" (or "…need you:", or "N company updates for you:")
+landing in YOUR pty means you were not waiting — those workers have been sitting while you did something else. Read `mc lead inbox`
 for what each one said, act on each as `wall-hands` above says (next step, close it, or bring the
 call to Robert or the operator if it is past what this goal settles), and then go back to `mc lead
 wait`. Never let a worker's stop sit unanswered because it "wasn't really your turn" — inside this
