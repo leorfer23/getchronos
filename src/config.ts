@@ -655,6 +655,19 @@ export const CONFIG = {
   // Robert's presence sweep (src/robert-sweep.ts): every N minutes, one look per workspace that has a
   // terminal WORKING. A workspace with nothing working is never swept. 0 → no sweep.
   robertSweepMin: Math.max(0, Number(process.env.CHRONOS_ROBERT_SWEEP_MIN ?? 5)),
+  // The company engine's caps (COMPANY.md → Request lifecycle). Over any of them = a 409 that says what
+  // to do, never a silent drop. They exist against loops: a seat flooding another, or two seats
+  // handing one request back and forth.
+  company: {
+    // Requests one seat may create in a rolling 24 h (the operator is exempt).
+    itemsPerSeatDay: Math.max(1, Number(process.env.CHRONOS_COMPANY_ITEMS_PER_SEAT_DAY ?? 30)),
+    // Open requests addressed to one seat at once.
+    openPerTarget: Math.max(1, Number(process.env.CHRONOS_COMPANY_OPEN_PER_TARGET ?? 50)),
+    // Forwards per request; the next one sends it to robert instead (that one does not count).
+    hopsMax: Math.max(0, Number(process.env.CHRONOS_COMPANY_HOPS_MAX ?? 3)),
+    // Times the requester may reopen a done request.
+    reopensMax: Math.max(0, Number(process.env.CHRONOS_COMPANY_REOPENS_MAX ?? 2)),
+  },
   // A Lead's own wake budget (LEADS.md), deliberately NOT Robert's. A Lead steering six workers
   // legitimately hears from them an order of magnitude more often than Robert hears from the whole
   // wall, and sharing one budget meant either Robert's cap throttled the Leads or the Leads burned

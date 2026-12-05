@@ -85,3 +85,13 @@ export { inbox, INBOX_SOURCES, INBOX_KINDS, INBOX_STATES, PRIORITIES } from "./s
 export type { InboxItem, InboxAsk, NewInboxItem, InboxSource, InboxKind, InboxState, Priority } from "./store/inbox.js";
 export { artifacts } from "./store/artifacts.js";
 export type { Artifact, ArtifactEvent, ArtifactEventKind, ArtifactStatus, NewArtifact } from "./store/artifacts.js";
+export { companyAgents, SEAT_NAME_RE, RESERVED_SEATS, SEAT_STATUSES, SEAT_CAPS, seatNameOk } from "./store/company-agents.js";
+export type { CompanyAgent, NewCompanyAgent, CompanyAgentPatch, SeatStatus } from "./store/company-agents.js";
+export { companyObjectives, OBJECTIVE_SLUG_RE, OBJECTIVE_STATUSES, OBJECTIVE_CAPS } from "./store/company-objectives.js";
+export type { CompanyObjective, NewCompanyObjective, CompanyObjectivePatch, KpiReading, ObjectiveStatus } from "./store/company-objectives.js";
+export { companyItems, ITEM_STATUSES, OPEN_STATUSES, NOTE_KINDS, ITEM_CAPS, normalizeKey, choiceProblem } from "./store/company-items.js";
+export type { CompanyItem, ItemNote, ItemStatus, NoteKind, NewCompanyItem, ItemPatch, Trail } from "./store/company-items.js";
+export { companyLog, LOG_KINDS, LOG_CAPS, LOG_KEEP_DAYS } from "./store/company-log.js";
+export type { CompanyLogRow, NewCompanyLog, LogKind } from "./store/company-log.js";
+export { companyProposals, PROPOSAL_KINDS, PROPOSAL_STATUSES, PROPOSAL_CAPS } from "./store/company-proposals.js";
+export type { CompanyProposal, NewCompanyProposal, ProposalKind, ProposalStatus } from "./store/company-proposals.js";

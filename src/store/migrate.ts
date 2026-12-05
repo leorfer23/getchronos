@@ -3186,6 +3186,174 @@ CREATE INDEX IF NOT EXISTS idx_robert_wakes_subject ON robert_wakes(subject);`),
       ALTER TABLE dream_runs ADD COLUMN eval TEXT;`),
   },
 
+  // ── The company engine (COMPANY.md): seats, objectives, requests, a log, proposals. Five tables, one
+  // migration each so a renumber moves them together. Every table carries workspace_id (the wall) and
+  // every list query has an index that starts with it.
+  {
+    version: 176,
+    name: "company_agents — seats in a workspace's org chart (COMPANY.md, src/store/company-agents.ts)",
+    up: (db) => db.exec(`
+      CREATE TABLE IF NOT EXISTS company_agents (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        title TEXT NOT NULL DEFAULT '',
+        charter TEXT NOT NULL DEFAULT '',
+        reports_to TEXT NOT NULL DEFAULT 'robert',
+        may_request TEXT NOT NULL DEFAULT '["*"]',
+        budget_month_usd REAL,
+        status TEXT NOT NULL DEFAULT 'active',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE(workspace_id, name)
+      );
+      CREATE INDEX IF NOT EXISTS idx_company_agents_ws ON company_agents(workspace_id, status, name);`),
+  },
+  {
+    version: 177,
+    name: "company_objectives + company_kpi_readings — measurable goals and their readings (src/store/company-objectives.ts)",
+    up: (db) => db.exec(`
+      CREATE TABLE IF NOT EXISTS company_objectives (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        slug TEXT NOT NULL,
+        title TEXT NOT NULL,
+        metric TEXT NOT NULL DEFAULT '',
+        unit TEXT NOT NULL DEFAULT '',
+        direction TEXT NOT NULL DEFAULT 'up',
+        baseline REAL NOT NULL DEFAULT 0,
+        target REAL NOT NULL,
+        current REAL,
+        period_start TEXT NOT NULL,
+        period_end TEXT NOT NULL,
+        owner TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'active',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE(workspace_id, slug)
+      );
+      CREATE INDEX IF NOT EXISTS idx_company_objectives_ws ON company_objectives(workspace_id, status, owner);
+      CREATE TABLE IF NOT EXISTS company_kpi_readings (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        objective_id INTEGER NOT NULL REFERENCES company_objectives(id) ON DELETE CASCADE,
+        value REAL NOT NULL,
+        source TEXT,
+        note TEXT,
+        by TEXT NOT NULL,
+        session_id TEXT,
+        at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_company_kpi_readings_obj ON company_kpi_readings(objective_id, at);`),
+  },
+  {
+    version: 178,
+    name: "company_items + company_item_notes — requests between seats, one owner each (src/store/company-items.ts)",
+    // The partial unique index is the second wall behind the store's dedupe check: one OPEN request per
+    // (from, to, dedupe_key). A closed one never blocks asking again.
+    // ask/options/recommended/close_on_answer: the two-click rule — a request to the operator arrives
+    // pre-chewed (one-line ask, 2–4 option labels, the recommended one) so answering is one tap.
+    up: (db) => db.exec(`
+      CREATE TABLE IF NOT EXISTS company_items (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        n INTEGER NOT NULL,
+        title TEXT NOT NULL,
+        body TEXT NOT NULL DEFAULT '',
+        from_actor TEXT NOT NULL,
+        to_actor TEXT NOT NULL,
+        objective_id INTEGER REFERENCES company_objectives(id) ON DELETE SET NULL,
+        status TEXT NOT NULL DEFAULT 'submitted',
+        claimed_session TEXT,
+        hops INTEGER NOT NULL DEFAULT 0,
+        reopens INTEGER NOT NULL DEFAULT 0,
+        dedupe_key TEXT NOT NULL,
+        due_at TEXT,
+        result TEXT,
+        evidence TEXT NOT NULL DEFAULT '[]',
+        created_by_session TEXT,
+        ask TEXT,
+        options TEXT,
+        recommended TEXT,
+        close_on_answer INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        closed_at TEXT,
+        UNIQUE(workspace_id, n)
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_company_items_open_dedupe ON company_items(workspace_id, from_actor, to_actor, dedupe_key)
+        WHERE status IN ('submitted','working','input_required');
+      CREATE INDEX IF NOT EXISTS idx_company_items_to ON company_items(workspace_id, to_actor, status, n);
+      CREATE INDEX IF NOT EXISTS idx_company_items_from ON company_items(workspace_id, from_actor, created_at);
+      CREATE INDEX IF NOT EXISTS idx_company_items_status ON company_items(workspace_id, status, n);
+      CREATE TABLE IF NOT EXISTS company_item_notes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        item_id INTEGER NOT NULL REFERENCES company_items(id) ON DELETE CASCADE,
+        by TEXT NOT NULL,
+        session_id TEXT,
+        kind TEXT NOT NULL,
+        text TEXT NOT NULL DEFAULT '',
+        at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_company_item_notes_item ON company_item_notes(item_id, id);`),
+  },
+  {
+    version: 179,
+    name: "company_log — the append-only record: hand-offs, decisions, KPI readings, transitions (src/store/company-log.ts)",
+    up: (db) => db.exec(`
+      CREATE TABLE IF NOT EXISTS company_log (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        actor TEXT NOT NULL,
+        session_id TEXT,
+        kind TEXT NOT NULL,
+        summary TEXT NOT NULL,
+        body TEXT,
+        objective_id INTEGER,
+        item_id INTEGER,
+        proposal_id INTEGER,
+        cost_usd REAL,
+        at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_company_log_ws ON company_log(workspace_id, id);
+      CREATE INDEX IF NOT EXISTS idx_company_log_actor ON company_log(workspace_id, actor, id);
+      CREATE INDEX IF NOT EXISTS idx_company_log_kind ON company_log(workspace_id, kind, id);
+      CREATE INDEX IF NOT EXISTS idx_company_log_objective ON company_log(workspace_id, objective_id, id);
+      CREATE INDEX IF NOT EXISTS idx_company_log_session ON company_log(session_id, kind, at);
+      CREATE INDEX IF NOT EXISTS idx_company_log_at ON company_log(at);`),
+  },
+  {
+    version: 180,
+    name: "company_proposals — suggested adjustments someone with authority decides (src/store/company-proposals.ts)",
+    up: (db) => db.exec(`
+      CREATE TABLE IF NOT EXISTS company_proposals (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        n INTEGER NOT NULL,
+        by TEXT NOT NULL,
+        session_id TEXT,
+        kind TEXT NOT NULL,
+        title TEXT NOT NULL,
+        summary TEXT NOT NULL DEFAULT '',
+        recommended TEXT NOT NULL DEFAULT 'approve',
+        rationale TEXT NOT NULL DEFAULT '',
+        change TEXT,
+        evidence TEXT NOT NULL DEFAULT '[]',
+        objective_id INTEGER REFERENCES company_objectives(id) ON DELETE SET NULL,
+        status TEXT NOT NULL DEFAULT 'proposed',
+        decided_by TEXT,
+        decided_at TEXT,
+        decision_note TEXT,
+        applied_by TEXT,
+        applied_at TEXT,
+        created_at TEXT NOT NULL,
+        UNIQUE(workspace_id, n)
+      );
+      CREATE INDEX IF NOT EXISTS idx_company_proposals_ws ON company_proposals(workspace_id, status, n);
+      CREATE INDEX IF NOT EXISTS idx_company_proposals_by ON company_proposals(workspace_id, by, status);`),
+  },
+
 ];
 
 export const LATEST_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;

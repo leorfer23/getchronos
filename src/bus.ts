@@ -158,6 +158,14 @@ export type BusEvent = (
   // A claude run or terminal on a host failed on its login (hosts/auth-feedback.ts): placement skips that
   // host + profile until it works again. `reason` is a fixed CLI phrase, never anyone's output.
   | { topic: "host.login_dead"; host_id: string; profile: string; reason: string }
+  // The company engine (COMPANY.md → Visibility): a request moved (verb = the transition), a log row
+  // landed, a KPI reading was written, a proposal was filed or decided, a seat was created or changed.
+  // Never a wake by themselves — delivery (PR 2) decides who hears what. `actor` is the company actor.
+  | { topic: "company.item"; workspace_id: string; item_id: number; item_n: number; verb: string; status: string; from: string; to: string; actor: string }
+  | { topic: "company.log"; workspace_id: string; log_id: number; kind: string; actor: string }
+  | { topic: "company.kpi"; workspace_id: string; objective_id: number; slug: string; value: number; actor: string }
+  | { topic: "company.proposal"; workspace_id: string; proposal_id: number; proposal_n: number; status: string; kind: string; actor: string }
+  | { topic: "company.agent"; workspace_id: string; name: string; change: "created" | "updated"; actor: string }
   // A Lead closed its own done workers (`POST /leads/me/close-done`).
   | { topic: "lead.close-done"; lead_id: string; closed: string[]; by: string; actor: string }
   // A live Lead took over an ended Lead's workers/board/inbox (`mc lead adopt`).

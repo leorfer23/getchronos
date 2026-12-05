@@ -344,6 +344,10 @@ point Chronos at a repo you care about:
 | `CHRONOS_LEAD_DIGEST_DEBOUNCE_SEC` / `CHRONOS_LEAD_DIGEST_MAX_WAIT_SEC` | 5 / 20 | a Lead that is NOT pulling its inbox gets one typed digest per burst: wait this long for siblings, never hold the oldest longer than this |
 | `CHRONOS_LEAD_DRIVE_PER_WORKER_HOUR` / `CHRONOS_LEAD_DRIVE_PER_LEAD_HOUR` | 20 / 120 | rolling-hour caps on reaching a Lead, tracked apart from Robert's. Over them, the stop becomes Robert's |
 | `CHRONOS_LEAD_ASK_FALLBACK_MIN` | `10` | how long a worker's question (`mc ask-lead`) may sit with its Lead before it becomes Robert's anyway — the worker is blocked the whole time |
+| `CHRONOS_COMPANY_ITEMS_PER_SEAT_DAY` | `30` | company engine (`COMPANY.md`): requests one seat may create in a rolling 24 h — over it, a 409 (the operator is exempt) |
+| `CHRONOS_COMPANY_OPEN_PER_TARGET` | `50` | open requests addressed to one seat at once — over it, a 409 naming the seat |
+| `CHRONOS_COMPANY_HOPS_MAX` | `3` | forwards per request; the next forward sends it to robert instead (409 says so) |
+| `CHRONOS_COMPANY_REOPENS_MAX` | `2` | times a requester may reopen a done request |
 | `CHRONOS_TERMINAL_PROMPT_CONFIRM_SEC` | `90` | after his answer, how long before the daemon checks the terminal actually moved on |
 | `CHRONOS_TERMINAL_PROMPT_DEADLINE_MIN` | `8` | how long a terminal's prompt may sit with him before you get it as buttons |
 | `CHRONOS_TERMINAL_FAILOVER` | on | a Desk terminal stopped on a credit/usage wall moves on by itself: `/model <CHRONOS_AGENT_MODEL_FALLBACK>` in the same terminal, then a new terminal on the next backend (`src/terminal-failover.ts`). The walled terminal stays open for you to close — Chronos never auto-kills it. `off` = it waits for you with no stand-in |
@@ -738,6 +742,10 @@ literal default: the value is either optional, computed, or a feature switch tha
 | `CHRONOS_CLIPBOARD` | — | `src/clipboard.ts` |
 | `CHRONOS_CLIPBOARD_MAX` | `100_000` | `src/clipboard.ts` |
 | `CHRONOS_CODEX_BIN` | `"codex"` | `src/config.ts` |
+| `CHRONOS_COMPANY_HOPS_MAX` | `3` | `src/config.ts` |
+| `CHRONOS_COMPANY_ITEMS_PER_SEAT_DAY` | `30` | `src/config.ts` |
+| `CHRONOS_COMPANY_OPEN_PER_TARGET` | `50` | `src/config.ts` |
+| `CHRONOS_COMPANY_REOPENS_MAX` | `2` | `src/config.ts` |
 | `CHRONOS_CONNECTOR_SYNC_MIN` | `30` | `src/config.ts` |
 | `CHRONOS_CONNECTOR_SYNC_RETAIN` | `2000` | `src/config.ts` |
 | `CHRONOS_CRON_CATCHUP_HOURS` | `24` | `src/config.ts` |

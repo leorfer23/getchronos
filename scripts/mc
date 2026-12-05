@@ -196,6 +196,121 @@ function handHeaders() {
   die(`neither an admin token (${TOKEN_FILES.join(" or ")}) nor MC_LEAD_TOKEN is set — typing into a terminal needs one or the other.`);
 }
 
+// ───────────────────────── the company engine (COMPANY.md) ─────────────────────────
+// Credentials: a Lead's own token when this is a Lead (it acts as its seat), else the workspace token +
+// MC_SESSION (a Lead's worker acts as its Lead's seat; any other terminal as session:<id8>), else admin
+// (robert). The daemon resolves who is calling — nothing here names an actor. Output is the server's
+// `lines` (src/company/lines.ts), printed as is.
+const COMPANY_CMDS = ["company", "seats", "request", "items", "item", "handoff", "kpi", "propose", "proposals"];
+const ITEM_VERBS = ["claim", "working", "need", "done", "fail", "forward", "note", "answer", "reopen", "cancel"];
+const COMPANY_USAGE = `mc company · mc seats · mc request <seat> "<title>" [--body …] [--objective slug] [--key K] [--due YYYY-MM-DD]
+    [--ask "<one line>" --option A --option B [--option …] --recommended A [--close-on-answer]]   (to operator: --ask/--option/--recommended required)
+  mc items [--mine|--sent|--all] [--status s] · mc item <n> [claim|working|need "q"|done "result" [--evidence URL]…|fail "why"|forward <seat> "why"|note "…"|answer "…" [--option A]|reopen "why"|cancel]
+  mc handoff "<summary>" [--next …]… [--blocked …]… [--decision …]… [--learned …]… [--kpi slug=value]… [--ref URL]…
+  mc kpi · mc kpi set <slug> <value> [--source URL] [--note "…"]
+  mc propose --kind objective|budget|charter|handbook|process|prompt|setting "<title>" --summary "<one line>" [--why "…"] [--change '<json or text>'] [--recommended approve|reject] [--evidence URL]… [--objective slug]
+  mc proposals [--status proposed|approved|rejected|applied|withdrawn|all]`;
+async function company(cmd, pos, opt, multi) {
+  const ws = opt.workspace || process.env.MC_WORKSPACE;
+  if (!ws) die("no workspace — run inside a Chronos terminal (MC_WORKSPACE) or pass --workspace <id|slug>");
+  const base = `/company/${encodeURIComponent(ws)}`;
+  const call = (method, p, body) => req(method, base + p, body, LEAD_HEADERS);
+  const print = (out) => console.log((out?.lines ?? []).join("\n"));
+  const many = (k) => (multi[k] || []).filter((v) => v !== "true");
+  const rest = (from) => pos.slice(from).join(" ").trim();
+
+  if (cmd === "company") return print(await call("GET", "/summary"));
+  if (cmd === "seats") return print(await call("GET", "/agents"));
+  if (cmd === "request") {
+    const to = pos[1];
+    const title = rest(2);
+    if (!to || !title) die(COMPANY_USAGE);
+    const options = many("option");
+    return print(await call("POST", "/items", {
+      to, title,
+      body: opt.body, objective: opt.objective, key: opt.key, due: opt.due,
+      ...(opt.ask ? { ask: opt.ask } : {}),
+      ...(options.length ? { options } : {}),
+      ...(opt.recommended ? { recommended: opt.recommended } : {}),
+      ...("close-on-answer" in opt ? { close_on_answer: true } : {}),
+    }));
+  }
+  if (cmd === "items") {
+    const q = new URLSearchParams();
+    if ("sent" in opt) {
+      const me = await call("GET", "/summary");
+      q.set("from", me.me);
+    } else if (!("all" in opt)) q.set("mine", "1");
+    if (opt.status) q.set("status", opt.status);
+    if (opt.limit) q.set("limit", opt.limit);
+    return print(await call("GET", `/items?${q}`));
+  }
+  if (cmd === "item") {
+    const n = Number(String(pos[1] ?? "").replace(/^R-/i, ""));
+    if (!Number.isInteger(n) || n < 1) die(COMPANY_USAGE);
+    const verb = pos[2];
+    if (!verb) return print(await call("GET", `/items/${n}`));
+    if (!ITEM_VERBS.includes(verb)) die(`unknown verb ${verb} — ${ITEM_VERBS.join("|")}`);
+    const body = {};
+    if (verb === "forward") {
+      body.to = pos[3];
+      body.text = rest(4);
+      if (!body.to || !body.text) die(`mc item ${n} forward <seat> "why"`);
+    } else {
+      const text = rest(3);
+      if (text) body.text = text;
+    }
+    if (["need", "fail", "reopen", "note"].includes(verb) && !body.text) die(`mc item ${n} ${verb} "…" — say it`);
+    if (verb === "done" && !body.text) die(`mc item ${n} done "<the result>" [--evidence URL]… — done needs a result`);
+    const ev = many("evidence");
+    if (ev.length) body.evidence = ev;
+    if (opt.option) body.option = opt.option;
+    return print(await call("POST", `/items/${n}/${verb}`, body));
+  }
+  if (cmd === "handoff") {
+    const summary = rest(1);
+    if (!summary) die(COMPANY_USAGE);
+    const kpis = {};
+    for (const kv of many("kpi")) {
+      const m = /^([a-z0-9][a-z0-9_-]*)=(-?[0-9.]+)$/.exec(kv);
+      if (!m) die(`--kpi slug=value (got "${kv}")`);
+      kpis[m[1]] = Number(m[2]);
+    }
+    const body = { kind: "handoff", summary };
+    for (const [flag, key] of [["next", "next"], ["blocked", "blocked"], ["decision", "decisions"], ["learned", "learned"], ["ref", "refs"]]) {
+      const v = many(flag);
+      if (v.length) body[key] = v;
+    }
+    if (Object.keys(kpis).length) body.kpis = kpis;
+    return print(await call("POST", "/log", body));
+  }
+  if (cmd === "kpi") {
+    if (pos[1] === "set") {
+      const slug = pos[2];
+      const value = Number(pos[3]);
+      if (!slug || pos[3] == null || !Number.isFinite(value)) die('mc kpi set <slug> <value> [--source URL] [--note "…"]');
+      return print(await call("POST", `/objectives/${encodeURIComponent(slug)}/readings`, { value, source: opt.source, note: opt.note }));
+    }
+    return print(await call("GET", "/objectives"));
+  }
+  if (cmd === "propose") {
+    const title = rest(1);
+    if (!opt.kind || !title || !opt.summary) die(COMPANY_USAGE);
+    let change;
+    if (opt.change != null) {
+      try { change = JSON.parse(opt.change); } catch { change = opt.change; }
+    }
+    const ev = many("evidence");
+    return print(await call("POST", "/proposals", {
+      kind: opt.kind, title, summary: opt.summary, why: opt.why, recommended: opt.recommended, objective: opt.objective,
+      ...(change !== undefined ? { change } : {}),
+      ...(ev.length ? { evidence: ev } : {}),
+    }));
+  }
+  if (cmd === "proposals") return print(await call("GET", `/proposals?status=${encodeURIComponent(opt.status || "proposed")}`));
+  die(COMPANY_USAGE);
+}
+
 const HELP = `mc — Mission Control backlog CLI
   mc ticket new --title "..." [--priority P1|P2|P3] [--body "..."] [--status backlog] [--parent GOAL-KEY]
                 [--workspace ID] [--repo ID] [--backend claude-code|cursor-agent|cursor-cloud] [--model m]
@@ -466,6 +581,26 @@ const HELP = `mc — Mission Control backlog CLI
                                      ask the operator via mc ask-robert)
   mc lead adopt <leadId>             (INSIDE a Lead) take an ENDED Lead's live workers + board + inbox
                                      in this workspace (lead.adopted bus event)
+  mc company                         the company (COMPANY.md): your seat first — your objectives, requests to
+                                     you and from you, your last hand-off — then seats, objectives, proposals
+  mc seats                           the org chart: each seat, live/idle, who it reports to, its budget
+  mc request <seat> "<title>" [--body "…"] [--objective slug] [--key K] [--due YYYY-MM-DD]
+                                     ask ONE seat (or robert/operator) for ONE thing — R-<n>. To the operator it
+                                     must be pre-chewed: --ask "<one line>" --option A --option B --recommended A
+                                     [--close-on-answer]. ('mc ask' is the operator question; this is a request)
+  mc items [--mine|--sent|--all] [--status open|all|submitted|working|input_required|done|failed|cancelled]
+  mc item <n>                        one request with its notes
+  mc item <n> claim|working|need "q"|done "result" [--evidence URL]…|fail "why"|forward <seat> "why"
+             |note "…"|answer "…" [--option A]|reopen "why"|cancel
+                                     target: claim/working/need/done/fail/forward · requester: answer/reopen/cancel
+  mc handoff "<summary>" [--next "…"]… [--blocked "…"]… [--decision "…"]… [--learned "…"]… [--kpi slug=value]… [--ref URL]…
+                                     end every wake with one: logged, decisions/KPIs/learnings derived, worklog written
+  mc kpi                             objectives with their last readings and the delta vs 7 days ago
+  mc kpi set <slug> <value> [--source URL] [--note "…"]     (owner seat, robert, operator)
+  mc propose --kind objective|budget|charter|handbook|process|prompt|setting "<title>" --summary "<one line>"
+             [--why "…"] [--change '<json or text>'] [--recommended approve|reject] [--evidence URL]… [--objective slug]
+                                     budget: --change '{"seat":"x","budget_month_usd":N}' · objective: '{"slug":"x","target":N}'
+  mc proposals [--status proposed|approved|rejected|applied|withdrawn|all]
   mc report done|partial|blocked "summary" [--pr URL] [--tests "what you ran + result"]
              [--verified "how you checked"] [--question "what you need decided"] [--next "what is left"]
                                      (INSIDE a Lead's worker) hand your slice back to your Lead BEFORE
@@ -1418,6 +1553,7 @@ function askOptions(multi) {
     if (cmd === "usage") return await usage("json" in opt);
     if (cmd === "limits") return await limits(pos[1] || "list", pos[2], opt);
     if (cmd === "whoami") return await whoami("json" in opt);
+    if (COMPANY_CMDS.includes(cmd)) return await company(cmd, pos, opt, multi);
     // Was it worth opening? Every terminal the daemon opened on its own, per workspace × kind:
     // engaged (the operator typed into it) · useful (done/hand-off without him) · ignored · pending.
     // `BACKED OFF` = a gated kind (ship, proactive) that stopped opening there until the week improves.
