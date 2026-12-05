@@ -2,7 +2,7 @@
 
 ## Why
 
-The operator now runs named, recurring Leads (e.g. `sales-owner`, `seo-owner` in the shareout
+The operator now runs named, recurring Leads (e.g. `sales-owner`, `seo-owner` in one
 workspace) and wants 10–30 agents working in parallel "like a real company": they ask each other
 for things, everyone can see the work and where each objective stands, the company learns and
 tunes itself, and the operator, Robert and every Lead can trace who did what, why, and what it cost.
@@ -326,4 +326,4 @@ workspace token (+ `MC_SESSION`), else admin. Output is the server-rendered `lin
 4. **PR 4 — Desk Company panel.**
 5. **Seed** (operator, after deploy): seats `sales-owner`, `seo-owner` with charters from their
    MISSION.md, objectives (MRR, partners, organic clicks), budgets; switch the launchers to find
-   their Lead by `agent_name` instead of goal prefix; `company.enabled` on shareout.
+   their Lead by `agent_name` instead of goal prefix; `company.enabled` on that workspace.
