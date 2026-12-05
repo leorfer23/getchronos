@@ -137,6 +137,8 @@ export function createAutoDispatcher(deps: AutoDeps = {}) {
       for (const id of firstSeen.keys()) if (!seen.has(id)) firstSeen.delete(id);
       let online: boolean | null = null; // looked at once, and only when a row is ready to go
       for (const c of cands) {
+        // A company request to the operator is his decision (two-click rule), never a terminal's job.
+        if (c.source === "company") continue;
         if (!firstSeen.has(c.id)) firstSeen.set(c.id, t);
         if (t - firstSeen.get(c.id)! < CONFIG.inboxAuto.graceSec * 1000) continue;
         if ((fails.get(c.id) ?? 0) >= MAX_FAILS) continue;

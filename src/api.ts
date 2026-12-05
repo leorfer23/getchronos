@@ -481,12 +481,16 @@ export function publicLeadEvent(ev: LeadEvent) {
   const askId8 = ev.kind === "ask" ? (p as { ask_id8?: string }).ask_id8 : undefined;
   const asked = askId8 ? resolveAsk(askId8) : undefined;
   const askState = asked ? { status: asked.status, route: asked.route, escalated: !!asked.escalated_at } : null;
+  // A company row (src/company/deliver.ts) is about a request, not a worker: its session_id is the
+  // Lead's own, so it is named by `R-<n>` (or "backlog") and its title stands where a goal would.
+  const co = ev.kind === "request" || ev.kind === "request_update" ? (p as { item_n?: number; title?: string; backlog?: unknown[] }) : null;
   return {
     id: ev.id,
     session_id: ev.session_id,
-    id8: p.id8 ?? ev.session_id.slice(0, 8),
+    id8: co ? (co.backlog ? "backlog" : `R-${co.item_n}`) : p.id8 ?? ev.session_id.slice(0, 8),
     kind: ev.kind,
-    goal: p.goal ?? null,
+    ...(co ? { item_n: co.item_n ?? null } : {}),
+    goal: co ? co.title ?? (co.backlog ? `${co.backlog.length} open requests` : null) : p.goal ?? null,
     line: p.card_line ?? null,
     last_result: p.last_result ?? null,
     last_said: p.last_said ?? null,

@@ -508,6 +508,13 @@ defineSetting({
   options: () => ["off", "reversible"],
   default: () => "off",
 });
+// The company engine (COMPANY.md): seats, requests between Leads, hand-offs. Off until seeded.
+defineSetting({
+  key: "company.enabled", group: "Autonomy", level: "ws", type: "bool",
+  label: "Company: Leads work as a team",
+  help: "On: a Lead holding a seat here is told its seat, objectives and open requests when it opens, requests between seats reach the Lead that holds the target seat (or Robert, or your inbox), and a seated Lead writes a hand-off before it marks its goal done. Off: the company data stays, nothing is delivered.",
+  default: () => false,
+});
 defineSetting({
   key: "robert.close_done", group: "Robert", level: "ws", type: "bool",
   label: "Robert closes finished terminals",

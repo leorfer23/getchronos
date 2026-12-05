@@ -33,6 +33,7 @@ import {
   type NoteKind,
 } from "../store.js";
 import { liveLeadOf, type CompanyActor } from "./actor.js";
+import { deliverCompanyEvent } from "./deliver.js";
 
 export type Fail = { ok: false; status: number; error: string; item?: CompanyItem };
 export type Done<T> = ({ ok: true } & T) | Fail;
@@ -80,8 +81,9 @@ export function mayRequest(ws: string, from: string, to: string): boolean {
 const summaryOf = (i: CompanyItem, verb: string, a: CompanyActor, extra = "") =>
   `R-${i.n} ${verb} by ${a.actor}${extra}: ${i.title}`.slice(0, 600);
 
-function publish(i: CompanyItem, verb: string, a: CompanyActor): void {
+function publish(i: CompanyItem, verb: string, a: CompanyActor, prev?: CompanyItem): void {
   bus.publish({ topic: "company.item", workspace_id: i.workspace_id, item_id: i.id, item_n: i.n, verb, status: i.status, from: i.from_actor, to: i.to_actor, actor: a.actor });
+  deliverCompanyEvent(i, verb, a, prev);
 }
 
 const isConstraint = (e: unknown) => /UNIQUE constraint failed/i.test(String((e as Error)?.message ?? e));
@@ -275,7 +277,7 @@ function commit(
       const cur = companyItems.byId(item.id)!;
       return fail(409, `R-${item.n} moved meanwhile (now ${cur.status}, with ${cur.to_actor}) — look again: mc item ${item.n}`, cur);
     }
-    publish(out.item, verb, a);
+    publish(out.item, verb, a, item);
     return { ok: true, item: out.item };
   } catch (e) {
     if (isConstraint(e)) return fail(409, `another open request from ${item.from_actor} to that seat has the same key — note on that one instead`, item);
