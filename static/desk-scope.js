@@ -110,6 +110,14 @@
         lines_added: sum(t, "lines_added"), lines_removed: sum(t, "lines_removed"), blocked: sum(t, "blocked_count"),
       });
     }
+    // "Para vos" (COMPANY.md): the badge counts every client and the lines name them — recount over the
+    // locked client's own entries. The act answers with the same counts.
+    if (/^\/company\/for-operator(?:\/act)?$/.test(route) && isObj(data.counts)) {
+      var by = isObj(data.counts.by_workspace) ? data.counts.by_workspace : {};
+      var mine = Number(by[lock.slug]) || 0;
+      d.counts = { total: mine, by_workspace: lock.slug in by ? onlyKey(by, lock.slug) : {} };
+      if ("lines" in d) d.lines = [];
+    }
     // Spend is one number for the whole shop; there is no honest per-client half of it here.
     if (route === "/desk/cockpit") d.spend = null;
     // A Claude meter is named after its profile dir, and a profile is a client.
