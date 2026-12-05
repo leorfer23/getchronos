@@ -92,6 +92,8 @@ import { mountDraftOutboxRoutes } from "./draft-outbox-routes.js";
 import { keepDraft } from "./draft-outbox.js";
 import { mountCardApprovalRoutes } from "./card-approval-routes.js";
 import { mountRunAskRoutes } from "./run-ask-routes.js";
+import { mountCompanyRoutes } from "./company-routes.js";
+import { mountForOperatorRoutes } from "./company/for-operator-routes.js";
 import { assistantRoutes } from "./assistant-routes.js";
 import { robertGateFor } from "./robert-scope.js";
 import { homeWorkspace } from "./robert-hands.js";
@@ -164,7 +166,7 @@ import { keepClip, listClips, clipsDir, wavStats } from "./voice-clips.js";
 import { speak, voiceFor, listVoices, neuralHealth } from "./speak.js";
 import { activeWorkspaceIds, askFleetFanout, askManagerWeb, handFilesTo, warmWebManager, getWebModel, setWebModel, webProfileDir, resetWebConversation, resetExecConversation, type ExecTurnOpts } from "./telegram/agent.js";
 import { askLine, commitTurn, explainRoute, getSticky, resolveTurn, oneRobert, resolveVoiceAsk, setSticky, fansOut } from "./thread-router.js";
-import { robertWakes, robertRuns, rollupRuns, leadEvents, leadSlices, memoryRelations, hosts, type RobertWake, type RobertRun, type LeadEvent } from "./store.js";
+import { robertWakes, robertRuns, rollupRuns, leadEvents, leadSlices, companyLog, memoryRelations, hosts, type RobertWake, type RobertRun, type LeadEvent } from "./store.js";
 import { addGoals, reopenGoal, setGoals, syncGoalMirror, tickAllGoals, tickCurrentGoal } from "./goals.js";
 import { autoCloseWord, closeWhenDone, spawnAutoClose } from "./auto-close.js";
 import { finishedGoal, freshHint, noteGoalSet, routeNewWork, sameGoal, withHandoff } from "./fresh-terminal.js";
@@ -2717,6 +2719,16 @@ export function startServer() {
   mountCardApprovalRoutes(api);
   // A command a terminal asked the operator to run (`mc ask-run`): Run / Don't on its Desk card, his hand only (src/run-asks.ts).
   mountRunAskRoutes(api);
+  // The company engine (COMPANY.md): seats, objectives, requests, the log, proposals — and the operator's
+  // one cross-workspace list of what is his (for-operator, mounted first so its path is never a :ws).
+  mountForOperatorRoutes(api);
+  mountCompanyRoutes(api);
+  try {
+    const gone = companyLog.prune();
+    if (gone) console.log(`[company] pruned ${gone} log row(s) older than 400 days`);
+  } catch (err) {
+    console.error("[company] prune", err);
+  }
 
   api.get("/stats", requireAdmin, (_req, res) => {
     const days = (n: number) => new Date(Date.now() - n * 86400000).toISOString();
