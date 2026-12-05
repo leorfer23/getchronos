@@ -1313,7 +1313,7 @@
   #dlg-foryou { width:min(860px,94vw); }
   #dlg-foryou .dlg { max-height:min(84vh, 860px); }
   #dlg-foryou h3 .fy-keys { margin-left:auto; font-size:12.5px; }
-  .fy-list { display:flex; flex-direction:column; gap:8px; overflow:auto; min-height:80px; }
+  .fy-list { display:flex; flex-direction:column; gap:8px; overflow:auto; min-height:80px; outline:none; }
   .fy-row { padding:9px 11px 10px 13px; border:1px solid var(--line); border-radius:10px; background:var(--bg); box-shadow:inset 3px 0 0 var(--ws, var(--line)); outline:none; }
   .fy-row.on { border-color:var(--accent); background:var(--surface); }
   .fy-top { display:flex; align-items:baseline; gap:8px; min-width:0; }
@@ -2180,7 +2180,7 @@
 <dialog id="dlg-foryou">
   <div class="dlg">
     <h3>Para vos <span class="hint" id="fy-n"></span><span class="hint fy-keys">⏎ principal · Y/N aprobar/rechazar · J/K · U deshacer</span><button class="icon" id="fy-close" title="Cerrar (⎋)">✕</button></h3>
-    <div class="fy-list" id="fy-list"></div>
+    <div class="fy-list" id="fy-list" tabindex="-1"></div>
     <div class="fy-undo" id="fy-undo" hidden></div>
   </div>
 </dialog>
@@ -10191,8 +10191,9 @@ function fyRender() {
   qs("#fy-list").innerHTML = ForYou.listHtml(rows, { focus: FY.focus, errs: FY.errs, noteRef: FY.note?.ref, noteAction: FY.note?.action, wsName: fyWsName, color: fyColor });
   const u = qs("#fy-undo"), p = fyActs.pending();
   u.hidden = !p; u.innerHTML = ForYou.undoHtml(p);
+  // The focused row holds the keyboard focus too: the dialog would otherwise hand it to ✕, and Enter there closes.
   if (FY.note) qs("#fy-list .fy-note-in")?.focus();
-  else qs("#fy-list .fy-row.on")?.scrollIntoView({ block: "nearest" });
+  else { const r = qs("#fy-list .fy-row.on"); if (r) { r.focus({ preventScroll: true }); r.scrollIntoView({ block: "nearest" }); } else qs("#fy-list").focus(); }
 }
 function openForYou() {
   const d = qs("#dlg-foryou");
@@ -10234,7 +10235,7 @@ qs("#dlg-foryou").addEventListener("keydown", (ev) => {
     if (ev.key === "Escape") { ev.preventDefault(); FY.note = null; fyRender(); }
     return;
   }
-  if (ev.target.tagName === "BUTTON" && ev.key === "Enter") return; // a focused button's own Enter
+  if (ev.target.tagName === "BUTTON" && (ev.key === "Enter" || ev.key === " ")) return; // a button he tabbed to presses itself
   const rows = fyRows();
   const it = ForYou.keyIntent(ev.key, rows[FY.focus] || null, { meta: ev.metaKey, ctrl: ev.ctrlKey, alt: ev.altKey });
   if (!it) return;
