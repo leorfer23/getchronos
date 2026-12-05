@@ -189,6 +189,7 @@ import { sharedRepoViews } from "./shared-repos.js";
 import { answerDialog, claimDialogWalk, releaseDialogWalk } from "./dialog-answer.js";
 import { autopickView, cancelAutopick, dialogClosed, overrideAutopick, rollupAutopicks, scheduleDialogAutopick } from "./autopick.js";
 import { loginGroupKey, loginJoinsCard } from "./login-asks.js";
+import { handoffGateRefusal } from "./company/gate.js";
 import { ADMIN_REQUIRED, checkToken, isOperator, operatorOrFleet, operatorOrRobertOf, robertIdentity, robertScopeOf, setRobertGate, requireAdmin, tokenlessGate, tokenlessMode, tokenlessReport, tokenOk, callerScope, checkScope, checkRepoScope, forwardedGate, leadMayType, leadScope, operatorMayCloseTerminal, spawnRefusal, type LeadScope } from "./authz.js";
 import { wsByIdOrSlug, wsRefs } from "./ws-ref.js";
 import { auditProfiles } from "./profile-audit.js";
@@ -845,6 +846,11 @@ export function startServer() {
     const admin = tokenOk(req.get("x-mc-admin"), CONFIG.adminToken);
     if (ship !== undefined && !admin) return res.status(403).json({ error: "only the operator sets what a terminal may ship (x-mc-admin)" });
     if (auto_close !== undefined && !admin) return res.status(403).json({ error: "only the operator lets a terminal close itself when done (x-mc-admin)" });
+    // A seated Lead hands off before it calls its goal done (COMPANY.md); the operator's and Robert's hands are not gated.
+    if (goal_done === true && !operatorOrRobertOf(req, s.workspace_id, { fleet: true })) {
+      const why = handoffGateRefusal(s);
+      if (why) return res.status(409).json({ error: why });
+    }
     const current = sessionGoals.current(s.id);
     // Read before the write: is the goal being replaced one this terminal already finished? A different
     // goal on the card starts new work (fresh-terminal.ts); a sharpening of the same one does not.

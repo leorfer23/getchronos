@@ -59,6 +59,7 @@ import { claudeDirFor, loginDeadFor } from "./login-dead.js";
 import { setting, settingOn } from "./settings.js";
 import { outreachBlock } from "./outreach.js";
 import { dupGoal, tellRobertDup, type DupGoal } from "./dup-goal.js";
+import { companyBlockFor, holdsSeat, seatOf } from "./company/prompt.js";
 import { accountNotice } from "./account-hold.js";
 import { modelForKind } from "./kind-model.js";
 
@@ -105,10 +106,14 @@ export function leadWorkerBlock(row: Pick<Session, "lead_id">): string {
   const lead = row.lead_id ? sessions.get(row.lead_id) : undefined;
   if (!lead || lead.status !== "live" || lead.role !== "lead") return "";
   try {
+    // The company line is for a worker whose Lead holds a seat in a company workspace (COMPANY.md).
+    const seated = !!lead.workspace_id && settingOn("company.enabled", lead.workspace_id) && holdsSeat(lead.workspace_id, seatOf(lead));
+    const DROP = "\u0000drop\u0000";
     return agentBlock("lead-worker", {
       lead_id8: lead.id.slice(0, 8),
       lead_goal: (lead.goal ?? lead.spawn_goal ?? "").trim() || "(no goal set)",
-    });
+      if_company: seated ? "" : DROP,
+    }).split("\n").filter((l) => !l.includes(DROP)).join("\n");
   } catch (e) {
     console.error("[terminal] lead-worker block", e);
     return "";
@@ -918,8 +923,11 @@ async function openSessionOnce(
   const preflight = remote ? "" : await terminalPreflight(ws);
   // The operator's one exception to DRAFT EVERYWHERE (outreach.ts): the Lead he named here, right after the rule.
   const outreach = outreachBlock(row, opts.workspace_id);
+  // A Lead in a workspace that runs as a company is told its seat, objectives and open requests
+  // (COMPANY.md → What agents are told) right after its persona — who it is in the org comes next.
+  const companyBlk = companyBlockFor(row, !!row.workspace_id && settingOn("company.enabled", row.workspace_id));
   const sysArg = backend.appendsSystem
-    ? ([row.role === "lead" ? agentPrompt("lead") : null, leadBlock, isInboxAuto(row) ? INBOX_AUTO_RULES : null, FOCUS_CONTRACT, outreach, hostBlock, browserBlock(), artifactChoiceBlock(backend.name, opts.workspace_id), preflight, ctx, rel].filter(Boolean).join("\n\n") || null)
+    ? ([row.role === "lead" ? agentPrompt("lead") : null, companyBlk, leadBlock, isInboxAuto(row) ? INBOX_AUTO_RULES : null, FOCUS_CONTRACT, outreach, hostBlock, browserBlock(), artifactChoiceBlock(backend.name, opts.workspace_id), preflight, ctx, rel].filter(Boolean).join("\n\n") || null)
     : null;
   // Seed the conversation: the ticket context (or a passed seed) is typed in once the CLI has booted.
   // Defined here (a remote spec carries it) but, for a local terminal, still EVALUATED after the spawn
@@ -944,7 +952,7 @@ async function openSessionOnce(
     // contract alone into a bare exploratory chat).
     // A resumed chat already carries them from its first prompt: pasting them again would be a new turn.
     if (!backend.appendsSystem && !opts.resumeId && (seed || ctx)) {
-      const pre = [leadBlock, isInboxAuto(row) ? INBOX_AUTO_RULES : null, FOCUS_CONTRACT, outreach, hostBlock, browserBlock(), preflight, ctx].filter(Boolean).join("\n\n");
+      const pre = [companyBlk, leadBlock, isInboxAuto(row) ? INBOX_AUTO_RULES : null, FOCUS_CONTRACT, outreach, hostBlock, browserBlock(), preflight, ctx].filter(Boolean).join("\n\n");
       seed = pre + (seed ? `\n\n--- Your task ---\n${seed}` : "");
     }
     return seed;
@@ -1234,6 +1242,10 @@ async function openSessionOnce(
   indexSession(row.id);
   bus.publish({ topic: "session.started", session_id: row.id });
   const opened = sessions.get(row.id)!;
+  // A Lead taking a seat (open or revive) hears the requests that waited for it: ONE digest
+  // (src/company/deliver.ts). Lazy: deliver.ts reaches robert-drive, which imports this module.
+  if (opened.role === "lead" && opened.agent_name && companyBlk)
+    void import("./company/deliver.js").then((m) => m.deliverBacklog(opened)).catch((e) => console.error("[company] backlog", e?.message ?? e));
   // Same job as a terminal already live in this workspace (src/dup-goal.ts)? Warn, never refuse: the
   // opener reads it in the response, Robert on his queue. A reopen, stand-in or move is the same
   // terminal's own work coming back, not a second copy of it.
