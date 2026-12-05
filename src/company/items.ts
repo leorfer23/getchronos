@@ -15,8 +15,8 @@
  * `company_log` row (kind item) and publishes `company.item`.
  *
  * Two-click rule: a request addressed to `operator` carries a one-line `ask`, 2–4 `options` and the
- * `recommended` one. He answers by picking an option: the pick is the note, and the item goes back to
- * `working` (or to `done` when the requester set `close_on_answer`).
+ * `recommended` one. He answers by picking an option: the pick is the note, and the item goes to
+ * `done` — the pick is the answer, and it leaves his list.
  */
 import { CONFIG } from "../config.js";
 import { bus } from "../bus.js";
@@ -317,12 +317,13 @@ function forward(a: CompanyActor, item: CompanyItem, to: string, why: string): D
 function pick(a: CompanyActor, item: CompanyItem, input: MoveInput): Done<{ item: CompanyItem; already?: boolean }> {
   const option = String(input.option ?? "").trim();
   if (!item.options.includes(option)) return fail(400, `pick one of: ${item.options.join(" | ")}`);
+  // A second tap on an answered request is a no-op the caller can tell, never a second answer.
+  if (/^picked: /.test(item.result ?? "") && (item.status === "done" || item.status === "working")) return { ok: true, item, already: true };
   if (!isOpen(item.status)) return fail(409, `R-${item.n} is ${item.status} — already answered`, item);
-  if (item.status === "working" && /^picked: /.test(item.result ?? "")) return { ok: true, item, already: true };
   const note = String(input.text ?? "").trim().slice(0, 1800);
   const text = `picked: ${option}${note ? ` — ${note}` : ""}`;
-  const patch: ItemPatch = item.close_on_answer
-    ? { status: "done", result: text, closed_at: new Date().toISOString() }
-    : { status: "working", result: text };
+  // His pick IS the answer: the request is done and leaves his list. If the requester needs more, it opens a
+  // new request (close_on_answer is kept on the row for older callers; a pick always closes).
+  const patch: ItemPatch = { status: "done", result: text, closed_at: new Date().toISOString() };
   return commit(a, item, "answer", patch, { kind: "comment", text }, ` (picked ${option})`);
 }

@@ -192,7 +192,7 @@ test("two-click rule: a request to the operator needs ask + 2–4 options + reco
   const { item } = ok(createItem(as("sales"), ws, { to: "operator", title: "price?", ask: "Which price for Pro?", options: ["$40", "$50"], recommended: "$50" }));
   no(moveItem(OP, ws, item.n, "answer", { option: "$70" }), 400, /pick one of/);
   const r = ok(moveItem(OP, ws, item.n, "answer", { option: "$50", text: "for now" }));
-  assert.equal(r.item.status, "working");
+  assert.equal(r.item.status, "done", "his pick is the answer: the request closes");
   assert.equal(r.item.result, "picked: $50 — for now");
   const again = ok(moveItem(OP, ws, item.n, "answer", { option: "$40" }));
   assert.equal((again as any).already, true);

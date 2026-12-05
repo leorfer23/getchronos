@@ -48,7 +48,7 @@ const isLiveLead = (s: Session | undefined, ws: string): s is Session =>
 
 export function companyActor(req: express.Request): ActorResult {
   const forwarded = forwardedHost(req) !== null;
-  const agentHeader = !!(req.get("x-mc-lead") || req.get("x-mc-session") || req.get("x-mc-workspace-token"));
+  const agentHeader = !!(req.get("x-mc-lead") || req.get("x-mc-session") || req.get("x-mc-agent") || req.get("x-mc-workspace-token"));
   const admin = req.get("x-mc-admin");
 
   // A Lead's own credential first: the narrowest identity the caller presented wins.

@@ -132,7 +132,7 @@ requester/operator: cancel ─▶ cancelled (from any open state)
   the item's transaction; a write that finds the item moved meanwhile writes nothing (409).
 - **Requests to `operator`** must be pre-chewed (two-click rule below): `ask` + 2–4 `options` +
   `recommended`, else 400. He answers by picking an option (`answer {option, text?}`): the pick is the
-  note and the `result`, and the item goes to `working` (or `done` when `close_on_answer`). A second
+  note and the `result`, and the item goes to `done` (a pick always closes it; the requester opens a new request if it needs more). A second
   pick is a no-op (`already: true`).
 - The requester's `note` on an `input_required` item flips it to `working`, same as `answer`.
 
