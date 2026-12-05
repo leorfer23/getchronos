@@ -189,6 +189,7 @@ import { sharedRepoViews } from "./shared-repos.js";
 import { answerDialog, claimDialogWalk, releaseDialogWalk } from "./dialog-answer.js";
 import { autopickView, cancelAutopick, dialogClosed, overrideAutopick, rollupAutopicks, scheduleDialogAutopick } from "./autopick.js";
 import { loginGroupKey, loginJoinsCard } from "./login-asks.js";
+import { handoffGateRefusal } from "./company/gate.js";
 import { ADMIN_REQUIRED, checkToken, isOperator, operatorOrFleet, operatorOrRobertOf, robertIdentity, robertScopeOf, setRobertGate, requireAdmin, tokenlessGate, tokenlessMode, tokenlessReport, tokenOk, callerScope, checkScope, checkRepoScope, forwardedGate, leadMayType, leadScope, operatorMayCloseTerminal, spawnRefusal, type LeadScope } from "./authz.js";
 import { wsByIdOrSlug, wsRefs } from "./ws-ref.js";
 import { auditProfiles } from "./profile-audit.js";
@@ -481,12 +482,16 @@ export function publicLeadEvent(ev: LeadEvent) {
   const askId8 = ev.kind === "ask" ? (p as { ask_id8?: string }).ask_id8 : undefined;
   const asked = askId8 ? resolveAsk(askId8) : undefined;
   const askState = asked ? { status: asked.status, route: asked.route, escalated: !!asked.escalated_at } : null;
+  // A company row (src/company/deliver.ts) is about a request, not a worker: its session_id is the
+  // Lead's own, so it is named by `R-<n>` (or "backlog") and its title stands where a goal would.
+  const co = ev.kind === "request" || ev.kind === "request_update" ? (p as { item_n?: number; title?: string; backlog?: unknown[] }) : null;
   return {
     id: ev.id,
     session_id: ev.session_id,
-    id8: p.id8 ?? ev.session_id.slice(0, 8),
+    id8: co ? (co.backlog ? "backlog" : `R-${co.item_n}`) : p.id8 ?? ev.session_id.slice(0, 8),
     kind: ev.kind,
-    goal: p.goal ?? null,
+    ...(co ? { item_n: co.item_n ?? null } : {}),
+    goal: co ? co.title ?? (co.backlog ? `${co.backlog.length} open requests` : null) : p.goal ?? null,
     line: p.card_line ?? null,
     last_result: p.last_result ?? null,
     last_said: p.last_said ?? null,
@@ -841,6 +846,11 @@ export function startServer() {
     const admin = tokenOk(req.get("x-mc-admin"), CONFIG.adminToken);
     if (ship !== undefined && !admin) return res.status(403).json({ error: "only the operator sets what a terminal may ship (x-mc-admin)" });
     if (auto_close !== undefined && !admin) return res.status(403).json({ error: "only the operator lets a terminal close itself when done (x-mc-admin)" });
+    // A seated Lead hands off before it calls its goal done (COMPANY.md); the operator's and Robert's hands are not gated.
+    if (goal_done === true && !operatorOrRobertOf(req, s.workspace_id, { fleet: true })) {
+      const why = handoffGateRefusal(s);
+      if (why) return res.status(409).json({ error: why });
+    }
     const current = sessionGoals.current(s.id);
     // Read before the write: is the goal being replaced one this terminal already finished? A different
     // goal on the card starts new work (fresh-terminal.ts); a sharpening of the same one does not.

@@ -78,7 +78,9 @@ loop. Measured 2026-09-18: 7 wakes typed at Leads that day, 42 messages typed by
 
 - Migration 121: `lead_events(id, lead_id, session_id, kind, key UNIQUE, payload, created_at,
   seen_at, delivered_at, acked_at)`. `kind` is a stop (`review|turn|decide|blocked|robert`) or
-  `ended`. `key` is the drive key — the dedupe, so the same stop re-armed is one row; NULL for the
+  `ended`, plus `report`/`ask` (the worker side, below) and `request`/`request_update` (company
+  requests, COMPANY.md → Delivery: `session_id` is the Lead's own id, never escalated, counted apart
+  in the digest as "N company updates for you"). `key` is the drive key — the dedupe, so the same stop re-armed is one row; NULL for the
   kinds with no stop behind them. `payload` carries `{ id8, goal, card_line,
   last_result|last_said (≤1200 chars, newlines kept), phase, progress }`.
 - `seen_at` = handed to the Lead (pulled or digested) · `delivered_at` = typed into it, or escalated

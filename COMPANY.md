@@ -141,14 +141,25 @@ requester/operator: cancel ─▶ cancelled (from any open state)
 - **Target is a seat with a live Lead** → one `lead_events` row, kind `request`, `lead_id` = that
   Lead, `session_id` = **the Lead's own session id** (a Lead never types into itself, so
   `ackForWorker` never clears it), payload `{ item_n, from, title, body≤1200, objective, due }`,
-  then `notifyLead`. Acked (`acked_at`) when the item is claimed or closed.
-  The requester's Lead gets kind `request_update` on need/done/failed/forwarded.
+  then `notifyLead`. Acked (`acked_at`, also marks it seen) when the target acts on the item (claim,
+  need, done, fail, forward, a note) or the item leaves the seat or closes. The target gets a fresh
+  `request` (payload `verb` forward|reopen|answer|note) when the item is forwarded to it, reopened, or
+  handed back by the requester's answer on `input_required`.
+  The requester's Lead gets kind `request_update` on need/done/failed/forwarded, and `answered` when the
+  target answered it (the operator's pick). The newest update supersedes (acks) older ones; the
+  requester acting on the item acks them. Robert/operator/`session:*` requesters get no update rows.
+- **Everything here only runs with the workspace setting `company.enabled`** (default off, ⚙ Settings →
+  Autonomy) — the same switch gates the prompt block, the backlog digest and the hand-off gate. Delivery
+  can never undo a transition: `deliverCompanyEvent` (src/company/deliver.ts) logs and swallows.
 - **Target seat has no live Lead** → nothing is typed anywhere; the item waits. When a Lead opens
   (or revives) with that `agent_name`, its prompt block lists the open items, and the daemon emits
   one `request` digest for the backlog.
-- **Target `robert`** → `enqueueWake` (kind `company`), drained in his normal turn.
-- **Target `operator`** → a workspace inbox row (kind `company`) + the Desk Company badge. Never a
-  phone push unless the item is marked `--urgent` by robert.
+- **Target `robert`** → `enqueueWake` (topic `company.request`, key `company:<ws>:R-<n>:…` — one per
+  transition, no subject debounce), drained in his normal turn; only while `robert.enabled`.
+- **Target `operator`** → a workspace inbox row (source and kind `company`, ref `R-<n>`, title = the
+  `ask`, why = the recommended pick) + the Desk Company badge. Never auto-dispatched to a terminal;
+  resolved by itself when he answers, the item moves on, or closes. Never a phone push (`--urgent` by
+  robert is not built yet).
 - `request`/`request_update` events are **not** `DRIVE_KINDS`: if the Lead cannot be reached they
   stay unseen in its inbox and in the item list; they are never escalated to Robert as stops.
 
@@ -176,7 +187,9 @@ to send; a worker may read (`mc company`, `mc item <n>`) and may `mc item <n> no
   `captureLearnings` entry (the existing `mc learn` inbox, so the dream pass and promotion flow see
   it). It also writes the existing worklog entry (`what` = summary, `next`, `pending` = blocked).
 - **Gate**: `mc goal done` on a **seated** Lead is refused (409, "write `mc handoff` first") unless
-  that session wrote a hand-off in the last 3 hours.
+  that session wrote a hand-off in the last 3 hours (src/company/gate.ts, in `PATCH /sessions/:id`).
+  Seated = a live Lead whose agent_name is an active seat, in a workspace with `company.enabled`. The
+  operator's and Robert's hands (admin, project/fleet Robert) are not gated.
 - The Lead persona's loop gains: start with `mc company`; end every wake with `mc handoff`.
 
 ## Objectives and KPIs

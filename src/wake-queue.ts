@@ -47,6 +47,8 @@ export const TERMINAL_DRIVE_KEY = "term-drive:";
 export const SWEEP_KEY = "robert-sweep:";
 /** Key prefix of a follow-up Robert set on himself (src/robert-followups.ts): `followup:<continuation id>`. */
 export const FOLLOWUP_KEY = "followup:";
+/** Key prefix of a company request addressed to him (src/company/deliver.ts): `company:<ws>:R-<n>:…`, one per transition. */
+export const COMPANY_KEY = "company:";
 /** What he answers when he took no action and nothing needs the operator. Acked, never posted. */
 export const QUIET_REPLY = "QUIET";
 /** Wakes that carry their own rules, QUIET included: a presence sweep, and a follow-up he set himself. */

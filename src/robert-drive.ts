@@ -609,8 +609,10 @@ function eventPayload(s: Session, st: Pick<TermStatus, "line" | "phase" | "progr
 /** The one word the digest uses per kind. `turn` reads FINISHED because that is what the Lead sees. */
 const DIGEST_LABEL: Record<string, string> = {
   review: "REVIEW", turn: "FINISHED", decide: "DECIDE", blocked: "BLOCKED", robert: "WAITING", ended: "ENDED",
-  report: "REPORT", ask: "ASK",
+  report: "REPORT", ask: "ASK", request: "REQUEST", request_update: "UPDATE",
 };
+/** Company rows (src/company/deliver.ts) — never a worker's stop, so never in the "N of your workers" count. */
+const COMPANY_DIGEST_KINDS: ReadonlySet<string> = new Set(["request", "request_update"]);
 const clip = (t: string, n: number) => (t.length > n ? t.slice(0, n - 1) + "…" : t);
 
 /**
@@ -623,6 +625,29 @@ const clip = (t: string, n: number) => (t.length > n ? t.slice(0, n - 1) + "…"
  * just said it was blocked on a migration.
  */
 export function digestText(evs: LeadEvent[]): string {
+  const workers = evs.filter((e) => !COMPANY_DIGEST_KINDS.has(e.kind));
+  const company = evs.filter((e) => COMPANY_DIGEST_KINDS.has(e.kind));
+  const parts: string[] = [];
+  if (workers.length) parts.push(workerDigest(workers));
+  if (company.length) parts.push(companyDigest(company));
+  return parts.join(" · ") + " Run `mc lead inbox` for what each one said, then `mc lead wait` instead of sleeping.";
+}
+
+/** Company rows in the digest: what was asked of this seat, and what became of what it asked. */
+function companyDigest(evs: LeadEvent[]): string {
+  const list = evs
+    .map((e) => {
+      const p = leadEventPayload(e) as { item_n?: number; from?: string; title?: string; verb?: string; backlog?: unknown[]; more?: number };
+      if (e.kind === "request" && Array.isArray(p.backlog)) return `${p.backlog.length + (p.more ?? 0)} open REQUESTS waiting for you`;
+      if (e.kind === "request") return `R-${p.item_n} ${DIGEST_LABEL.request} from ${p.from ?? "?"} — ${clip(p.title ?? "(no title)", 60)}`;
+      const verb = ({ need: "NEEDS INPUT", done: "DONE", fail: "FAILED", forward: "FORWARDED", answer: "ANSWERED" } as Record<string, string>)[p.verb ?? ""] ?? DIGEST_LABEL.request_update;
+      return `R-${p.item_n} ${verb} — ${clip(p.title ?? "(no title)", 60)}`;
+    })
+    .join(" · ");
+  return `${evs.length} company ${evs.length === 1 ? "update" : "updates"} for you: ${list}`;
+}
+
+function workerDigest(evs: LeadEvent[]): string {
   const list = evs
     .map((e) => {
       const p = leadEventPayload(e) as Partial<LeadEventPayload> & {
@@ -637,11 +662,9 @@ export function digestText(evs: LeadEvent[]): string {
     .join(" · ");
   // "stopped" is only true of a stop: a worker that filed an `ask` is sitting blocked on an answer
   // from THIS Lead, and telling it that worker stopped would send it to read a screen instead.
+  // Company rows are counted apart (companyDigest), so they never turn "need you" into "stopped" or back.
   const verb = evs.every((e) => e.kind !== "report" && e.kind !== "ask") ? "stopped" : "need you";
-  return (
-    `${evs.length} of your workers ${verb}: ${list} ` +
-    "Run `mc lead inbox` for what each one said, then `mc lead wait` instead of sleeping."
-  );
+  return `${evs.length} of your workers ${verb}: ${list}`;
 }
 
 /** `lead_wakes` is still "the Lead was TOLD about this stop" — now written the moment it is handed
@@ -725,6 +748,8 @@ export function notifyLead(leadId: string): void {
  * and nothing to interrupt a working Lead for. It rides along in the next digest that IS sent.
  */
 function scheduleDigest(leadId: string, evs: LeadEvent[]): void {
+  // A company `request` / `request_update` DOES arm one (it is assigned work, COMPANY.md → Delivery) —
+  // it is just never escalated: escalateBatch only hands DRIVE_KINDS to Robert.
   if (!evs.some((e) => e.kind !== "ended")) return;
   const nowMs = Date.now();
   const oldest = Math.min(...evs.map((e) => Date.parse(e.created_at)));

@@ -103,8 +103,10 @@ export function fileReport(
 /** The one word the inbox headline uses per kind. `turn` reads FINISHED because that is what the Lead sees. */
 const HEAD: Record<string, string> = {
   review: "REVIEW", turn: "FINISHED", decide: "DECIDE", blocked: "BLOCKED", robert: "WAITING",
-  ended: "ENDED", report: "REPORT", ask: "ASK",
+  ended: "ENDED", report: "REPORT", ask: "ASK", request: "REQUEST", request_update: "UPDATE",
 };
+/** A `request_update`'s headline word per verb — what became of the request you sent. */
+const UPDATE_HEAD: Record<string, string> = { need: "NEEDS INPUT", done: "DONE", fail: "FAILED", forward: "FORWARDED", answer: "ANSWERED" };
 
 const indent = (text: string, pad: string) => text.split("\n").map((l) => pad + l);
 
@@ -127,6 +129,7 @@ export function leadEventLines(
     card_line?: string | null; last_result?: string | null; last_said?: string | null;
     ask_id8?: string; question?: string | null; options?: string[];
   };
+  if (ev.kind === "request" || ev.kind === "request_update") return companyEventLines(ev);
   const id8 = p.id8 ?? ev.session_id.slice(0, 8);
   const head = HEAD[ev.kind] ?? ev.kind.toUpperCase();
   const goal = p.goal || "(no goal)";
@@ -164,5 +167,44 @@ export function leadEventLines(
   if (p.card_line) out.push(`  ${p.card_line}`);
   const said = p.last_result || p.last_said;
   if (said) out.push(...indent(said, "    "));
+  return out;
+}
+
+/**
+ * A company row (COMPANY.md → Delivery): a request addressed to this Lead's seat, the backlog waiting
+ * for it when it opened, or what became of a request it sent. Same shape as the rest: a `●` headline,
+ * then indented detail, then the one command that acts on it.
+ */
+function companyEventLines(ev: Pick<LeadEvent, "kind" | "payload">): string[] {
+  type Row = { item_n: number; from: string; title: string; status: string; due: string | null };
+  const p = leadEventPayload(ev) as {
+    item_n?: number; from?: string; to?: string; title?: string; body?: string; objective?: string | null; due?: string | null;
+    status?: string; verb?: string; by?: string; note?: string | null; text?: string | null; evidence?: string[];
+    seat?: string; backlog?: Row[]; more?: number;
+  };
+  if (ev.kind === "request" && p.backlog) {
+    const n = p.backlog.length + (p.more ?? 0);
+    const out = [`● REQUESTS — ${n} open for ${p.seat ?? "your seat"}, waiting since before you opened`];
+    for (const b of p.backlog) out.push(`  R-${b.item_n} from ${b.from}: ${b.title} (${b.status}${b.due ? `, due ${b.due}` : ""})`);
+    if (p.more) out.push(`  +${p.more} more — mc items --mine`);
+    out.push("  read one: mc item <n> · take it: mc item <n> claim");
+    return out;
+  }
+  if (ev.kind === "request") {
+    const again = p.verb === "forward" ? ` (forwarded by ${p.by})` : p.verb === "reopen" ? ` (reopened by ${p.by})` : p.verb === "answer" || p.verb === "note" ? ` (answered by ${p.by})` : "";
+    const out = [`● R-${p.item_n} REQUEST from ${p.from}${again} — ${p.title ?? "(no title)"}`];
+    if (p.note) out.push(...indent(p.note, "  » "));
+    if (p.body) out.push(...indent(p.body, "  "));
+    const meta = [p.objective ? `objective: ${p.objective}` : "", p.due ? `due: ${p.due}` : "", p.status ? `status: ${p.status}` : ""].filter(Boolean);
+    if (meta.length) out.push(`  ${meta.join(" · ")}`);
+    out.push(p.status === "submitted" ? `  take it: mc item ${p.item_n} claim` : `  carry on: mc item ${p.item_n} done "<result>" | need "<question>"`);
+    return out;
+  }
+  const head = UPDATE_HEAD[p.verb ?? ""] ?? (p.verb ?? "update").toUpperCase();
+  const out = [`● R-${p.item_n} ${head} — ${p.title ?? "(no title)"} (${p.verb === "forward" ? `now with ${p.to}` : `by ${p.by ?? p.to}`})`];
+  if (p.text) out.push(...indent(p.text, "  "));
+  for (const url of p.evidence ?? []) out.push(`  evidence: ${url}`);
+  if (p.verb === "need") out.push(`  answer it: mc item ${p.item_n} answer "..."`);
+  else if (p.verb === "done") out.push(`  not what you asked for? mc item ${p.item_n} reopen "why"`);
   return out;
 }
