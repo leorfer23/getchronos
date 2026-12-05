@@ -1306,6 +1306,92 @@
   .ob-acts { display:flex; align-items:center; gap:8px; }
   .ob-acts .btn:disabled { opacity:.45; cursor:default; }
   .ob-from { margin-left:auto; font-size:12px; color:var(--faint); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:46%; }
+  /* ── the company: Para vos + 🏢 Empresa (static/desk-foryou.js, static/desk-company.js) ──
+     Theme tokens only, no animation (src/desk-foryou.test.ts holds this block to it). */
+  .fy-chip { font-size:14px; color:var(--muted); padding:3px 10px; }
+  .fy-chip.hot { color:var(--p-decide); border-color:var(--p-decide); background:var(--p-decide-soft); font-weight:700; }
+  #dlg-foryou { width:min(860px,94vw); }
+  #dlg-foryou .dlg { max-height:min(84vh, 860px); }
+  #dlg-foryou h3 .fy-keys { margin-left:auto; font-size:12.5px; }
+  .fy-list { display:flex; flex-direction:column; gap:8px; overflow:auto; min-height:80px; }
+  .fy-row { padding:9px 11px 10px 13px; border:1px solid var(--line); border-radius:10px; background:var(--bg); box-shadow:inset 3px 0 0 var(--ws, var(--line)); outline:none; }
+  .fy-row.on { border-color:var(--accent); background:var(--surface); }
+  .fy-top { display:flex; align-items:baseline; gap:8px; min-width:0; }
+  .fy-ws { flex:none; font-size:12px; font-weight:700; color:var(--ws, var(--muted)); max-width:140px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .fy-kind { flex:none; font-size:11.5px; text-transform:uppercase; letter-spacing:.05em; color:var(--faint); font-weight:600; }
+  .fy-kind.k-budget, .fy-kind.k-stuck { color:var(--danger); }
+  .fy-kind.k-proposal { color:var(--p-decide); }
+  .fy-t { flex:1; min-width:0; font-size:15px; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .fy-age { flex:none; font-size:12.5px; color:var(--faint); }
+  .fy-ctx { font-size:13.5px; color:var(--muted); line-height:1.45; margin-top:2px; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .fy-err { font-size:13px; color:var(--danger); margin-top:4px; }
+  .fy-acts { display:flex; flex-wrap:wrap; gap:6px; margin-top:7px; }
+  .fy-acts .btn { font-size:14px; padding:4px 11px; }
+  .fy-note { display:flex; gap:6px; margin-top:7px; }
+  .fy-note input { flex:1; min-width:0; height:32px; padding:0 10px; font-size:14.5px; }
+  .fy-empty { padding:26px 6px; text-align:center; font-size:16px; color:var(--muted); }
+  .fy-undo { display:flex; align-items:center; gap:10px; padding:8px 10px; border-radius:9px; background:var(--surface-2); font-size:14px; }
+  .fy-undo[hidden] { display:none; }
+  .fy-undo-t { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--muted); }
+  #dlg-company { width:min(980px,94vw); }
+  #dlg-company .dlg { height:min(84vh, 860px); }
+  #dlg-company h3 #co-ws { flex:1; min-width:0; }
+  .co-body { flex:1; min-height:0; overflow:auto; display:flex; flex-direction:column; gap:8px; }
+  .co-none { padding:22px 6px; color:var(--faint); font-size:15px; }
+  .co-sub { font-size:12.5px; color:var(--faint); }
+  .co-tag { font-size:11.5px; color:var(--muted); border:1px solid var(--line); border-radius:999px; padding:0 6px; }
+  .co-obj { padding:9px 11px; border:1px solid var(--line); border-radius:10px; background:var(--bg); }
+  .co-obj-h { display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; }
+  .co-obj-h code { font-size:12px; color:var(--faint); }
+  .co-obj-h .co-sub { margin-left:auto; }
+  .co-obj-b { display:flex; align-items:center; gap:10px; margin-top:5px; }
+  .co-num { font-variant-numeric:tabular-nums; font-weight:700; min-width:120px; }
+  .co-pct { font-size:13px; color:var(--muted); min-width:72px; }
+  .co-bar { display:inline-block; flex:1; max-width:320px; height:7px; border-radius:4px; background:var(--surface-2); overflow:hidden; }
+  .co-bar i { display:block; height:100%; background:var(--accent); }
+  .co-bar.warn i { background:var(--warn); }
+  .co-bar.over i { background:var(--danger); }
+  .co-spark { flex:none; }
+  .co-spark path { fill:none; stroke:var(--p-work); stroke-width:1.5; }
+  .co-spark.none { display:inline-block; width:96px; }
+  .co-seat { border:1px solid var(--line); border-radius:10px; padding:8px 11px; background:var(--bg); }
+  .co-seat h4 { margin:0 0 4px; font-size:15px; }
+  .co-cnt { font-size:12.5px; color:var(--p-decide); font-weight:600; margin-left:6px; }
+  .co-grp { margin:4px 0; }
+  .co-grp summary { cursor:pointer; }
+  .co-st { font-size:12px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); font-weight:600; }
+  .co-st.st-input_required { color:var(--p-decide); }
+  .co-st.st-working { color:var(--p-work); }
+  .co-st.st-failed { color:var(--danger); }
+  .co-item { display:flex; align-items:baseline; gap:8px; width:100%; text-align:left; border:0; background:none; padding:3px 4px; border-radius:6px; }
+  .co-item:hover { background:var(--surface-2); }
+  .co-n { flex:none; font-size:12.5px; color:var(--faint); font-variant-numeric:tabular-nums; }
+  .co-it { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:14.5px; }
+  .co-detail { display:flex; flex-direction:column; gap:7px; }
+  .co-dh { display:flex; align-items:center; gap:8px; }
+  .co-dh b { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .co-ask { font-weight:600; }
+  .co-ibody, .co-result { white-space:pre-wrap; font-size:14.5px; }
+  .co-ev a { display:block; font-size:13px; color:var(--accent); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .co-notes { display:flex; flex-direction:column; gap:6px; border-top:1px solid var(--line); padding-top:7px; }
+  .co-note { padding-left:9px; box-shadow:inset 2px 0 0 var(--line); font-size:14px; white-space:pre-wrap; }
+  .co-note.k-comment { box-shadow:inset 2px 0 0 var(--accent); }
+  .co-seatrow { display:grid; grid-template-columns:12px minmax(90px,max-content) 1fr minmax(180px,auto); align-items:center; gap:4px 10px; padding:8px 11px; border:1px solid var(--line); border-radius:10px; background:var(--bg); }
+  .co-seatrow.off { opacity:.6; }
+  .co-dot { width:9px; height:9px; border-radius:50%; background:var(--line); }
+  .co-dot.live { background:var(--ok); }
+  .co-money { display:flex; align-items:center; gap:8px; font-size:13.5px; color:var(--muted); justify-content:flex-end; }
+  .co-money .co-bar { width:110px; flex:none; }
+  .co-charter { grid-column:2 / -1; font-size:13px; color:var(--muted); display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .co-filt { display:flex; gap:6px; }
+  .co-filt select { padding:4px 8px; font-size:14px; }
+  .co-log { display:flex; align-items:baseline; gap:8px; padding:3px 2px; border-bottom:1px solid var(--line); }
+  .co-log .co-sub { flex:none; width:34px; text-align:right; }
+  .co-kind { flex:none; font-size:11.5px; text-transform:uppercase; letter-spacing:.05em; color:var(--faint); width:72px; }
+  .co-log b { flex:none; font-size:14px; }
+  .co-log .co-it { white-space:normal; }
+  .co-more { align-self:center; }
+  /* ── end company ── */
   /* Memory: the workspace's memory tree on the left (index → topic branches, inbox, other memos), one memo on the right. */
   #dlg-memory { width:min(1080px,96vw); }
   #dlg-memory .dlg { height:min(84vh, 880px); }
@@ -1831,6 +1917,7 @@
   <button class="mchip svc-chip" id="svc-chip" hidden></button>
   <button class="mchip pb-chip" id="pb-chip" hidden></button>
   <button class="mchip" id="mac" hidden></button>
+  <button class="mchip fy-chip" id="fy-chip" title="Para vos — lo que es tuyo de hacer, en todas las empresas (V)">Para vos</button>
   <button class="mchip" id="ib-chip" hidden title="Messages to read and drafts to send — opens the Inbox"></button>
   <div class="usage" id="usage" title="Subscription usage — click for every profile and window"></div>
   <div class="tools">
@@ -1957,6 +2044,7 @@
   <button id="btn-phone">📱 Phone</button>
   <button id="btn-briefs">📋 Briefs</button>
   <button id="btn-memory">🧠 Memory</button>
+  <button id="btn-company" title="Objetivos, pedidos, puestos, log y propuestas de una empresa">🏢 Empresa</button>
   <button id="btn-settings">⚙ Settings</button>
   <button id="btn-keys">Keys <kbd>?</kbd></button>
 </div>
@@ -2088,6 +2176,25 @@
   </div>
 </dialog>
 
+<!-- Para vos (static/desk-foryou.js): every company entry that is the operator's, buttons inline. -->
+<dialog id="dlg-foryou">
+  <div class="dlg">
+    <h3>Para vos <span class="hint" id="fy-n"></span><span class="hint fy-keys">⏎ principal · Y/N aprobar/rechazar · J/K · U deshacer</span><button class="icon" id="fy-close" title="Cerrar (⎋)">✕</button></h3>
+    <div class="fy-list" id="fy-list"></div>
+    <div class="fy-undo" id="fy-undo" hidden></div>
+  </div>
+</dialog>
+
+<!-- 🏢 Empresa (static/desk-company.js): one workspace's company. -->
+<dialog id="dlg-company">
+  <div class="dlg">
+    <h3>🏢 Empresa <div class="tabs" id="co-ws"></div><button class="icon" id="co-close" title="Cerrar (⎋)">✕</button></h3>
+    <div class="tabs co-tabs" id="co-tabs"></div>
+    <div class="co-body" id="co-body"></div>
+    <div class="fy-undo" id="co-undo" hidden></div>
+  </div>
+</dialog>
+
 <dialog id="dlg-keys">
   <div class="dlg">
     <h3>Keys</h3>
@@ -2102,6 +2209,7 @@
       <div><kbd>C</kbd><span>continue a finished turn · <kbd>E</kbd> Esc into it (interrupts the turn)</span></div>
       <div><kbd>N</kbd><span>new terminal: pick CLI + model, type what it should do, ⏎ · empty ⏎ = blank · <kbd>⇧N</kbd> the full dialog</span></div>
       <div><kbd>L</kbd><span>waiting: the rail's list of work parked until something happens — a PR, another terminal, a time, a follow-up</span></div>
+      <div><kbd>V</kbd><span>Para vos: lo que es tuyo en todas las empresas — ⏎ el botón principal, Y/N aprobar/rechazar, J/K, U deshacer</span></div>
       <div><kbd>P</kbd><span>artifacts: every page agents published — sort them, find one, drag them into your own order</span></div>
       <div><kbd>⇧L</kbd><span>new terminal, as a Lead — opens and drives its own terminals for this goal</span></div>
       <div><kbd>X</kbd><span>close the terminal you are in (goal done + kill; twice while it is working)</span></div>
@@ -2330,6 +2438,8 @@
 <script src="/ask-card.js"></script>
 <script src="/run-ask.js"></script>
 <script src="/desk-outbox.js"></script>
+<script src="/desk-foryou.js"></script>
+<script src="/desk-company.js"></script>
 <script src="/artifact-view.js"></script>
 <script src="/desk-cockpit.js"></script>
 <script src="/desk-phone.js"></script>
@@ -2356,6 +2466,8 @@ const api = (p, opts) => {
   const headers = { "content-type": "application/json", ...(TOKEN ? { "x-mc-admin": TOKEN } : {}), ...(opts?.headers || {}) };
   // Closing a terminal, a playbook run's OK, a run-ask's Run / Don't and a draft's edit / Send / Discard are operator-only: this header is the Desk's hand (src/authz.ts).
   if (/\/(?:sessions\/[^/]+\/kill|desk\/close-done|playbook-runs\/[^/]+\/ok|run-asks\/[^/]+\/(?:run|decline)|outbox\/[^/]+(?:\/(?:send|discard))?)$/.test(String(p).split("?")[0])) headers["x-mc-operator"] = "1";
+  // The company (COMPANY.md): the Desk is the operator's hand — "Para vos", its buttons, Cancelar on a request.
+  if (/^\/company\//.test(String(p))) headers["x-mc-operator"] = "1";
   return fetch("/api" + p, {
   ...opts,
   headers,
@@ -2582,6 +2694,7 @@ async function load() {
   IB.counts = d.inbox || {}; syncInboxBadge();
   // The drafts count on the badge, before the Inbox page is ever opened (after that, outbox.updated keeps it).
   if (!OB.loaded) { OB.loaded = true; loadOutbox().catch(() => {}); }
+  if (!FY.loaded) { FY.loaded = true; fyCounts(); }
   // Locked, `d` is one client's rows: pruning the ✕ list or the open Leads against it would forget
   // every other client's, and unlocking would hand them all back.
   if (LOCK) return render();
@@ -9825,6 +9938,7 @@ const BUS_TOPICS = [
   "service.changed", "service.alarm", "alert.raised", "playbook.run",
   "inbox.updated", "outbox.updated", "settings.changed", "budget.warn",
   "ws_trigger.updated", "ws_trigger.fired", "run_ask.updated", "autopick.updated", "continuation.updated", "continuation.fired",
+  "company.item", "company.log", "company.kpi", "company.proposal", "company.budget", "company.agent",
 ].join(",");
 function connectBus() {
   if (!TOKEN) return;
@@ -9853,6 +9967,7 @@ function connectBus() {
     if (e.topic === "host.online" || e.topic === "host.offline" || e.topic === "host.updated" || e.topic === "host.inventory") return loadHostsSoon();
     if (e.topic === "inbox.updated") return loadInboxSoon();
     if (e.topic === "outbox.updated") return loadOutbox().catch(() => {});
+    if (e.topic.startsWith("company.")) return companyEvent(e);
     // A terminal asked you to run a command, or a run you started moved on: its card follows.
     if (e.topic === "run_ask.updated") return raLoad(e.session_id);
     // Renamed from another page (the welcome in another tab, ⚙ Settings elsewhere): say the new name here too.
@@ -10022,6 +10137,220 @@ function repaint(s) {
   }, 150);
 }
 
+// ── the company: "Para vos" + 🏢 Empresa (static/desk-foryou.js, static/desk-company.js, COMPANY.md) ──
+// Para vos is every company entry that is his across workspaces (GET /company/for-operator). The badge
+// count follows company.* events (debounced) and a slow 90 s fallback poll — never a tight loop. A button
+// hides its row at once and the POST waits 5 s for "Deshacer" (the act endpoint has no undo); a failure
+// puts the row back with the reason on it.
+const FY = { loaded: false, items: [], counts: null, focus: 0, errs: {}, note: null, t: 0, poll: 0 };
+const CO = { ws: null, tab: "obj", data: null, item: null, log: [], logNext: null, logF: { actor: "", kind: "" }, spend: undefined, t: 0, seats: [] };
+const fyWsName = (e) => wsName(e.workspace_id) || e.workspace;
+const fyColor = (e) => wsColor(e.workspace_id);
+const fyActs = ForYou.makeActs({
+  post: (ref, action, note) => api("/company/for-operator/act", { method: "POST", body: JSON.stringify(note ? { ref, action, note } : { ref, action }) }),
+  onChange: () => { fyRender(); coUndoRender(); },
+  onDone: (p, r) => {
+    FY.items = ForYou.without(FY.items, p.entry.ref);
+    if (CO.data?.props) CO.data.props = ForYou.without(CO.data.props, p.entry.ref);
+    delete FY.errs[p.entry.ref];
+    if (r && r.counts) fyBadge(r.counts);
+    if (r && r.already) toast("ya estaba hecho");
+    if (qs("#dlg-company").open) coSoon();
+  },
+  onFail: (p, err) => {
+    FY.errs[p.entry.ref] = errMsg(err);
+    FY.items = ForYou.restore(FY.items, p.entry, p.index);
+    if (CO.tab === "prop" && CO.data?.props) CO.data.props = ForYou.restore(CO.data.props, p.entry, p.index);
+    toast("no se pudo: " + errMsg(err));
+  },
+});
+function fyBadge(counts) {
+  FY.counts = counts;
+  const b = ForYou.badge(counts);
+  const chip = qs("#fy-chip");
+  chip.textContent = b.text;
+  chip.classList.toggle("hot", b.hot);
+  qs("#fy-n").textContent = b.n ? String(b.n) : "";
+}
+async function fyCounts() {
+  try { const r = await api("/company/for-operator?counts=1"); fyBadge(r.counts); } catch { /* the daemon predates the company: the badge stays plain */ }
+  clearTimeout(FY.poll); FY.poll = setTimeout(fyRefresh, 90_000);
+}
+async function fyLoad() {
+  try { const r = await api("/company/for-operator"); FY.items = r.items || []; fyBadge(r.counts); }
+  catch (e) { FY.items = []; qs("#fy-list").innerHTML = `<div class="fy-empty">${esc("no pude leer la lista: " + errMsg(e))}</div>`; return; }
+  for (const ref of Object.keys(FY.errs)) if (!FY.items.some((x) => x.ref === ref)) delete FY.errs[ref];
+  fyRender();
+}
+function fyRefresh() { return qs("#dlg-foryou").open ? fyLoad().then(() => { clearTimeout(FY.poll); FY.poll = setTimeout(fyRefresh, 90_000); }) : fyCounts(); }
+const fyRows = () => ForYou.visible(FY.items, fyActs.hidden);
+function fyRender() {
+  if (!qs("#dlg-foryou").open) return;
+  const rows = fyRows();
+  FY.focus = Math.max(0, Math.min(rows.length - 1, FY.focus));
+  qs("#fy-list").innerHTML = ForYou.listHtml(rows, { focus: FY.focus, errs: FY.errs, noteRef: FY.note?.ref, noteAction: FY.note?.action, wsName: fyWsName, color: fyColor });
+  const u = qs("#fy-undo"), p = fyActs.pending();
+  u.hidden = !p; u.innerHTML = ForYou.undoHtml(p);
+  if (FY.note) qs("#fy-list .fy-note-in")?.focus();
+  else qs("#fy-list .fy-row.on")?.scrollIntoView({ block: "nearest" });
+}
+function openForYou() {
+  const d = qs("#dlg-foryou");
+  if (!d.open) { FY.focus = 0; FY.note = null; d.showModal(); }
+  fyRender();
+  return fyLoad();
+}
+// One press on a button (or its key). Words first when the action needs them; then hide + wait 5 s.
+function fyDo(rows, i, action, note) {
+  const e = rows[i];
+  if (!e || !action) return;
+  if (ForYou.needsNote(action) && !note) { FY.note = { ref: e.ref, action: action.id }; FY.focus = i; return fyRender(); }
+  FY.note = null;
+  delete FY.errs[e.ref];
+  fyActs.act(e, FY.items.findIndex((x) => x.ref === e.ref), action, note || null);
+}
+qs("#fy-chip").onclick = openForYou;
+qs("#fy-close").onclick = () => qs("#dlg-foryou").close();
+// Closing the panel sends what waits: the 5 s are for a slip of the finger, not a draft.
+qs("#dlg-foryou").addEventListener("close", () => { FY.note = null; if (!qs("#dlg-company").open) fyActs.flush(); });
+addEventListener("pagehide", () => fyActs.flush());
+qs("#dlg-foryou").addEventListener("click", (ev) => {
+  if (ev.target.closest("[data-fyundo]")) return fyActs.undo();
+  const b = ev.target.closest("[data-fya]"), row = ev.target.closest("[data-fy]");
+  if (!row) return;
+  const rows = fyRows(), i = rows.findIndex((x) => x.ref === row.dataset.fy);
+  if (b) return fyDo(rows, i, ForYou.actionById(rows[i], b.dataset.fya));
+  if (i >= 0 && !ev.target.closest(".fy-note")) { FY.focus = i; fyRender(); }
+});
+qs("#dlg-foryou").addEventListener("submit", (ev) => {
+  const f = ev.target.closest(".fy-note"); if (!f) return;
+  ev.preventDefault();
+  const text = qs(".fy-note-in", f).value.trim(); if (!text) return;
+  const rows = fyRows(), i = rows.findIndex((x) => x.ref === FY.note?.ref);
+  fyDo(rows, i, ForYou.actionById(rows[i], f.dataset.fynote), text);
+});
+qs("#dlg-foryou").addEventListener("keydown", (ev) => {
+  if (ev.target.classList?.contains("fy-note-in")) {
+    if (ev.key === "Escape") { ev.preventDefault(); FY.note = null; fyRender(); }
+    return;
+  }
+  if (ev.target.tagName === "BUTTON" && ev.key === "Enter") return; // a focused button's own Enter
+  const rows = fyRows();
+  const it = ForYou.keyIntent(ev.key, rows[FY.focus] || null, { meta: ev.metaKey, ctrl: ev.ctrlKey, alt: ev.altKey });
+  if (!it) return;
+  ev.preventDefault();
+  if (it.t === "move") { FY.focus = ForYou.step(FY.focus, it.d, rows.length); return fyRender(); }
+  if (it.t === "undo") return fyActs.undo();
+  if (it.t === "act") fyDo(rows, FY.focus, it.action);
+});
+
+// 🏢 Empresa — one workspace at a time; live on company.* events for that workspace only.
+function companyEvent(e) {
+  clearTimeout(FY.t); FY.t = setTimeout(fyRefresh, 800);
+  if (qs("#dlg-company").open && e.workspace_id === CO.ws) coSoon();
+}
+const coSoon = () => { clearTimeout(CO.t); CO.t = setTimeout(() => coLoad().catch(() => {}), 500); };
+const coBase = () => "/company/" + encodeURIComponent(CO.ws);
+async function openCompany(ws) {
+  CO.ws = ws || CO.ws || S.sessions.find((x) => x.id === S.active)?.workspace_id || S.workspaces[0]?.id;
+  if (!CO.ws) return toast("no hay empresas");
+  const d = qs("#dlg-company");
+  if (!d.open) d.showModal();
+  CO.data = null; CO.item = null;
+  coRender();
+  return coLoad();
+}
+async function coLoad() {
+  const ws = CO.ws, tab = CO.tab, b = coBase();
+  let data;
+  try {
+    if (tab === "obj") data = { objectives: (await api(b + "/objectives")).objectives };
+    else if (tab === "req") data = { items: (await api(b + "/items?status=all&limit=200")).items };
+    else if (tab === "seats") {
+      const [a, sp] = await Promise.all([api(b + "/agents"), CO.spend === null ? null : api(b + "/spend").catch((e) => { if (e.status === 404) CO.spend = null; return null; })]);
+      data = { seats: a.agents, spend: Company.spendMap(sp) };
+    } else if (tab === "log") {
+      if (!CO.seats.length) CO.seats = (await api(b + "/agents").catch(() => ({ agents: [] }))).agents.map((s) => s.name);
+      const r = await api(b + "/log" + Company.logQuery(CO.logF));
+      CO.log = r.log; CO.logNext = r.log.length >= 50 ? r.next_before : null; data = {};
+    } else if (tab === "prop") {
+      const w = S.workspaces.find((x) => x.id === ws) || { id: ws, slug: ws };
+      data = { props: (await api(b + "/proposals?status=proposed")).proposals.map((p) => Company.proposalEntry(p, w)) };
+    }
+    if (CO.item) { const r = await api(b + "/items/" + CO.item.item.n); CO.item = r; }
+  } catch (e) { data = { err: errMsg(e) }; }
+  if (ws !== CO.ws || tab !== CO.tab) return; // he moved on while this was in flight
+  CO.data = data;
+  coRender();
+}
+function coUndoRender() {
+  const u = qs("#co-undo"), p = fyActs.pending();
+  u.hidden = !p; u.innerHTML = ForYou.undoHtml(p);
+  if (qs("#dlg-company").open && CO.tab === "prop") coRender();
+}
+function coRender() {
+  qs("#co-ws").innerHTML = S.workspaces.map((w) => `<button data-cows="${esc(w.id)}" class="${w.id === CO.ws ? "on" : ""}">${esc(w.name)}</button>`).join("");
+  qs("#co-tabs").innerHTML = Company.tabsHtml(CO.tab);
+  const body = qs("#co-body"), d = CO.data;
+  if (!d) { body.innerHTML = '<div class="co-none">…</div>'; return; }
+  if (d.err) { body.innerHTML = `<div class="co-none">${esc(/no such|not found/i.test(d.err) ? "Esta empresa todavía no tiene nada." : "No pude leerlo: " + d.err)}</div>`; return; }
+  if (CO.item) { body.innerHTML = Company.itemDetailHtml(CO.item.item, CO.item.notes); return; }
+  if (CO.tab === "obj") body.innerHTML = d.objectives.length ? d.objectives.map(Company.objectiveHtml).join("") : '<div class="co-none">Sin objetivos todavía.</div>';
+  else if (CO.tab === "req") body.innerHTML = Company.boardHtml(d.items);
+  else if (CO.tab === "seats") body.innerHTML = (d.seats.length ? d.seats.map((s) => Company.seatHtml(s, d.spend[s.name])).join("") : '<div class="co-none">Sin puestos todavía.</div>')
+    + (CO.spend === null ? '<div class="co-sub">El gasto por puesto llega con los presupuestos.</div>' : "");
+  else if (CO.tab === "log") {
+    const opt = (v, l, on) => `<option value="${esc(v)}"${v === on ? " selected" : ""}>${esc(l)}</option>`;
+    body.innerHTML = `<div class="co-filt"><select id="co-f-actor">${opt("", "todos", CO.logF.actor)}${["operator", "robert", ...CO.seats].map((n) => opt(n, n, CO.logF.actor)).join("")}</select>`
+      + `<select id="co-f-kind">${opt("", "todo", CO.logF.kind)}${Company.LOG_KINDS.map((k) => opt(k, k, CO.logF.kind)).join("")}</select></div>`
+      + (CO.log.length ? CO.log.map((r) => Company.logRowHtml(r)).join("") : '<div class="co-none">Nada en el log.</div>')
+      + (CO.logNext != null ? '<button class="btn co-more" id="co-more">Ver más</button>' : "");
+  } else if (CO.tab === "prop") {
+    const rows = ForYou.visible(d.props, fyActs.hidden);
+    body.innerHTML = ForYou.listHtml(rows, { errs: FY.errs, chip: false, focus: -1, empty: "Sin propuestas abiertas." });
+  }
+}
+qs("#btn-company").onclick = () => openCompany();
+qs("#co-close").onclick = () => qs("#dlg-company").close();
+qs("#dlg-company").addEventListener("close", () => { if (!qs("#dlg-foryou").open) fyActs.flush(); });
+qs("#dlg-company").addEventListener("change", async (ev) => {
+  if (ev.target.id !== "co-f-actor" && ev.target.id !== "co-f-kind") return;
+  CO.logF[ev.target.id === "co-f-actor" ? "actor" : "kind"] = ev.target.value;
+  coLoad();
+});
+qs("#dlg-company").addEventListener("click", async (ev) => {
+  const t = ev.target;
+  if (t.closest("[data-fyundo]")) return fyActs.undo();
+  const w = t.closest("[data-cows]");
+  if (w) { CO.ws = w.dataset.cows; CO.seats = []; CO.spend = undefined; CO.logF = { actor: "", kind: "" }; CO.item = null; CO.data = null; coRender(); return coLoad(); }
+  const tab = t.closest("[data-cotab]");
+  if (tab) { CO.tab = tab.dataset.cotab; CO.item = null; CO.data = null; coRender(); return coLoad(); }
+  const it = t.closest("[data-con]");
+  if (it) {
+    try { CO.item = await api(coBase() + "/items/" + it.dataset.con); coRender(); } catch (e) { toast(errMsg(e)); }
+    return;
+  }
+  if (t.closest("[data-coback]")) { CO.item = null; return coRender(); }
+  const c = t.closest("[data-cocancel]");
+  if (c) {
+    // Cancel cannot be taken back: the button arms on the first press and cancels on the second.
+    if (c.dataset.armed !== "1") { c.dataset.armed = "1"; c.textContent = "¿Cancelar? Sí"; setTimeout(() => { if (c.isConnected) { c.dataset.armed = ""; c.textContent = "Cancelar"; } }, 3000); return; }
+    try { await api(coBase() + "/items/" + c.dataset.cocancel + "/cancel", { method: "POST", body: JSON.stringify({ text: "cancelado por el operador" }) }); toast("cancelado"); coLoad(); }
+    catch (e) { toast("no se pudo: " + errMsg(e)); }
+    return;
+  }
+  if (t.id === "co-more" && CO.logNext != null) {
+    try { const r = await api(coBase() + "/log" + Company.logQuery({ ...CO.logF, before: CO.logNext })); CO.log = CO.log.concat(r.log); CO.logNext = r.log.length >= 50 ? r.next_before : null; coRender(); }
+    catch (e) { toast(errMsg(e)); }
+    return;
+  }
+  const b = t.closest("[data-fya]"), row = t.closest("[data-fy]");
+  if (b && row && CO.data?.props) {
+    const e = CO.data.props.find((x) => x.ref === row.dataset.fy);
+    if (e) fyActs.act(e, CO.data.props.indexOf(e), ForYou.actionById(e, b.dataset.fya), null);
+  }
+});
+
 // ── keyboard ─────────────────────────────────────────────────────────────────────────────────
 document.addEventListener("keydown", (e) => {
   if ((e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === "v") { e.preventDefault(); return VC.on ? vcStop() : vcStart(); }
@@ -10066,6 +10395,7 @@ document.addEventListener("keydown", (e) => {
   if (e.shiftKey && e.key.toLowerCase() === "l") { e.preventDefault(); return quickOpen(true); }
   if (k === "l") { e.preventDefault(); return focusWait(); }
   if (k === "p") { e.preventDefault(); return openArtifacts(); }
+  if (k === "v") { e.preventDefault(); return openForYou(); }
   if (!f || !f.live) return;
   if (k === "x") { e.preventDefault(); return stageAction("close"); }
   if (k === "t") { e.preventDefault(); return setMode("term"); }
