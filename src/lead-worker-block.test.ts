@@ -59,7 +59,7 @@ test("a Lead with no goal still produces a usable block rather than an empty sen
 });
 
 test("agentBlock reads agents/_blocks, fills what the closed var list cannot, and still catches a typo", () => {
-  const out = agentBlock("lead-worker", { lead_id8: "abcdef01", lead_goal: "ship X" });
+  const out = agentBlock("lead-worker", { lead_id8: "abcdef01", lead_goal: "ship X", if_company: "" });
   assert.match(out, /abcdef01/);
   assert.match(out, /ship X/);
   assert.throws(() => agentBlock("no-such-block"), /agents\/_blocks\/no-such-block\.md/);
