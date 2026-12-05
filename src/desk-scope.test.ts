@@ -227,3 +227,17 @@ test("widgets: held to a client, the readers answer for that client's terminals 
   for (const name of ["pulse", "shipped"])
     assert.doesNotMatch(JSON.stringify(await read(name, a.id)), /bolt/i, name);
 });
+
+test("Para vos: locked, only the client's own entries and a badge counted over them alone", () => {
+  const d = lens("/company/for-operator", {
+    items: [{ ref: A + ":request:1", workspace_id: A, workspace: "acme" }, { ref: B + ":proposal:2", workspace_id: B, workspace: "bolt" }],
+    counts: { total: 5, by_workspace: { acme: 1, bolt: 4 } },
+    lines: ["acme · request · …", "bolt · proposal · …"],
+  });
+  assert.deepEqual(d.items.map((e: any) => e.ref), [A + ":request:1"]);
+  assert.deepEqual(d.counts, { total: 1, by_workspace: { acme: 1 } });
+  assert.deepEqual(d.lines, [], "the lines name every client");
+  assert.deepEqual(lens("/company/for-operator?counts=1", { counts: { total: 4, by_workspace: { bolt: 4 } } }), { counts: { total: 0, by_workspace: {} } });
+  // The act answers with the new counts: the badge it repaints must not count the other clients either.
+  assert.deepEqual(lens("/company/for-operator/act", { ok: true, already: false, ref: A + ":request:1", counts: { total: 3, by_workspace: { acme: 0, bolt: 3 } } }).counts, { total: 0, by_workspace: { acme: 0 } });
+});
