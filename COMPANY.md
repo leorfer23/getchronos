@@ -48,6 +48,9 @@ queue, memory tree, worklog, outbox, the no-send wall).
     seat** (workers act on behalf of their Lead), recorded with `session_id` for traceability
   - workspace token from any other terminal → `session:<id8>` (may read, log and request; may not
     be targeted)
+  - workspace token with no `x-mc-session` → may read, may not write (403 "say which terminal you are")
+  - `x-mc-session` is the claim every route reads; on the brain it is not a secret, so inside ONE
+    workspace a terminal could name another's id. The workspace stays the wall.
 - **Objective** — a measurable goal with a KPI, an owner seat, a target and a period.
 - **Request** (`company_items`, shown as `R-<n>`) — one seat asking another for one thing.
 - **Log** (`company_log`) — append-only record: hand-offs, decisions, KPI readings, request
@@ -57,8 +60,9 @@ queue, memory tree, worklog, outbox, the no-send wall).
 
 ## Data (migrations 176–180)
 
-All tables: `workspace_id TEXT NOT NULL`, ISO timestamps like the rest of the store, indexes on
-`(workspace_id, …)` for every list query. Text caps enforced in validation (zod) AND in store.
+All tables: `workspace_id TEXT NOT NULL` (including `company_kpi_readings` and `company_item_notes`),
+ISO timestamps like the rest of the store, indexes on `(workspace_id, …)` for every list query. Text
+caps enforced in validation (zod) AND in store. Ids are `INTEGER PRIMARY KEY AUTOINCREMENT`.
 
 - **176 `company_agents`** — `id, workspace_id, name` (agent_name regex `[a-z][a-z0-9_-]{0,31}`,
   `UNIQUE(workspace_id, name)`; `robert`/`operator`/`lead:*`/`session:*` reserved), `title` (≤80),
@@ -76,7 +80,8 @@ All tables: `workspace_id TEXT NOT NULL`, ISO timestamps like the rest of the st
   NULL`, `status submitted|working|input_required|done|failed|cancelled`, `claimed_session NULL`,
   `hops INT 0`, `reopens INT 0`, `dedupe_key` (≤120; default = normalized title), `due_at NULL`,
   `result` (≤4000), `evidence` (JSON array ≤5 http(s) URLs), `created_by_session NULL`,
-  `created_at, updated_at, closed_at`. Partial unique index
+  two-click fields `ask` (≤140, one line), `options` (JSON, 2–4 labels ≤40), `recommended` (one of
+  them), `close_on_answer` (0/1), `created_at, updated_at, closed_at`. Partial unique index
   `(workspace_id, from_actor, to_actor, dedupe_key) WHERE status IN ('submitted','working','input_required')`.
   **`company_item_notes`** — `id, item_id, by, session_id NULL, kind comment|status|forward|reopen,
   text` (≤2000), `at`.
@@ -86,7 +91,8 @@ All tables: `workspace_id TEXT NOT NULL`, ISO timestamps like the rest of the st
   `item_id NULL`, `proposal_id NULL`, `cost_usd REAL NULL`, `at`. No update or delete route, ever.
   Pruned only by age (keep 400 days).
 - **180 `company_proposals`** — `id, workspace_id, n, by, session_id NULL, kind
-  objective|budget|charter|handbook|process|prompt|setting`, `title` (≤200), `rationale` (≤2000),
+  objective|budget|charter|handbook|process|prompt|setting`, `title` (≤200), `summary` (≤140, one
+  line: what changes and why), `recommended approve|reject` (default approve), `rationale` (≤2000),
   `change` (JSON ≤4 KB — structured for objective/budget/charter, free text otherwise), `evidence`
   (≤5 URLs), `objective_id NULL`, `status proposed|approved|rejected|applied|withdrawn`,
   `decided_by, decided_at, decision_note` (≤500), `applied_by, applied_at`, `created_at`.
@@ -122,7 +128,13 @@ requester/operator: cancel ─▶ cancelled (from any open state)
   `openPerTarget` 50 open addressed to one seat, `reopensMax` 2, `hopsMax` 3. Target must be an
   active seat, `robert`, `operator`, or a live `lead:<id8>`; anything else → 404 "no such seat".
 - Every transition writes one `company_item_notes` row AND one `company_log` row (kind `item`) and
-  publishes `company.item`.
+  publishes `company.item` (creation too: a `status` note "submitted to X"). Notes and log row are in
+  the item's transaction; a write that finds the item moved meanwhile writes nothing (409).
+- **Requests to `operator`** must be pre-chewed (two-click rule below): `ask` + 2–4 `options` +
+  `recommended`, else 400. He answers by picking an option (`answer {option, text?}`): the pick is the
+  note and the `result`, and the item goes to `working` (or `done` when `close_on_answer`). A second
+  pick is a no-op (`already: true`).
+- The requester's `note` on an `input_required` item flips it to `working`, same as `answer`.
 
 ## Delivery (who hears what, when)
 
@@ -193,8 +205,10 @@ to send; a worker may read (`mc company`, `mc item <n>`) and may `mc item <n> no
 
 ## Proposals — the improvement loop
 
-- `mc propose --kind <k> "<title>" --why "…" [--change '<json or text>'] [--evidence URL]…
-  [--objective slug]`. Caps: 10 open proposals per seat.
+- `mc propose --kind <k> "<title>" --summary "<one line>" [--why "…"] [--change '<json or text>']
+  [--recommended approve|reject] [--evidence URL]… [--objective slug]`. Caps: 10 open proposals per
+  seat. A `budget` proposal must carry the concrete amount (`{"seat","budget_month_usd"}`), an
+  `objective` one the concrete target (`{"slug","target"}`) — 400 otherwise.
 - **Approver per kind** (workspace setting `company.approvers`, JSON): default
   `objective|budget|charter → operator`, `handbook|process|prompt|setting → robert`. The operator
   can always decide. Deciding = `POST /company/:ws/proposals/:n/decide {approve|reject, note}`.
@@ -220,6 +234,45 @@ to send; a worker may read (`mc company`, `mc item <n>`) and may `mc item <n> no
 - **Bus/activity**: `company.item`, `company.log`, `company.kpi`, `company.proposal`,
   `company.budget`, `company.agent` — all recorded by activity.ts like the lead.* topics.
 
+## For the operator (what is mine)
+
+One list across **all** workspaces of what is the operator's to do — `GET /api/company/for-operator`
+(src/company/for-operator.ts + for-operator-routes.ts). Admin token AND `x-mc-operator: 1`, no agent
+header (`operatorHand`); anything else is 403 — no agent ever sees cross-workspace rows. Pure read,
+indexed queries, capped at 200 entries. `?counts=1` answers only `{counts}` for a badge poll.
+Response: `{ items, counts: {total, by_workspace}, lines }`. Most urgent first, newest first within:
+
+1. `budget` — a seat at ≥100 % of its monthly budget (quieter: ≥80 %). Needs spend, which PR 3 wires
+   (`setSpendSource`); until then no budget entries appear.
+2. `request` — requests addressed to `operator`, open.
+3. `stuck` — requests the operator sent that are `input_required`, and requests escalated past the hop
+   cap that robert has not picked up within 24 h.
+4. `proposal` — proposals whose approver for their kind is `operator`, still `proposed`.
+5. `objective` — active objectives off-track: current behind the straight line from baseline (at
+   `period_start`) to target (at `period_end`) by more than 20 % of the progress expected by now.
+   No reading yet, or a period not started → not off-track.
+
+Each entry: `ref` (`<ws id>:<kind>:<n|name|slug>`), `workspace`, `kind`, one-line `title`, ≤2-line
+`context`, `age`, `actions: [{id, label, primary}]` (the recommended one first and primary — never an
+entry without one), and `link` (`item_n` / `proposal_n` / `seat` / `objective`). The daily digest
+(PR 3) puts this "Para vos" block first; the Desk (PR 4) shows it as a top-level "Para vos"
+badge+panel. The daemon never pushes these to the phone except robert-marked urgent.
+
+**The two-click rule.** Confirming takes him one or two clicks, so agents pre-chew every decision:
+
+- requests to `operator` carry `ask`, 2–4 `options`, `recommended` (400 without them);
+- proposals carry `summary` + `recommended` and, for budget/objective, the concrete number;
+- a seat at ≥100 % gets daemon-computed buttons: "Subir a US$<budget×1.5 rounded to 10>",
+  "Subir a US$<budget×2>", "Pausar el puesto", "Esperar al mes que viene" (≥80 %: the two raises +
+  "Visto"); an off-track objective: "Pedir plan a <owner>" (opens a request to the owner) + "Visto".
+- ONE endpoint does any button: `POST /api/company/for-operator/act {ref, action, note?}` — same
+  operator-only gate; idempotent (acting on an entry already settled answers 200 `already: true` and
+  never applies twice); returns the new `counts` so the UI drops the row without a refetch. Every act
+  that applies writes a `company_log` row with actor `operator` (an `already` act writes nothing).
+  "Visto"/"Esperar" hide the entry for the rest of the calendar month.
+- **PR 4 (Desk)**: rows with the buttons inline, Enter = primary, Y/N = approve/reject, J/K to move,
+  no dialogs; the row disappears on act with a 5 s "Deshacer" where the act is reversible.
+
 ## API (src/company-routes.ts, mounted from api.ts, all under `/api/company/:ws`)
 
 Every route: resolve actor (`companyActor`), then workspace check (404 on mismatch). Writes are
@@ -237,7 +290,8 @@ zod-validated.
 | `POST /items/:n/{claim,working,need,done,fail,forward,note,answer,reopen,cancel}` | per lifecycle rules |
 | `GET /log?actor=&kind=&objective=&limit=&before=` · `POST /log` (handoff/decision/learning) | ws |
 | `GET/POST /proposals`, `POST /proposals/:n/{decide,withdraw}` | ws · decide per approvers |
-| `GET /spend` · `GET /digest?days=` | ws |
+| `GET /spend` · `GET /digest?days=` | ws (PR 3) |
+| `GET /api/company/for-operator[?counts=1]` · `POST /api/company/for-operator/act` | operator's hand only |
 
 ## mc
 
@@ -261,7 +315,9 @@ workspace token (+ `MC_SESSION`), else admin. Output is the server-rendered `lin
 ## Rollout
 
 1. **PR 1 — core**: migrations, store, actor resolution, lifecycle + caps, routes, `mc`, bus
-   events, tests. Nothing delivers or enforces yet.
+   events, tests, the operator's "Para vos" list + one-tap act (two-click rule). Nothing delivers
+   or enforces yet; proposals are decided but not applied; the `company.approvers` setting is PR 3
+   (defaults are in code).
 2. **PR 2 — delivery + prompts**: `request`/`request_update` lead_events (every kind switch:
    `HEAD`, `leadEventLines`, `DIGEST_LABEL`, `digestText`, `publicLeadEvent`), Robert/operator
    delivery, backlog on spawn, `companyBlock`, persona + worker block, `mc handoff` gate on goal done.
