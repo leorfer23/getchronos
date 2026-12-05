@@ -39,6 +39,11 @@ function actorFor(e: any): string {
 
 // Most specific id present on the event.
 function entityFor(e: any): string | null {
+  // company.*: the request / proposal / objective / log row it is about (COMPANY.md).
+  if (typeof e.topic === "string" && e.topic.startsWith("company.")) {
+    const ref = e.item_n != null ? `R-${e.item_n}` : e.proposal_n != null ? `P-${e.proposal_n}` : e.slug ?? e.name ?? (e.log_id != null ? `log:${e.log_id}` : null);
+    if (ref) return String(ref);
+  }
   return e.ask_id ?? e.message_id ?? e.review_id ?? e.skill_id ?? e.trigger_id ?? e.note_id ?? e.session_id ?? e.ticket_id ?? e.run_id ?? e.job_id ?? null;
 }
 
