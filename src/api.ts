@@ -1179,7 +1179,7 @@ export function startServer() {
     // (admin, no agent header, and x-mc-operator: 1 or by "operator", which the Desk and phone send).
     // Robert, the launchers' hourly wakes (admin with no by) and Leads are refused. Nothing is killed.
     if (s.role === "lead" && s.agent_name) {
-      const operatorHand = admin && !robert && !lead && !req.get("x-mc-lead") && !req.get("x-mc-session") && !req.get("x-mc-workspace-token")
+      const operatorHand = admin && !robert && !lead && !req.get("x-mc-lead") && !req.get("x-mc-session") && !req.get("x-mc-agent") && !req.get("x-mc-workspace-token")
         && (req.get("x-mc-operator") === "1" || req.body?.by === "operator");
       const over = operatorHand ? null : seatBudgetRefusal(s.workspace_id, s.agent_name);
       if (over) return res.status(409).json({ error: over });
