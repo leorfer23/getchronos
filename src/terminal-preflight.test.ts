@@ -147,12 +147,20 @@ test("no python3 on the PATH: nothing to check, nothing said", async () => {
 });
 
 test("a probe that hangs costs the budget, not the spawn", async () => {
-  const { deps } = fakeDeps({ budgetMs: 30, probe: () => new Promise(() => {}), pyMissing: () => new Promise(() => {}) });
-  const t0 = Date.now();
-  const f = await gatherPreflight(input({ chrome: { port: 9300, label: "a.b" }, modules: mods("pandas") }), deps);
-  assert.ok(Date.now() - t0 < 500, "bounded");
-  assert.equal(f.chrome, null);
-  assert.equal(f.pythonMissing, null);
+  // The budget timer is unref'd (it must never hold the daemon open) and a hung probe owns no handle,
+  // so on a quiet runner nothing keeps the event loop alive and node cancels the file mid-await
+  // ("Promise resolution is still pending but the event loop has already resolved"). Hold it here.
+  const keep = setInterval(() => {}, 1_000);
+  try {
+    const { deps } = fakeDeps({ budgetMs: 30, probe: () => new Promise(() => {}), pyMissing: () => new Promise(() => {}) });
+    const t0 = Date.now();
+    const f = await gatherPreflight(input({ chrome: { port: 9300, label: "a.b" }, modules: mods("pandas") }), deps);
+    assert.ok(Date.now() - t0 < 500, "bounded");
+    assert.equal(f.chrome, null);
+    assert.equal(f.pythonMissing, null);
+  } finally {
+    clearInterval(keep);
+  }
 });
 
 test("mc missing: Chronos reinstalls it and looks again before saying anything", async () => {
